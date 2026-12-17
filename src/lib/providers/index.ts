@@ -1,0 +1,126 @@
+// Integration modules. Each is replaceable: the rest of the app depends only on ProviderModule.
+// Phase 1 = readiness + a free connection check. No photo is sent anywhere and nothing billable is called.
+import { isSet, photoroomIsSandbox, secret, stripeKeyProblem } from "@/lib/env";
+import { recordUsage } from "@/lib/spend";
+import type { CheckResult, ProviderId, ProviderModule, Readiness } from "@/lib/providers/types";
+
+function missing(...names: Parameters<typeof isSet>[0][]): string[] {
+  return names.filter((n) => !isSet(n));
+}
+
+async function getJson(f: typeof fetch, url: string, headers: Record<string, string>): Promise<{ status: number; body: unknown }> {
+  const res = await f(url, { headers, signal: AbortSignal.timeout(15000), cache: "no-store" });
+  let body: unknown = null;
+  try { body = await res.json(); } catch { /* not JSON */ }
+  return { status: res.status, body };
+}
+
+const supabase: ProviderModule = {
+  id: "supabase",
+  name: "Supabase",
+  role: "Database, sign-in and storage",
+  readiness(): Readiness {
+    const m = missing("DATABASE_URL", "SUPABASE_URL", "SUPABASE_ANON_KEY");
+    if (m.length === 3) return { state: "not_configured", missing: m, note: "Running on the built-in local database. Add your Supabase project's keys to switch." };
+    return m.length ? { state: "not_configured", missing: m, note: "Partly configured." }
+      : { state: "configured", missing: [], note: "Keys present. Press Test connection to verify." };
+  },
+  async check({ db, fetch: f }): Promise<CheckResult> {
+    const r = await db.query<{ v: string }>("SELECT version() v");
+    const out: CheckResult = { ok: db.mode === "postgres", message: "", details: { database: db.mode, version: String(r[0]?.v).slice(0, 60) } };
+    if (db.mode !== "postgres") { out.message = "Using the local database; DATABASE_URL is not set."; return out; }
+    const url = secret("SUPABASE_URL"), anon = secret("SUPABASE_ANON_KEY");
+    if (url && anon) {
+      const a = await getJson(f, `${url.replace(/\/$/, "")}/auth/v1/settings`, { apikey: anon });
+      out.details!.auth_status = a.status;
+      if (a.status !== 200) { out.ok = false; out.message = `Database OK, but Supabase Auth answered ${a.status}.`; return out; }
+    }
+    out.message = "Connected to Supabase Postgres" + (url && anon ? " and Auth." : ".");
+    return out;
+  },
+};
+
+const photoroom: ProviderModule = {
+  id: "photoroom",
+  name: "Photoroom",
+  role: "Vehicle extraction, background replacement, shadows",
+  readiness(): Readiness {
+    if (!isSet("PHOTOROOM_API_KEY")) return { state: "not_configured", missing: ["PHOTOROOM_API_KEY"], note: "Create an API key in the Photoroom API dashboard. Use the sandbox_ prefix for free, watermarked testing." };
+    return photoroomIsSandbox()
+      ? { state: "configured", sandbox: true, missing: [], note: "Sandbox key: free (1,000/month, 100/day), results carry a watermark and can never be delivered." }
+      : { state: "configured", sandbox: false, missing: [], note: "Production key: each successful image costs credits. Blocked by the $0 spending limit until you raise it." };
+  },
+  async check({ db, fetch: f }) {
+    const r = await getJson(f, "https://image-api.photoroom.com/v2/account", { "x-api-key": secret("PHOTOROOM_API_KEY")! });
+    await recordUsage(db, { provider: "photoroom", operation: "account.check", ok: r.status === 200, units: 0, detail: `HTTP ${r.status}` });
+    if (r.status !== 200) return { ok: false, message: `Photoroom answered HTTP ${r.status}. Check the key.` };
+    return { ok: true, message: "Photoroom key accepted.", details: { account: r.body as Record<string, unknown> } };
+  },
+};
+
+const openai: ProviderModule = {
+  id: "openai",
+  name: "OpenAI",
+  role: "Research, photo analysis, quality inspection, sales materials",
+  readiness(): Readiness {
+    if (!isSet("OPENAI_API_KEY")) return { state: "not_configured", missing: ["OPENAI_API_KEY"], note: "API access is billed separately from ChatGPT. It needs an API key from platform.openai.com and prepaid API credit." };
+    return { state: "configured", missing: [], note: "Key present. Model calls are blocked by the $0 spending limit until you raise it." };
+  },
+  async check({ db, fetch: f }) {
+    // Listing models is free and proves the key works; it does not prove the account has credit.
+    const r = await getJson(f, "https://api.openai.com/v1/models", { Authorization: `Bearer ${secret("OPENAI_API_KEY")}` });
+    await recordUsage(db, { provider: "openai", operation: "models.list", ok: r.status === 200, units: 0, detail: `HTTP ${r.status}` });
+    if (r.status !== 200) return { ok: false, message: `OpenAI answered HTTP ${r.status}. Check the key.` };
+    const n = Array.isArray((r.body as { data?: unknown[] })?.data) ? (r.body as { data: unknown[] }).data.length : 0;
+    return { ok: true, message: `OpenAI key accepted (${n} models visible). Billing/credit is not verified by this check.` };
+  },
+};
+
+const stripe: ProviderModule = {
+  id: "stripe",
+  name: "Stripe",
+  role: "Invoices, payments, subscriptions (test mode)",
+  readiness(): Readiness {
+    if (!isSet("STRIPE_SECRET_KEY")) return { state: "not_configured", missing: ["STRIPE_SECRET_KEY"], note: "Use a sandbox (test-mode) secret key starting with sk_test_." };
+    const p = stripeKeyProblem();
+    if (p) return { state: "blocked", missing: [], note: p };
+    return { state: "configured", sandbox: true, missing: [], note: "Test-mode key present. No real money can move." };
+  },
+  async check({ db, fetch: f }) {
+    const p = stripeKeyProblem();
+    if (p) return { ok: false, message: p };
+    const r = await getJson(f, "https://api.stripe.com/v1/balance", { Authorization: `Bearer ${secret("STRIPE_SECRET_KEY")}` });
+    await recordUsage(db, { provider: "stripe", operation: "balance.retrieve", ok: r.status === 200, sandbox: true, units: 0, detail: `HTTP ${r.status}` });
+    if (r.status !== 200) return { ok: false, message: `Stripe answered HTTP ${r.status}. Check the key.` };
+    const live = (r.body as { livemode?: boolean })?.livemode;
+    if (live) return { ok: false, message: "Stripe reports livemode=true. Refusing: only test mode is allowed." };
+    return { ok: true, message: "Stripe test mode connected." };
+  },
+};
+
+const canva: ProviderModule = {
+  id: "canva",
+  name: "Canva",
+  role: "Portfolios, proposals, marketing materials",
+  readiness(): Readiness {
+    const m = missing("CANVA_CLIENT_ID", "CANVA_CLIENT_SECRET");
+    if (m.length) return { state: "not_configured", missing: m, note: "Create a Public integration (kept in draft, no review needed for your own use) in the Canva Developer Portal. Private integrations require Canva Enterprise." };
+    return { state: "needs_authorization", missing: [], note: "Credentials present. Connecting needs you to approve access in Canva (OAuth) - built in Phase 3." };
+  },
+};
+
+const adobe: ProviderModule = {
+  id: "adobe",
+  name: "Adobe (Photoshop / Firefly APIs)",
+  role: "Advanced masking and compositing",
+  readiness(): Readiness {
+    return { state: "unavailable", missing: [], note: "Adobe's Photoshop and Firefly APIs require an Enterprise agreement (ETLA) with Firefly Services. A regular Creative Cloud subscription does not include API access, so this module stays off." };
+  },
+};
+
+export const PROVIDERS: ProviderModule[] = [supabase, photoroom, openai, stripe, canva, adobe];
+export function provider(id: ProviderId): ProviderModule {
+  const p = PROVIDERS.find((x) => x.id === id);
+  if (!p) throw new Error(`Unknown provider ${id}`);
+  return p;
+}

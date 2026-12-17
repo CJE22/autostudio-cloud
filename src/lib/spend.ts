@@ -1,0 +1,65 @@
+// Spending guard: every external call goes through here. Default monthly limits are $0, so paid usage is impossible
+// until a limit is raised in Settings. Free allowances (e.g. Photoroom sandbox, 100 calls/day) are counted too.
+import type { Db } from "@/lib/db";
+import { redact } from "@/lib/env";
+
+export class BudgetError extends Error {
+  constructor(message: string) { super(message); this.name = "BudgetError"; }
+}
+
+export interface Limits { provider: string; monthly_limit_usd: number; daily_free_calls: number | null }
+
+export async function limits(db: Db, provider: string): Promise<Limits> {
+  const r = await db.query<Limits>("SELECT provider, monthly_limit_usd::float monthly_limit_usd, daily_free_calls FROM spending_limits WHERE provider = $1", [provider]);
+  return r[0] ?? { provider, monthly_limit_usd: 0, daily_free_calls: null };
+}
+
+export async function monthSpend(db: Db, provider: string): Promise<number> {
+  const r = await db.query<{ s: number }>(
+    "SELECT COALESCE(SUM(cost_usd), 0)::float s FROM usage_events WHERE provider = $1 AND created_at >= date_trunc('month', now())",
+    [provider]);
+  return Number(r[0]?.s ?? 0);
+}
+
+export async function freeCallsToday(db: Db, provider: string): Promise<number> {
+  const r = await db.query<{ n: number }>(
+    "SELECT COALESCE(SUM(units), 0)::int n FROM usage_events WHERE provider = $1 AND sandbox AND created_at >= date_trunc('day', now())",
+    [provider]);
+  return Number(r[0]?.n ?? 0);
+}
+
+/** Throws BudgetError if the call would exceed the monthly limit, or the free daily allowance for sandbox calls. */
+export async function assertAllowed(db: Db, provider: string, call: { estCostUsd: number; sandbox?: boolean; units?: number }): Promise<void> {
+  const l = await limits(db, provider);
+  if (call.sandbox) {
+    if (l.daily_free_calls !== null && (await freeCallsToday(db, provider)) + (call.units ?? 1) > l.daily_free_calls) {
+      throw new BudgetError(`${provider}: today's free sandbox allowance (${l.daily_free_calls}) is used up.`);
+    }
+    return;
+  }
+  if (call.estCostUsd <= 0) return;
+  const spent = await monthSpend(db, provider);
+  if (spent + call.estCostUsd > l.monthly_limit_usd) {
+    throw new BudgetError(`${provider}: this call (~$${call.estCostUsd.toFixed(2)}) would exceed the monthly limit of `
+      + `$${l.monthly_limit_usd.toFixed(2)} (spent $${spent.toFixed(2)}). Raise the limit in Settings to allow it.`);
+  }
+}
+
+export async function recordUsage(db: Db, e: { provider: string; operation: string; ok: boolean; sandbox?: boolean;
+  units?: number; costUsd?: number; detail?: string; jobId?: number }): Promise<void> {
+  await db.query(
+    `INSERT INTO usage_events (provider, operation, sandbox, units, cost_usd, ok, detail, job_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [e.provider, e.operation, e.sandbox ?? false, e.units ?? 1, e.costUsd ?? 0, e.ok,
+      e.detail ? redact(e.detail).slice(0, 500) : null, e.jobId ?? null]);
+}
+
+export async function setMonthlyLimit(db: Db, provider: string, usd: number): Promise<void> {
+  if (!Number.isFinite(usd) || usd < 0 || usd > 10000) throw new Error("Limit must be between $0 and $10,000.");
+  await db.query(
+    `INSERT INTO spending_limits (provider, monthly_limit_usd) VALUES ($1, $2)
+     ON CONFLICT (provider) DO UPDATE SET monthly_limit_usd = EXCLUDED.monthly_limit_usd, updated_at = now()`,
+    [provider, Math.round(usd * 100) / 100]);
+  await db.query("INSERT INTO audit_log (actor, action, target, details) VALUES ('casey', 'spending_limit.set', $1, $2)",
+    [provider, JSON.stringify({ monthly_limit_usd: usd })]);
+}

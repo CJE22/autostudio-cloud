@@ -1,0 +1,38 @@
+// Background worker loop. Runs either inside the web server process (local, default) or as its own process
+// (`npm run worker`, set JOB_RUNNER=external). Work is I/O bound (calls to external services), handled one job at a
+// time, and yields between jobs so the website stays responsive.
+import os from "node:os";
+import type { Db } from "@/lib/db";
+import { claim, fail, recoverStale, succeed } from "@/lib/jobs/queue";
+import { HANDLERS, PermanentError } from "@/lib/jobs/handlers";
+import { BudgetError } from "@/lib/spend";
+
+export async function runOnce(db: Db, worker: string, f: typeof fetch = fetch): Promise<boolean> {
+  const job = await claim(db, worker);
+  if (!job) return false;
+  const h = HANDLERS[job.kind];
+  if (!h) { await fail(db, job.id, `No handler for job kind "${job.kind}"`, { retryable: false }); return true; }
+  try {
+    await succeed(db, job.id, await h({ db, job, fetch: f }));
+  } catch (e) {
+    // budget and permanent problems are not retried automatically: they need a decision from you
+    await fail(db, job.id, e, { retryable: !(e instanceof BudgetError || e instanceof PermanentError) });
+  }
+  return true;
+}
+
+export function startRunner(db: Db, opts: { idleMs?: number } = {}): { stop: () => Promise<void> } {
+  const worker = `${os.hostname()}:${process.pid}`;
+  let stopped = false;
+  const loop = (async () => {
+    await recoverStale(db, 10).catch(() => 0);
+    let lastRecover = Date.now();
+    while (!stopped) {
+      let worked = false;
+      try { worked = await runOnce(db, worker); } catch (e) { console.error("[jobs]", e instanceof Error ? e.message : e); }
+      if (Date.now() - lastRecover > 60_000) { await recoverStale(db, 10).catch(() => 0); lastRecover = Date.now(); }
+      await new Promise((r) => setTimeout(r, worked ? 50 : opts.idleMs ?? 1500));
+    }
+  })();
+  return { stop: async () => { stopped = true; await loop; } };
+}

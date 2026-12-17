@@ -1,0 +1,87 @@
+import { settingsData } from "@/lib/data";
+import { backupNow, runSelfTest, testConnection, updateAutomation, updateLimit } from "../actions";
+import { Badge, Card, Empty, Page } from "../ui";
+import { AUTOMATIONS, BUILT_PHASE } from "@/lib/automation";
+
+const STATE: Record<string, { tone: "" | "ok" | "warn" | "bad" | "info"; label: string }> = {
+  not_configured: { tone: "", label: "Not configured" },
+  configured: { tone: "info", label: "Configured - not verified" },
+  needs_authorization: { tone: "warn", label: "Needs your authorization" },
+  unavailable: { tone: "bad", label: "API not available on this account" },
+  blocked: { tone: "bad", label: "Blocked" },
+};
+const AUTOMATION = AUTOMATIONS.map((a) => [a.key, a.label, a.phase] as const);
+
+export default async function Settings() {
+  const s = await settingsData();
+  const auto = s.settings.automation ?? {};
+  return (
+    <Page title="Settings" sub="Integrations, spending limits, automation, storage and backups.">
+      <h2>AI and service integrations</h2>
+      <div className="grid two">
+        {s.integrations.map((i) => {
+          const st = STATE[i.readiness.state];
+          const verified = i.lastCheck?.status === "connected";
+          return (
+            <Card key={i.id} title={i.name} right={verified ? <Badge tone="ok">Connected</Badge> : <Badge tone={st.tone}>{st.label}</Badge>}>
+              <p className="muted small" style={{ marginTop: 0 }}>{i.role}</p>
+              <p className="small">{i.readiness.note}</p>
+              {i.readiness.missing.length > 0 && <p className="small">Needs: {i.readiness.missing.map((m) => <code key={m}>{m}</code>).reduce<React.ReactNode[]>((a, c) => a.length ? [...a, " ", c] : [c], [])} in <code>.env.local</code></p>}
+              {i.lastCheck && <p className="small">Last test {new Date(i.lastCheck.checked_at).toLocaleString()}: <Badge tone={i.lastCheck.status === "connected" ? "ok" : "bad"}>{i.lastCheck.status}</Badge> {i.lastCheck.message}</p>}
+              {i.canTest && (
+                <form action={testConnection}><input type="hidden" name="provider" value={i.id} />
+                  <button disabled={i.readiness.state !== "configured"} title="Makes one free, read-only request">Test connection</button></form>)}
+            </Card>);
+        })}
+      </div>
+
+      <div className="grid two" style={{ marginTop: 22 }}>
+        <Card title="Spending limits (per month)">
+          <table><tbody>{s.limits.map((l) => (
+            <tr key={l.provider}><td>{l.provider}</td><td>
+              <form action={updateLimit} className="row"><input type="hidden" name="provider" value={l.provider} />
+                $<input type="number" name="limit" min={0} max={10000} step="1" defaultValue={l.monthly_limit_usd} /><button>Save</button></form>
+              {l.daily_free_calls !== null && <span className="muted small">free sandbox calls: {l.daily_free_calls}/day</span>}</td></tr>))}</tbody></table>
+          <p className="muted small">Every external call is checked against these limits first. At $0 nothing billable can run.</p>
+        </Card>
+
+        <Card title="Automation">
+          <form action={updateAutomation}>
+            {AUTOMATION.map(([k, label, phase]) => (
+              <label key={k} className="row" style={{ padding: "5px 0" }}>
+                <input type="checkbox" name={k} defaultChecked={!!auto[k]} disabled={phase > BUILT_PHASE} /> {label}
+                {phase > BUILT_PHASE && <span className="muted small">(available from Phase {phase})</span>}</label>))}
+            <button className="primary" style={{ marginTop: 8 }} disabled={AUTOMATION.every(([, , ph]) => ph > BUILT_PHASE)}>Save</button>
+          </form>
+          <p className="muted small">A switch can only be turned on once its automation is built and tested. All are off.</p>
+        </Card>
+
+        <Card title="Photography rules">
+          <ul className="small">
+            <li>Human approval before delivery: <Badge tone="ok">always on</Badge></li>
+            <li>Uncertain results are flagged, never auto-approved: <Badge tone="ok">on</Badge></li>
+            <li>Branding as a separate layer: <Badge tone="ok">on</Badge></li>
+            <li>Vehicle pixels preserved, vehicle never regenerated: <Badge tone="ok">on</Badge></li>
+          </ul>
+        </Card>
+
+        <Card title="Background jobs" right={<form action={runSelfTest}><button>Run self-test</button></form>}>
+          <p className="small">{s.jobs.queued} queued · {s.jobs.running} running · {s.jobs.succeeded} done · {s.jobs.failed} failed</p>
+          <p className="muted small">Jobs are stored in the database, retried safely and resumed after a restart.</p>
+        </Card>
+
+        <Card title="Storage and backups" right={s.dbMode === "embedded" ? <form action={backupNow}><button>Back up now</button></form> : null}>
+          <p className="small">Database: <b>{s.dbMode === "postgres" ? "Supabase (Postgres)" : "local, on this PC"}</b></p>
+          <p className="small">Data folder: <code>{s.dataDir}</code></p>
+          {s.dbMode === "embedded" && (s.backups.length ? <ul className="small">{s.backups.map((b) => <li key={b}>{b}</li>)}</ul> : <Empty>No backups yet.</Empty>)}
+        </Card>
+
+        <Card title="Migration from AutoStudio">
+          {s.legacy ? (
+            <pre className="small" style={{ whiteSpace: "pre-wrap", margin: 0 }}>{JSON.stringify((s.legacy as { summary?: unknown }).summary ?? s.legacy, null, 1)}</pre>
+          ) : <Empty>No inspection yet. Run <code>npm run migrate:inspect</code> while the original AutoStudio is open. It only reads; nothing is copied or changed.</Empty>}
+        </Card>
+      </div>
+    </Page>
+  );
+}

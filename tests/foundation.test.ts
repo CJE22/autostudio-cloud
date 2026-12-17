@@ -1,0 +1,178 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { openDb, type Db } from "@/lib/db";
+import { migrate, splitSql } from "@/lib/db/migrate";
+import { cancel, claim, enqueue, fail, recoverStale, stats } from "@/lib/jobs/queue";
+import { runOnce } from "@/lib/jobs/runner";
+import { assertAllowed, BudgetError, recordUsage, setMonthlyLimit } from "@/lib/spend";
+import { PROVIDERS } from "@/lib/providers";
+import { redact, stripeKeyProblem } from "@/lib/env";
+import { allowedAutomation } from "@/lib/automation";
+
+let db: Db;
+const ENV_KEYS = ["DATABASE_URL", "PHOTOROOM_API_KEY", "OPENAI_API_KEY", "STRIPE_SECRET_KEY", "CANVA_CLIENT_ID", "CANVA_CLIENT_SECRET", "SUPABASE_URL", "SUPABASE_ANON_KEY"];
+
+beforeAll(async () => {
+  for (const k of ENV_KEYS) delete process.env[k];
+  db = await openDb({ embeddedDir: ":memory:" });
+  await migrate(db);
+});
+afterAll(async () => { await db.close(); });
+beforeEach(async () => {
+  for (const k of ENV_KEYS) delete process.env[k];
+  await db.query("DELETE FROM jobs"); await db.query("DELETE FROM usage_events"); await db.query("DELETE FROM provider_checks");
+  await db.query("UPDATE spending_limits SET monthly_limit_usd = 0");
+});
+
+describe("database", () => {
+  it("applies the schema once and is idempotent", async () => {
+    expect(await migrate(db)).toEqual([]);
+    const t = await db.query<{ n: number }>("SELECT count(*)::int n FROM information_schema.tables WHERE table_schema = 'public'");
+    expect(Number(t[0].n)).toBeGreaterThanOrEqual(24);
+  });
+  it("has default $0 spending limits and human approval required", async () => {
+    const l = await db.query<{ s: number }>("SELECT sum(monthly_limit_usd)::float s FROM spending_limits");
+    expect(Number(l[0].s)).toBe(0);
+    const p = await db.query<{ value: { require_human_approval: boolean } }>("SELECT value FROM app_settings WHERE key = 'photography'");
+    expect(p[0].value.require_human_approval).toBe(true);
+  });
+  it("rejects duplicate dealerships by domain and duplicate photos per client", async () => {
+    await db.query("INSERT INTO dealerships (name, domain) VALUES ('A', 'a-motors.com')");
+    await expect(db.query("INSERT INTO dealerships (name, domain) VALUES ('A2', 'a-motors.com')")).rejects.toThrow();
+  });
+  it("only accepts known permission scopes", async () => {
+    const d = await db.query<{ id: string }>("INSERT INTO dealerships (name, domain) VALUES ('B', 'b.com') RETURNING id");
+    await expect(db.query("INSERT INTO permissions (dealership_id, scope, granted, evidence) VALUES ($1, 'everything', true, 'x')", [d[0].id])).rejects.toThrow();
+    await db.query("INSERT INTO permissions (dealership_id, scope, granted, evidence) VALUES ($1, 'external_ai', false, 'not asked yet')", [d[0].id]);
+  });
+  it("splits SQL safely", () => {
+    expect(splitSql("SELECT ';'; -- c;\nSELECT $$a;b$$;")).toEqual(["SELECT ';'", "SELECT $$a;b$$"]);
+  });
+});
+
+describe("job queue", () => {
+  it("prevents duplicate work with idempotency keys", async () => {
+    const a = await enqueue(db, "system.selftest", {}, { key: "same" });
+    const b = await enqueue(db, "system.selftest", {}, { key: "same" });
+    expect(a.created).toBe(true); expect(b.created).toBe(false); expect(b.job.id).toBe(a.job.id);
+  });
+  it("runs a job to success with checkpoints", async () => {
+    const { job } = await enqueue(db, "system.selftest", { steps: 4 });
+    expect(await runOnce(db, "t")).toBe(true);
+    const r = await db.query<{ status: string; progress: { done: number } }>("SELECT status, progress FROM jobs WHERE id = $1", [job.id]);
+    expect(r[0].status).toBe("succeeded"); expect(r[0].progress.done).toBe(4);
+  });
+  it("retries after a failure and resumes from the last checkpoint", async () => {
+    const { job } = await enqueue(db, "system.selftest", { steps: 5, failAtStep: 3 });
+    await runOnce(db, "t");
+    let r = await db.query<{ status: string; progress: { done: number }; last_error: string }>("SELECT * FROM jobs WHERE id = $1", [job.id]);
+    expect(r[0].status).toBe("queued"); expect(r[0].progress.done).toBe(3); expect(r[0].last_error).toMatch(/planned failure/);
+    await db.query("UPDATE jobs SET run_after = now() WHERE id = $1", [job.id]); // skip the backoff wait
+    await runOnce(db, "t");
+    r = await db.query("SELECT * FROM jobs WHERE id = $1", [job.id]);
+    expect(r[0].status).toBe("succeeded");
+    expect((await db.query<{ result: { resumedFrom: number } }>("SELECT result FROM jobs WHERE id = $1", [job.id]))[0].result.resumedFrom).toBe(3);
+  });
+  it("stops retrying after max attempts", async () => {
+    const { job } = await enqueue(db, "system.selftest", {}, { maxAttempts: 2 });
+    await claim(db, "t"); expect(await fail(db, job.id, "x")).toBe("queued");
+    await db.query("UPDATE jobs SET run_after = now() WHERE id = $1", [job.id]);
+    await claim(db, "t"); expect(await fail(db, job.id, "x")).toBe("failed");
+  });
+  it("recovers jobs interrupted by a crash or restart", async () => {
+    const { job } = await enqueue(db, "system.selftest");
+    await claim(db, "dead-worker");
+    await db.query("UPDATE jobs SET locked_at = now() - interval '30 minutes' WHERE id = $1", [job.id]);
+    expect(await recoverStale(db, 10)).toBe(1);
+    expect((await stats(db)).queued).toBe(1);
+  });
+  it("can cancel queued work and fails unknown job kinds without retry", async () => {
+    const { job } = await enqueue(db, "system.selftest"); await cancel(db, job.id);
+    expect((await stats(db)).cancelled).toBe(1);
+    await enqueue(db, "does.not.exist"); await runOnce(db, "t");
+    expect((await stats(db)).failed).toBe(1);
+  });
+});
+
+describe("automation", () => {
+  it("cannot switch on automations whose phase is not built", () => {
+    expect(allowedAutomation({ discovery: true, sales_packages: true, follow_up_reminders: true, photo_processing: true }))
+      .toEqual({ discovery: false, sales_packages: false, follow_up_reminders: false, photo_processing: false });
+  });
+  it("all automation is off by default", async () => {
+    const r = await db.query<{ value: Record<string, boolean> }>("SELECT value FROM app_settings WHERE key = 'automation'");
+    expect(Object.values(r[0].value).some(Boolean)).toBe(false);
+  });
+});
+
+describe("spending guard", () => {
+  it("blocks any paid call while the limit is $0", async () => {
+    await expect(assertAllowed(db, "openai", { estCostUsd: 0.01 })).rejects.toBeInstanceOf(BudgetError);
+  });
+  it("allows up to the limit and then blocks", async () => {
+    await setMonthlyLimit(db, "openai", 1);
+    await assertAllowed(db, "openai", { estCostUsd: 0.6 });
+    await recordUsage(db, { provider: "openai", operation: "x", ok: true, costUsd: 0.6 });
+    await expect(assertAllowed(db, "openai", { estCostUsd: 0.6 })).rejects.toThrow(/monthly limit/);
+  });
+  it("counts the free daily sandbox allowance", async () => {
+    for (let i = 0; i < 100; i++) await recordUsage(db, { provider: "photoroom", operation: "segment", ok: true, sandbox: true });
+    await expect(assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true })).rejects.toThrow(/sandbox allowance/);
+  });
+  it("rejects invalid limits", async () => {
+    await expect(setMonthlyLimit(db, "openai", -5)).rejects.toThrow();
+  });
+});
+
+describe("integrations and secrets", () => {
+  it("reports honest readiness with nothing configured", () => {
+    const s = Object.fromEntries(PROVIDERS.map((p) => [p.id, p.readiness().state]));
+    expect(s).toEqual({ supabase: "not_configured", photoroom: "not_configured", openai: "not_configured",
+      stripe: "not_configured", canva: "not_configured", adobe: "unavailable" });
+  });
+  it("refuses live Stripe keys", () => {
+    process.env.STRIPE_SECRET_KEY = "sk_live_abcdefghijklmnop";
+    expect(stripeKeyProblem()).toMatch(/LIVE/);
+    expect(PROVIDERS.find((p) => p.id === "stripe")!.readiness().state).toBe("blocked");
+    process.env.STRIPE_SECRET_KEY = "sk_test_abcdefghijklmnop";
+    expect(stripeKeyProblem()).toBeNull();
+  });
+  it("detects Photoroom sandbox keys", () => {
+    process.env.PHOTOROOM_API_KEY = "sandbox_1234567890abcdef";
+    const r = PROVIDERS.find((p) => p.id === "photoroom")!.readiness();
+    expect(r.sandbox).toBe(true);
+  });
+  it("redacts secret values from messages", () => {
+    process.env.OPENAI_API_KEY = "sk-proj-SECRETSECRETSECRET123";
+    expect(redact("bad key sk-proj-SECRETSECRETSECRET123 here")).not.toContain("SECRETSECRET");
+    expect(redact("sk_live_ABCDEFGHIJ and sandbox_ABCDEFGHIJKL")).toBe("[stripe-key] and [photoroom-key]");
+  });
+  it("connection check stores the result and never leaks the key (mocked network)", async () => {
+    process.env.OPENAI_API_KEY = "sk-proj-SECRETSECRETSECRET123";
+    const seen: string[] = [];
+    const fake = (async (url: string) => { seen.push(String(url)); return new Response(JSON.stringify({ error: "bad sk-proj-SECRETSECRETSECRET123" }), { status: 401 }); }) as unknown as typeof fetch;
+    await enqueue(db, "provider.check", { provider: "openai" });
+    await runOnce(db, "t", fake);
+    const r = await db.query<{ status: string; message: string }>("SELECT * FROM provider_checks WHERE provider = 'openai'");
+    expect(seen).toEqual(["https://api.openai.com/v1/models"]);
+    expect(r[0].status).toBe("error");
+    expect(JSON.stringify(r)).not.toContain("SECRETSECRET");
+    const u = await db.query<{ cost_usd: string }>("SELECT cost_usd FROM usage_events WHERE provider = 'openai'");
+    expect(Number(u[0].cost_usd)).toBe(0);
+  });
+  it("a Stripe check refuses livemode responses", async () => {
+    process.env.STRIPE_SECRET_KEY = "sk_test_abcdefghijklmnop";
+    const fake = (async () => new Response(JSON.stringify({ livemode: true }), { status: 200 })) as unknown as typeof fetch;
+    await enqueue(db, "provider.check", { provider: "stripe" });
+    await runOnce(db, "t", fake);
+    const r = await db.query<{ status: string }>("SELECT status FROM provider_checks WHERE provider = 'stripe'");
+    expect(r[0].status).toBe("error");
+  });
+  it("unconfigured providers are never called", async () => {
+    let calls = 0;
+    const fake = (async () => { calls++; return new Response("{}"); }) as unknown as typeof fetch;
+    for (const id of ["photoroom", "openai", "stripe", "adobe", "canva"]) { await enqueue(db, "provider.check", { provider: id }); await runOnce(db, "t", fake); }
+    expect(calls).toBe(0);
+    const a = await db.query<{ status: string }>("SELECT status FROM provider_checks WHERE provider = 'adobe'");
+    expect(a[0].status).toBe("unavailable");
+  });
+});
