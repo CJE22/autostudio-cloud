@@ -171,3 +171,27 @@ describe("Photoroom gates and pipeline (network mocked)", () => {
     expect(st.mode & 0o222).toBe(0);
   });
 });
+
+describe("framing never crops the vehicle", async () => {
+  const { planFrame, croppedByFrame } = await import("../src/photo-engine/engine.mjs");
+  it("keeps a margin around a tall vehicle with a roof box detached from the body", () => {
+    const w = 1920, h = 1280;
+    const geo = { bbox: { x0: 400, y0: 380, x1: 1500, y1: 1200, bw: 1100, bh: 820 }, feet: [{ x: 600, y: 1150 }, { x: 1150, y: 1190 }],
+      cutOff: [], fragments: [{ share: 0.02, box: [700, 300, 1200, 372] }] };
+    const f = planFrame(geo, w, h);
+    expect(f.keep.y0).toBe(300);
+    expect(300 - f.oy).toBeGreaterThanOrEqual(Math.round(f.H * 0.05));
+    expect(f.oy + f.H - 1200).toBeGreaterThanOrEqual(Math.round(f.H * 0.05));
+    expect(400 - f.ox).toBeGreaterThanOrEqual(Math.round(f.W * 0.05));
+    expect(f.ox + f.W - 1500).toBeGreaterThanOrEqual(Math.round(f.W * 0.05));
+    const alpha = new Uint8Array(w * h);
+    for (let y = 300; y < 1200; y++) for (let x = 400; x < 1500; x++) alpha[y * w + x] = 255;
+    expect(croppedByFrame(alpha, w, h, f)).toBe(0);
+  });
+  it("ignores a second vehicle far away when framing", () => {
+    const geo = { bbox: { x0: 400, y0: 400, x1: 1200, y1: 900, bw: 800, bh: 500 }, feet: [{ x: 500, y: 890 }, { x: 1100, y: 895 }],
+      cutOff: [], fragments: [{ share: 0.6, box: [1500, 400, 1900, 800] }] };
+    const f = planFrame(geo, 1920, 1280);
+    expect(f.keep.x1).toBe(1200);
+  });
+});

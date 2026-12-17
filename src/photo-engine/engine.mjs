@@ -218,17 +218,54 @@ export function groundLine(geo, w) {
 export function planFrame(geo, w, h, opts = {}) {
   const { bbox, feet, cutOff } = geo;
   const fill = opts.fill ?? 0.78, aspect = opts.aspect ?? 4 / 3, groundAt = opts.groundAt ?? 0.84;
-  const gy = feet.length ? Math.max(...feet.map((f) => f.y)) : bbox.y1;
-  let W = Math.round(bbox.bw / fill), H = Math.round(W / aspect);
-  const above = gy - bbox.y0; // vehicle height above ground
+  const minMargin = opts.minMargin ?? 0.05; // share of the frame kept free around the vehicle on every uncut side
+  // keep box: the vehicle plus detached parts close to it (antenna tips, roof boxes, mirrors, spare wheels)
+  const keep = { x0: bbox.x0, y0: bbox.y0, x1: bbox.x1, y1: bbox.y1 };
+  const nearX = bbox.bw * 0.03, nearY = bbox.bh * 0.03;
+  for (const f of geo.fragments ?? []) {
+    if (f.share > 0.25) continue; // a second vehicle is flagged, never framed in
+    const [fx0, fy0, fx1, fy1] = f.box;
+    if (fx1 < bbox.x0 - nearX || fx0 > bbox.x1 + nearX || fy1 < bbox.y0 - nearY || fy0 > bbox.y1 + nearY) continue;
+    keep.x0 = Math.min(keep.x0, fx0); keep.y0 = Math.min(keep.y0, fy0);
+    keep.x1 = Math.max(keep.x1, fx1); keep.y1 = Math.max(keep.y1, fy1);
+  }
+  const kw = keep.x1 - keep.x0, kh = keep.y1 - keep.y0;
+  const gy = feet.length ? Math.max(...feet.map((f) => f.y)) : keep.y1;
+  let W = Math.round(kw / fill), H = Math.round(W / aspect);
+  const above = gy - keep.y0; // vehicle height above ground
   if (above > H * groundAt * 0.86) { H = Math.round(above / (groundAt * 0.86)); W = Math.round(H * aspect); }
-  let ox = Math.round((bbox.x0 + bbox.x1) / 2 - W / 2), oy = Math.round(gy - H * groundAt);
+  let ox = Math.round((keep.x0 + keep.x1) / 2 - W / 2), oy = Math.round(gy - H * groundAt);
+  // hard guarantee: nothing of the vehicle is cropped and every uncut side keeps a margin;
+  // grow the frame (keeping the aspect) until the keep box fits, then re-centre
+  for (let i = 0; i < 40; i++) {
+    const mx = Math.round(W * minMargin), my = Math.round(H * minMargin);
+    const okL = cutOff.includes("left") || keep.x0 - ox >= mx, okR = cutOff.includes("right") || ox + W - keep.x1 >= mx;
+    const okT = cutOff.includes("top") || keep.y0 - oy >= my, okB = cutOff.includes("bottom") || oy + H - keep.y1 >= my;
+    if (okL && okR && okT && okB) break;
+    W = Math.round(W * 1.05); H = Math.round(W / aspect);
+    ox = Math.round((keep.x0 + keep.x1) / 2 - W / 2);
+    const needB = oy + H - keep.y1 < my; // keep the floor position unless the bottom margin itself is short
+    oy = needB ? Math.round(keep.y1 + Math.round(H * minMargin) - H) : Math.round(gy - H * groundAt);
+    if (keep.y0 - oy < Math.round(H * minMargin)) oy = Math.round(keep.y0 - H * minMargin);
+  }
   // a cut-off side stays flush with the frame edge (the missing part is never invented)
   if (cutOff.includes("left")) ox = 0;
   if (cutOff.includes("right")) ox = w - W;
   if (cutOff.includes("bottom")) oy = h - H;
   if (cutOff.includes("top")) oy = 0;
-  return { ox, oy, W, H };
+  return { ox, oy, W, H, keep };
+}
+
+/** Vehicle pixels (any visible coverage inside the vehicle's keep box) that fall outside the frame: must be 0. */
+export function croppedByFrame(alpha, w, h, frame, minAlpha = 16) {
+  const { ox, oy, W, H, keep } = frame;
+  const k = keep ?? { x0: 0, y0: 0, x1: w - 1, y1: h - 1 };
+  let n = 0;
+  for (let y = Math.max(0, k.y0); y <= Math.min(h - 1, k.y1); y++) for (let x = Math.max(0, k.x0); x <= Math.min(w - 1, k.x1); x++) {
+    if (alpha[y * w + x] < minAlpha) continue;
+    if (x < ox || y < oy || x >= ox + W || y >= oy + H) n++;
+  }
+  return n;
 }
 
 // ----------------------------------------------------------------------------------------------- studio rendering
@@ -372,7 +409,7 @@ export async function compose(img, alpha, params, opts = {}) {
     if (out[o] === rgb[si] && out[o + 1] === rgb[si + 1] && out[o + 2] === rgb[si + 2]) preserved++; else changed++;
   }
   return { out, W, H, frame, geo, g, horizon, preservation: { vehiclePixels: geo.solidPixels, inFrame, preserved, changed,
-    outsideFrame: geo.solidPixels - inFrame } };
+    outsideFrame: geo.solidPixels - inFrame, croppedByFrame: croppedByFrame(alpha, w, h, frame) } };
 }
 
 // ----------------------------------------------------------------------------------------------- inspection
@@ -390,12 +427,14 @@ export const FLAW_TYPES = {
   uncertain_mask: "Photoroom reported an uncertain cutout",
   sandbox_watermark: "Made from a Photoroom sandbox result: test only, never deliverable",
   preservation_failed: "Vehicle pixels differ from the original",
+  cropped_by_frame: "Part of the vehicle or its accessories falls outside the studio frame",
 };
 
 export function inspect({ geo, preservation, W, H, alpha, rgb, w, h, frame, bgFn, maskInfo }) {
   const flags = [];
   const add = (code, severity, detail) => flags.push({ code, severity, label: FLAW_TYPES[code], detail });
   if (preservation.changed > 0) add("preservation_failed", "critical", `${preservation.changed} vehicle pixels changed`);
+  if (preservation.croppedByFrame > 0) add("cropped_by_frame", "critical", `${preservation.croppedByFrame} mask pixels outside the frame`);
   if (geo.cutOff.length) add("vehicle_cut_off", "critical", `touches the ${geo.cutOff.join(", ")} edge`);
   const big = geo.fragments.filter((f) => f.share > 0.25);
   if (big.length) add("second_vehicle", "critical", `${big.length} large separate region(s)`);
