@@ -1,0 +1,137 @@
+// Photo jobs: Photoroom mask (approved batches only), deterministic studio compositing, Photoroom comparison.
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import type { Db } from "@/lib/db";
+import type { Job } from "@/lib/jobs/queue";
+import { enqueue } from "@/lib/jobs/queue";
+import { engineCall } from "@/lib/photo/pool";
+import { abs, DIRS, rel, resultDir } from "@/lib/photo/storage";
+import { batchCovers, externalAllowed, type PhotoRow } from "@/lib/photo/policy";
+import { editWithAiShadow, PhotoroomError, segmentMask } from "@/lib/providers/photoroom";
+import { assertAllowed, recordUsage } from "@/lib/spend";
+
+import { PermanentError as PermanentPhotoError } from "@/lib/jobs/errors";
+
+type Ctx = { db: Db; job: Job; fetch: typeof fetch };
+
+async function photo(db: Db, id: string): Promise<PhotoRow> {
+  const r = await db.query<PhotoRow>("SELECT * FROM photos WHERE id = $1", [id]);
+  if (!r.length) throw new PermanentPhotoError("Photo not found");
+  return r[0];
+}
+
+async function requireApproval(db: Db, batchId: string, p: PhotoRow, op: string) {
+  if (!(await batchCovers(db, batchId, p.id, op))) throw new PermanentPhotoError("Not covered by an approved batch: nothing was sent.");
+  const allowed = await externalAllowed(db, p);
+  if (!allowed.ok) throw new PermanentPhotoError(`${allowed.reason}: nothing was sent.`);
+}
+
+function wrapPhotoroom(e: unknown): never {
+  if (e instanceof PhotoroomError && !e.retryable) throw new PermanentPhotoError(e.message);
+  throw e;
+}
+
+export const PHOTO_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
+  async "photo.segment"({ db, job, fetch: f }) {
+    const { batchId, photoId } = job.payload as { batchId: string; photoId: string };
+    const p = await photo(db, photoId);
+    const existing = await db.query<{ id: string }>("SELECT id FROM masks WHERE photo_id = $1 AND provider = 'photoroom'", [photoId]);
+    let maskId = existing[0]?.id;
+    if (!maskId) {
+      await requireApproval(db, batchId, p, "segment");
+      await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
+      await db.query("UPDATE photos SET status = 'processing' WHERE id = $1", [photoId]);
+      let out;
+      try {
+        out = await segmentMask(f, fs.readFileSync(abs(p.original_path)), p.original_name);
+        await recordUsage(db, { provider: "photoroom", operation: "segment", ok: true, sandbox: true, jobId: job.id });
+      } catch (e) {
+        await recordUsage(db, { provider: "photoroom", operation: "segment", ok: false, sandbox: true, units: 0, jobId: job.id,
+          detail: e instanceof Error ? e.message : String(e) });
+        wrapPhotoroom(e);
+      }
+      const file = path.join(DIRS.masks(), photoId, "photoroom.png");
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, out.png);
+      const r = await db.query<{ id: string }>(
+        "INSERT INTO masks (photo_id, provider, path, sandbox, uncertainty) VALUES ($1, 'photoroom', $2, true, $3) RETURNING id",
+        [photoId, rel(file), out.uncertainty]);
+      maskId = r[0].id;
+    }
+    await queueComposites(db, photoId, maskId);
+    const b = await db.query<{ operations: string[] }>("SELECT operations FROM photo_batches WHERE id = $1", [batchId]);
+    if (b[0]?.operations.includes("edit_ai_shadow")) {
+      const bg = await db.query<{ id: string }>("SELECT id FROM backgrounds WHERE slug = 'showroom-gray'");
+      await enqueue(db, "photo.pr_edit", { batchId, photoId, backgroundId: bg[0].id }, { key: `pr_edit:${batchId}:${photoId}`, maxAttempts: 3 });
+    }
+    return { maskId, reused: existing.length > 0 };
+  },
+
+  async "photo.composite"({ db, job }) {
+    const { photoId, maskId, backgroundId } = job.payload as { photoId: string; maskId: string; backgroundId: string };
+    const p = await photo(db, photoId);
+    const m = (await db.query<{ path: string; provider: string; sandbox: boolean; uncertainty: string | null }>(
+      "SELECT path, provider, sandbox, uncertainty FROM masks WHERE id = $1", [maskId]))[0];
+    const bg = (await db.query<{ slug: string; name: string; params: Record<string, unknown> }>(
+      "SELECT slug, name, params FROM backgrounds WHERE id = $1", [backgroundId]))[0];
+    if (!m || !bg) throw new PermanentPhotoError("Mask or background missing");
+    const versionId = crypto.randomUUID();
+    const outDir = resultDir(photoId, versionId);
+    const report = await engineCall<{ flags: { severity: string }[]; files: { result: string } }>("runComposite", {
+      originalPath: abs(p.original_path), maskPath: abs(m.path), params: bg.params, outDir,
+      maskInfo: { sandbox: m.sandbox, uncertainty: m.uncertainty === null ? null : Number(m.uncertainty) },
+    });
+    await db.query(
+      `INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
+       VALUES ($1, $2, 'composite', $3, 'autostudio-compositor', $4, $5, $6, $7)`,
+      [versionId, photoId, rel(path.join(outDir, report.files.result)), m.sandbox,
+        JSON.stringify({ background: bg.slug, backgroundName: bg.name, maskProvider: m.provider, maskId }),
+        JSON.stringify(report), report.flags.length ? "flagged" : "pending"]);
+    await db.query("UPDATE photos SET status = 'needs_review' WHERE id = $1 AND status IN ('uploaded', 'queued', 'processing')", [photoId]);
+    return { versionId, flags: report.flags.length };
+  },
+
+  async "photo.pr_edit"({ db, job, fetch: f }) {
+    const { batchId, photoId, backgroundId } = job.payload as { batchId: string; photoId: string; backgroundId: string };
+    const p = await photo(db, photoId);
+    await requireApproval(db, batchId, p, "edit_ai_shadow");
+    const m = (await db.query<{ path: string }>("SELECT path FROM masks WHERE photo_id = $1 AND provider = 'photoroom'", [photoId]))[0];
+    if (!m) throw new Error("Waiting for the Photoroom mask");
+    const bg = (await db.query<{ slug: string; params: Record<string, unknown> }>("SELECT slug, params FROM backgrounds WHERE id = $1", [backgroundId]))[0];
+    await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
+    const versionId = crypto.randomUUID();
+    const outDir = resultDir(photoId, versionId);
+    fs.mkdirSync(outDir, { recursive: true });
+    const studioFile = path.join(outDir, "empty-studio.jpg");
+    await engineCall("renderEmptyStudioFor", { originalPath: abs(p.original_path), maskPath: abs(m.path), params: bg.params, outFile: studioFile });
+    let png: Buffer;
+    try {
+      png = await editWithAiShadow(f, fs.readFileSync(abs(p.original_path)), p.original_name, fs.readFileSync(studioFile));
+      await recordUsage(db, { provider: "photoroom", operation: "edit.ai_shadow", ok: true, sandbox: true, jobId: job.id });
+    } catch (e) {
+      await recordUsage(db, { provider: "photoroom", operation: "edit.ai_shadow", ok: false, sandbox: true, units: 0, jobId: job.id,
+        detail: e instanceof Error ? e.message : String(e) });
+      wrapPhotoroom(e);
+    }
+    const resultFile = path.join(outDir, "photoroom.png");
+    fs.writeFileSync(resultFile, png);
+    const preservation = await engineCall<Record<string, unknown>>("measurePreservation", { originalPath: abs(p.original_path), maskPath: abs(m.path), resultPath: resultFile });
+    const flags = [{ code: "sandbox_watermark", severity: "warning", label: "Photoroom sandbox output (watermarked): test only, never deliverable" }];
+    if (!preservation.comparable) flags.push({ code: "geometry_changed", severity: "critical", label: `Photoroom changed the image size or position: ${preservation.reason}` });
+    else if (Number(preservation.changedShare) > 0.001) flags.push({ code: "preservation_failed", severity: "critical",
+      label: `${(Number(preservation.changedShare) * 100).toFixed(2)}% of vehicle pixels changed by more than 3/255 (mean ${Number(preservation.meanDiff).toFixed(2)}, max ${preservation.maxDiff})` });
+    await db.query(
+      `INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
+       VALUES ($1, $2, 'composite', $3, 'photoroom-ai-shadow', true, $4, $5, 'flagged')`,
+      [versionId, photoId, rel(resultFile), JSON.stringify({ background: bg.slug, shadow: "ai.soft", relight: false, beautify: false }),
+        JSON.stringify({ preservation, flags, verdict: flags.some((x) => x.severity === "critical") ? "flagged_critical" : "flagged" })]);
+    return { versionId, preservation };
+  },
+};
+
+/** Compose the photo once per active studio background (each combination only once). */
+export async function queueComposites(db: Db, photoId: string, maskId: string) {
+  const bgs = await db.query<{ id: string }>("SELECT id FROM backgrounds WHERE active AND kind = 'studio' ORDER BY name");
+  for (const b of bgs) await enqueue(db, "photo.composite", { photoId, maskId, backgroundId: b.id }, { key: `composite:${maskId}:${b.id}`, maxAttempts: 2 });
+}

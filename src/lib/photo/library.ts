@@ -1,0 +1,57 @@
+// Adding photos to the library (uploads and the read-only copy of test photos from the original AutoStudio).
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import sharp from "sharp";
+import type { Db } from "@/lib/db";
+import { saveOriginal, sha256 } from "@/lib/photo/storage";
+
+export const BASES = ["own_photos", "dealer_written_permission", "dealer_provided_folder", "test_image"] as const;
+export type Basis = (typeof BASES)[number];
+const MAX_BYTES = 50 * 1024 * 1024;
+
+export async function addPhoto(db: Db, p: { buf: Buffer; name: string; basis: Basis; tags?: string[]; attribution?: string | null;
+  legacyId?: number | null; clientId?: string | null }): Promise<{ id: string; created: boolean }> {
+  if (!BASES.includes(p.basis)) throw new Error("Choose how this photo is authorized.");
+  if (p.buf.length > MAX_BYTES) throw new Error(`${p.name}: larger than 50 MB.`);
+  let meta;
+  try { meta = await sharp(p.buf).metadata(); } catch { throw new Error(`${p.name}: not a readable image.`); }
+  if (!meta.format || !["jpeg", "png", "webp", "heif", "tiff"].includes(meta.format)) throw new Error(`${p.name}: unsupported format ${meta.format}.`);
+  const sha = sha256(p.buf);
+  const dup = await db.query<{ id: string }>("SELECT id FROM photos WHERE sha256 = $1 AND client_id IS NOT DISTINCT FROM $2", [sha, p.clientId ?? null]);
+  if (dup.length) return { id: dup[0].id, created: false };
+  const ext = meta.format === "jpeg" ? "jpg" : meta.format === "heif" ? "heic" : meta.format;
+  const stored = saveOriginal(p.buf, ext);
+  const rotated = (meta.orientation ?? 1) >= 5;
+  const w = rotated ? meta.height : meta.width, h = rotated ? meta.width : meta.height;
+  const r = await db.query<{ id: string }>(
+    `INSERT INTO photos (client_id, original_path, original_name, sha256, width, height, authorization_basis, tags, attribution, legacy_id, file_bytes)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+    [p.clientId ?? null, stored.rel, p.name.slice(0, 200), sha, w ?? null, h ?? null, p.basis, p.tags ?? [], p.attribution ?? null,
+      p.legacyId ?? null, p.buf.length]);
+  return { id: r[0].id, created: true };
+}
+
+export function legacyDataDir(): string {
+  return process.env.LEGACY_AUTOSTUDIO_DATA?.trim() || path.join(os.homedir(), "Documents", "AutoStudio", "data");
+}
+
+interface Fixture { legacy_id: number; path: string; sha256: string; license: string; author: string; source: string; tags: string[] }
+
+/** Copies the curated test photos from the original AutoStudio. Read-only there: files are only read, and each one
+ *  is checked against its recorded fingerprint so the right, unmodified file is used. */
+export async function importTestSet(db: Db, fixtureFile = path.join(/*turbopackIgnore: true*/ process.cwd(), "fixtures", "test-set.json")) {
+  const fx = JSON.parse(fs.readFileSync(fixtureFile, "utf8")) as { photos: Fixture[] };
+  const root = legacyDataDir();
+  const out = { added: 0, existing: 0, missing: [] as string[], mismatched: [] as string[] };
+  for (const f of fx.photos) {
+    const file = path.join(root, ...f.path.split("/"));
+    if (!fs.existsSync(file)) { out.missing.push(path.basename(file)); continue; }
+    const buf = fs.readFileSync(file);
+    if (sha256(buf) !== f.sha256) { out.mismatched.push(path.basename(file)); continue; }
+    const r = await addPhoto(db, { buf, name: path.basename(file).replace(/^\d+_/, ""), basis: "test_image", tags: f.tags,
+      attribution: `${f.license}, ${f.author}, Wikimedia Commons: ${f.source}`, legacyId: f.legacy_id });
+    if (r.created) out.added++; else out.existing++;
+  }
+  return out;
+}

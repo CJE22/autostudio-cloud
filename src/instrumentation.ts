@@ -6,6 +6,8 @@ export async function register() {
   const g = globalThis as unknown as { __asRunner?: boolean };
   if (g.__asRunner) return;
   g.__asRunner = true;
+  const { installSignalHandlers } = await import("@/lib/lifecycle");
+  installSignalHandlers();
   const { db } = await import("@/lib/db");
   const { startRunner } = await import("@/lib/jobs/runner");
   startRunner(await db());

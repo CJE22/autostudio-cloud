@@ -1,0 +1,67 @@
+import Link from "next/link";
+import { db } from "@/lib/db";
+import { FLAWS } from "@/lib/photo/flaws";
+import { Badge, Card, Empty, Page } from "../../ui";
+
+export default async function Report() {
+  const d = await db();
+  const rows = await d.query<{ photo_id: string; name: string; tags: string[]; version_id: string; provider: string; background: string | null;
+    verdict: string | null; nflags: number; critical: number; changed: number | null; ms: number | null; review: string | null; flaws: string[] | null }>(
+    `SELECT p.id photo_id, p.original_name name, p.tags, v.id version_id, v.provider, v.params->>'backgroundName' background,
+       v.checks->>'verdict' verdict, jsonb_array_length(COALESCE(v.checks->'flags', '[]'::jsonb)) nflags,
+       (SELECT count(*)::int FROM jsonb_array_elements(COALESCE(v.checks->'flags', '[]'::jsonb)) f WHERE f->>'severity' = 'critical') critical,
+       (v.checks->'preservation'->>'changed')::int changed, (v.checks->>'ms')::int ms,
+       (SELECT r.verdict FROM version_reviews r WHERE r.version_id = v.id ORDER BY r.created_at DESC LIMIT 1) review,
+       (SELECT r.flaws FROM version_reviews r WHERE r.version_id = v.id ORDER BY r.created_at DESC LIMIT 1) flaws
+     FROM photo_versions v JOIN photos p ON p.id = v.photo_id ORDER BY p.original_name, v.created_at`);
+  const autoCodes = await d.query<{ code: string; label: string; n: number }>(
+    `SELECT f->>'code' code, max(f->>'label') label, count(*)::int n FROM photo_versions v, jsonb_array_elements(COALESCE(v.checks->'flags', '[]'::jsonb)) f
+     WHERE v.provider = 'autostudio-compositor' GROUP BY 1 ORDER BY 3 DESC`);
+  const reviewed = rows.filter((r) => r.review);
+  const flawCounts = new Map<string, number>();
+  for (const r of reviewed) for (const f of r.flaws ?? []) flawCounts.set(f, (flawCounts.get(f) ?? 0) + 1);
+  const labels = Object.fromEntries(FLAWS);
+  const ours = rows.filter((r) => r.provider === "autostudio-compositor");
+  const pres = ours.filter((r) => r.changed === 0).length;
+  const fails = await d.query<{ kind: string; last_error: string; n: number }>(
+    "SELECT kind, last_error, count(*)::int n FROM jobs WHERE status = 'failed' GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 20");
+  return (
+    <Page title="Photography test report" sub="Every result, its automatic findings and your review. Nothing here is production-ready until reviewed.">
+      <div className="grid">
+        <Card title="Results"><div className="stat">{rows.length}</div><p className="small muted">{ours.length} AutoStudio studio · {rows.length - ours.length} Photoroom comparison</p></Card>
+        <Card title="Vehicle pixels preserved"><div className="stat">{pres}/{ours.length}</div><p className="small muted">studio results with 0 changed vehicle pixels</p></Card>
+        <Card title="Reviewed"><div className="stat">{reviewed.length}/{rows.length}</div>
+          <p className="small muted">{reviewed.filter((r) => r.review === "acceptable").length} acceptable · {reviewed.filter((r) => r.review === "needs_correction").length} need correction · {reviewed.filter((r) => r.review === "unacceptable").length} unacceptable</p></Card>
+      </div>
+      <div className="grid two" style={{ marginTop: 16 }}>
+        <Card title="Automatic findings (studio results)">
+          {autoCodes.length ? <table><tbody>{autoCodes.map((c) => <tr key={c.code}><td className="small">{c.label}</td><td>{c.n}</td></tr>)}</tbody></table> : <Empty>None yet.</Empty>}
+        </Card>
+        <Card title="Flaws found in review">
+          {flawCounts.size ? <table><tbody>{[...flawCounts.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => <tr key={k}><td className="small">{labels[k] ?? k}</td><td>{n}</td></tr>)}</tbody></table> : <Empty>No reviews yet.</Empty>}
+        </Card>
+        <Card title="Failed jobs">
+          {fails.length ? <table><tbody>{fails.map((f, i) => <tr key={i}><td className="small">{f.kind}</td><td className="small">{f.last_error}</td><td>{f.n}</td></tr>)}</tbody></table> : <Empty>No failed jobs.</Empty>}
+        </Card>
+      </div>
+      <div style={{ marginTop: 16 }}>
+        <Card title="All results">
+          {rows.length ? (
+            <table>
+              <thead><tr><th>Photo</th><th>Tags</th><th>Method</th><th>Automatic</th><th>Pixels</th><th>Time</th><th>Review</th></tr></thead>
+              <tbody>{rows.map((r) => (
+                <tr key={r.version_id}>
+                  <td className="small"><Link href={`/studio/photos/${r.photo_id}`}>{r.name}</Link></td>
+                  <td className="small">{r.tags.join(", ")}</td>
+                  <td className="small">{r.provider === "photoroom-ai-shadow" ? "Photoroom AI shadow" : r.background}</td>
+                  <td><Badge tone={r.critical ? "bad" : r.nflags ? "warn" : "ok"}>{r.critical ? `${r.critical} critical` : r.nflags ? `${r.nflags} finding(s)` : "none"}</Badge></td>
+                  <td className="small">{r.changed === null ? "-" : r.changed === 0 ? "identical" : `${r.changed} changed`}</td>
+                  <td className="small">{r.ms ? `${(r.ms / 1000).toFixed(1)} s` : "-"}</td>
+                  <td className="small">{r.review ? r.review.replace("_", " ") : <span className="muted">not reviewed</span>}</td>
+                </tr>))}</tbody>
+            </table>) : <Empty>No results yet.</Empty>}
+        </Card>
+      </div>
+    </Page>
+  );
+}

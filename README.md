@@ -7,21 +7,18 @@ human approval, billing and business reporting.
 This is a **separate project** from the original AutoStudio app. It never changes the original. It only reads from it,
 through `npm run migrate:inspect`.
 
-## Run it on Windows
+## Run it on Windows (no PowerShell needed)
 
-You need Node.js 20.9 or newer. Check with `node -v` in PowerShell.
+You need **Node.js 20.9 or newer** and **Git**. Both are already on your PC.
 
-```powershell
-cd $HOME\Documents
-git clone https://github.com/CJE22/autostudio-cloud AutoStudioCloud
-cd AutoStudioCloud
-npm install
-copy .env.example .env.local      # optional; the app runs with every value empty
-npm run build
-npm start                         # then open http://127.0.0.1:3000
-```
-
-For development with live reload, use `npm run dev` instead of `build` and `start`.
+- **First time:** double-click `Install AutoStudio Cloud.cmd`. It downloads the app into
+  `Documents\AutoStudioCloud`, installs and builds it (a few minutes), puts an **AutoStudio Cloud** shortcut on your
+  Desktop, and opens the app. If GitHub asks you to sign in, sign in yourself.
+- **Every day:** double-click **AutoStudio Cloud** on the Desktop, or `Start AutoStudio Cloud.cmd`. It opens
+  http://127.0.0.1:3000. The server runs in a minimized window.
+- **To stop it:** use `Stop AutoStudio Cloud.cmd`. It closes the database cleanly.
+- **To add keys:** use `Edit API keys.cmd`. It opens your private `.env.local` in Notepad and restarts the app.
+- **To get the latest tested version:** use `Update AutoStudio Cloud.cmd`.
 
 The app listens only on `127.0.0.1`, so other devices on your network can't reach it.
 
@@ -35,10 +32,10 @@ browser. The Settings page shows only *whether* a key is set.
 | Service | What to create | Cost |
 |---|---|---|
 | Supabase | A free project → `DATABASE_URL` (Connect → URI), `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Free plan; pauses after 7 days idle |
-| Photoroom | An API key in the API dashboard. Add `sandbox_` in front for free, watermarked tests | Sandbox free (1,000/month, 100/day) |
+| Photoroom | An API key in the API dashboard. Put `sandbox_` in front of it; only sandbox keys are accepted in Phase 2 | Sandbox free (1,000/month, 100/day) |
 | OpenAI | An API key at platform.openai.com | Separate from ChatGPT; needs prepaid API credit |
 | Stripe | A **sandbox** secret key (`sk_test_…`) | Free; live keys are refused |
-| Canva | A *Public* integration in the Developer Portal, kept in draft (Phase 3) | Free |
+| Canva | A *Public* integration in the Developer Portal, kept in draft. Redirect URL `http://127.0.0.1:3000/api/canva/callback` | Free |
 | Adobe | Not possible without an Enterprise agreement; leave empty | n/a |
 
 After adding keys, restart the app. In **Settings**, press **Test connection**. Each test makes one free, read-only
@@ -81,4 +78,4 @@ policies, so the public key can read nothing.
 | `npm test` | Unit and integration tests |
 | `npm run typecheck` | TypeScript checks |
 
-See `docs/AUDIT.md` for the technical audit, provider findings and the phase plan.
+See `docs/AUDIT.md` (technical audit, providers) and `docs/PHASE2.md` (photography workspace, tests, limitations).

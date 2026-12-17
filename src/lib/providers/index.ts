@@ -3,6 +3,7 @@
 import { isSet, photoroomIsSandbox, secret, stripeKeyProblem } from "@/lib/env";
 import { recordUsage } from "@/lib/spend";
 import type { CheckResult, ProviderId, ProviderModule, Readiness } from "@/lib/providers/types";
+import { CANVA_SCOPES, hasTokens, probe, REDIRECT_URI } from "@/lib/providers/canva";
 
 function missing(...names: Parameters<typeof isSet>[0][]): string[] {
   return names.filter((n) => !isSet(n));
@@ -48,7 +49,7 @@ const photoroom: ProviderModule = {
     if (!isSet("PHOTOROOM_API_KEY")) return { state: "not_configured", missing: ["PHOTOROOM_API_KEY"], note: "Create an API key in the Photoroom API dashboard. Use the sandbox_ prefix for free, watermarked testing." };
     return photoroomIsSandbox()
       ? { state: "configured", sandbox: true, missing: [], note: "Sandbox key: free (1,000/month, 100/day), results carry a watermark and can never be delivered." }
-      : { state: "configured", sandbox: false, missing: [], note: "Production key: each successful image costs credits. Blocked by the $0 spending limit until you raise it." };
+      : { state: "blocked", sandbox: false, missing: [], note: "This is a production (paid) key. Paid usage is not activated: photo processing only accepts a sandbox key (sandbox_ + your key)." };
   },
   async check({ db, fetch: f }) {
     const r = await getJson(f, "https://image-api.photoroom.com/v2/account", { "x-api-key": secret("PHOTOROOM_API_KEY")! });
@@ -104,17 +105,19 @@ const canva: ProviderModule = {
   role: "Portfolios, proposals, marketing materials",
   readiness(): Readiness {
     const m = missing("CANVA_CLIENT_ID", "CANVA_CLIENT_SECRET");
-    if (m.length) return { state: "not_configured", missing: m, note: "Create a Public integration (kept in draft, no review needed for your own use) in the Canva Developer Portal. Private integrations require Canva Enterprise." };
-    return { state: "needs_authorization", missing: [], note: "Credentials present. Connecting needs you to approve access in Canva (OAuth) - built in Phase 3." };
+    if (m.length) return { state: "not_configured", missing: m, note: `Create a Public integration (keep it in draft; no review needed for your own use) in the Canva Developer Portal. Enable the scopes ${CANVA_SCOPES.join(", ")} and add the redirect URL ${REDIRECT_URI}. Private integrations need Canva Enterprise.` };
+    if (!hasTokens()) return { state: "needs_authorization", missing: [], note: "Credentials present. Press Connect Canva and approve access in Canva." };
+    return { state: "configured", missing: [], note: "Authorized. Test connection lists what your Canva plan allows through the API." };
   },
+  async check({ fetch: f }) { return probe(f); },
 };
 
 const adobe: ProviderModule = {
   id: "adobe",
-  name: "Adobe (Photoshop / Firefly APIs)",
-  role: "Advanced masking and compositing",
+  name: "Adobe (manual correction)",
+  role: "Optional manual mask correction in Photoshop",
   readiness(): Readiness {
-    return { state: "unavailable", missing: [], note: "Adobe's Photoshop and Firefly APIs require an Enterprise agreement (ETLA) with Firefly Services. A regular Creative Cloud subscription does not include API access, so this module stays off." };
+    return { state: "unavailable", missing: [], note: "Adobe's Photoshop/Firefly APIs need an Enterprise agreement, so there is no automatic connection. Adobe stays available as a manual tool: on any photo in Studio, download the mask, correct it in Photoshop and upload it; the studio photo is rebuilt from the original pixels." };
   },
 };
 

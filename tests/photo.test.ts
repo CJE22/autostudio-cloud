@@ -1,0 +1,173 @@
+// Photo pipeline tests: deterministic compositor + approval/permission/budget gates around Photoroom (network mocked).
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import sharp from "sharp";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "as-photo-"));
+process.env.AUTOSTUDIO_DATA_DIR = TMP;
+
+import { openDb, type Db } from "@/lib/db";
+import { migrate } from "@/lib/db/migrate";
+import { enqueue, stats } from "@/lib/jobs/queue";
+import { runOnce } from "@/lib/jobs/runner";
+import { addPhoto } from "@/lib/photo/library";
+import { recordUsage } from "@/lib/spend";
+// @ts-expect-error plain JS module
+import * as engine from "../src/photo-engine/engine.mjs";
+
+const W = 1600, H = 1000;
+/** Synthetic "car": light body with two dark tyres, on a busy background. Returns image + exact mask. */
+async function makeCar(opts: { touchLeft?: boolean; extraBlob?: boolean } = {}) {
+  const rgb = Buffer.alloc(W * H * 3), mask = Buffer.alloc(W * H);
+  const x0 = opts.touchLeft ? 0 : 300, x1 = 1300, top = 380, sill = 700;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x;
+    let r = 60 + ((x * 7 + y * 13) % 90), g = 90 + ((x * 3) % 70), b = 70 + ((y * 5) % 60); // busy background
+    let m = 0;
+    if (x >= x0 && x <= x1 && y >= top && y <= sill) { r = 225; g = 226; b = 230; m = 255; }
+    for (const cx of [500, 1100]) if ((x - cx) ** 2 + (y - 760) ** 2 < 95 ** 2) { r = 25; g = 25; b = 28; m = 255; }
+    if (opts.extraBlob && (x - 1480) ** 2 + (y - 300) ** 2 < 60 ** 2) { r = 200; g = 40; b = 40; m = 255; }
+    rgb[i * 3] = r; rgb[i * 3 + 1] = g; rgb[i * 3 + 2] = b; mask[i] = m;
+  }
+  const jpg = await sharp(rgb, { raw: { width: W, height: H, channels: 3 } }).jpeg({ quality: 95 }).toBuffer();
+  const png = await sharp(mask, { raw: { width: W, height: H, channels: 1 } }).png().toBuffer();
+  return { jpg, png };
+}
+
+let db: Db;
+beforeAll(async () => { db = await openDb({ embeddedDir: ":memory:" }); await migrate(db); });
+afterAll(async () => { await db.close(); fs.rmSync(TMP, { recursive: true, force: true }); });
+beforeEach(async () => {
+  process.env.PHOTOROOM_API_KEY = "sandbox_TESTKEY1234567890";
+  for (const t of ["jobs", "usage_events", "photo_versions", "masks", "photo_batches", "photos"]) await db.query(`DELETE FROM ${t}`);
+});
+
+describe("deterministic studio compositor", () => {
+  it("keeps every vehicle pixel identical, finds both tyres, writes result + crops + report", async () => {
+    const { jpg, png } = await makeCar();
+    const dir = path.join(TMP, "c1"); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "o.jpg"), jpg); fs.writeFileSync(path.join(dir, "m.png"), png);
+    const params = { wall: [206, 208, 210], wallTop: [224, 225, 227], floorNear: [164, 166, 169], floorFar: [198, 199, 201], cove: 0.035, gloss: 0.1, shadow: 0.8 };
+    const r = await engine.runComposite({ originalPath: path.join(dir, "o.jpg"), maskPath: path.join(dir, "m.png"), params, outDir: path.join(dir, "out") });
+    expect(r.preservation.changed).toBe(0);
+    expect(r.preservation.preserved).toBe(r.preservation.inFrame);
+    expect(r.preservation.inFrame).toBeGreaterThan(300000);
+    expect(r.feet).toHaveLength(2);
+    expect(r.feet.every((f: { tyreLike: boolean }) => f.tyreLike)).toBe(true);
+    expect(r.flags.find((f: { code: string }) => f.code === "vehicle_cut_off")).toBeUndefined();
+    expect(fs.existsSync(path.join(dir, "out", "result.jpg"))).toBe(true);
+    expect(r.crops.length).toBeGreaterThanOrEqual(3);
+    // independent re-check from the lossless output file
+    const out = await sharp(path.join(dir, "out", "result.png")).raw().toBuffer();
+    const orig = await sharp(jpg).raw().toBuffer();
+    const { ox, oy, W: OW } = r.frame;
+    let diff = 0;
+    for (let y = 380; y <= 700; y += 7) for (let x = 300; x <= 1300; x += 7) {
+      const o = ((y - oy) * OW + (x - ox)) * 3, s = (y * W + x) * 3;
+      if (out[o] !== orig[s] || out[o + 1] !== orig[s + 1] || out[o + 2] !== orig[s + 2]) diff++;
+    }
+    expect(diff).toBe(0);
+  });
+
+  it("flags a vehicle cut off by the photo and never extends it", async () => {
+    const { jpg, png } = await makeCar({ touchLeft: true });
+    const dir = path.join(TMP, "c2"); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "o.jpg"), jpg); fs.writeFileSync(path.join(dir, "m.png"), png);
+    const r = await engine.runComposite({ originalPath: path.join(dir, "o.jpg"), maskPath: path.join(dir, "m.png"),
+      params: { wall: [230, 230, 230], floorNear: [200, 200, 200], floorFar: [220, 220, 220] }, outDir: path.join(dir, "out") });
+    expect(r.flags.some((f: { code: string; severity: string }) => f.code === "vehicle_cut_off" && f.severity === "critical")).toBe(true);
+    expect(r.frame.ox).toBe(0); // flush with the cut edge
+  });
+
+  it("flags extra objects kept in the mask", async () => {
+    const { jpg, png } = await makeCar({ extraBlob: true });
+    const dir = path.join(TMP, "c3"); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "o.jpg"), jpg); fs.writeFileSync(path.join(dir, "m.png"), png);
+    const r = await engine.runComposite({ originalPath: path.join(dir, "o.jpg"), maskPath: path.join(dir, "m.png"),
+      params: { wall: [230, 230, 230], floorNear: [200, 200, 200], floorFar: [220, 220, 220] }, outDir: path.join(dir, "out") });
+    expect(r.flags.some((f: { code: string }) => f.code === "extra_objects" || f.code === "second_vehicle")).toBe(true);
+  });
+});
+
+describe("Photoroom gates and pipeline (network mocked)", () => {
+  async function setup(basis: "test_image" | "dealer_written_permission" = "test_image") {
+    const { jpg, png } = await makeCar();
+    const p = await addPhoto(db, { buf: jpg, name: "car.jpg", basis, tags: ["test"] });
+    const calls: string[] = [];
+    const fake = (async (url: string) => {
+      calls.push(String(url));
+      return new Response(new Uint8Array(png), { status: 200, headers: { "x-uncertainty-score": "0.12", "content-type": "image/png" } });
+    }) as unknown as typeof fetch;
+    return { photoId: p.id, calls, fake };
+  }
+  async function batch(photoId: string, status = "approved") {
+    const r = await db.query<{ id: string }>(`INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox, status, approved_at)
+      VALUES ('photoroom', $1, '{segment}', 1, true, $2, now()) RETURNING id`, [[photoId], status]);
+    return r[0].id;
+  }
+  async function drain(f: typeof fetch) { for (let i = 0; i < 20; i++) if (!(await runOnce(db, "t", f))) break; }
+
+  it("sends nothing without an approved batch", async () => {
+    const { photoId, calls, fake } = await setup();
+    const b = await batch(photoId, "awaiting_approval");
+    await enqueue(db, "photo.segment", { batchId: b, photoId });
+    await drain(fake);
+    expect(calls).toEqual([]);
+    expect((await stats(db)).failed).toBe(1);
+  });
+
+  it("refuses a production (paid) key before any call", async () => {
+    process.env.PHOTOROOM_API_KEY = "live_PAIDKEY1234567890";
+    const { photoId, calls, fake } = await setup();
+    await enqueue(db, "photo.segment", { batchId: await batch(photoId), photoId });
+    await drain(fake);
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses dealership photos without recorded external-AI permission", async () => {
+    const { photoId, calls, fake } = await setup("dealer_written_permission");
+    await enqueue(db, "photo.segment", { batchId: await batch(photoId), photoId });
+    await drain(fake);
+    expect(calls).toEqual([]);
+  });
+
+  it("stops at the free daily sandbox allowance", async () => {
+    const { photoId, calls, fake } = await setup();
+    for (let i = 0; i < 100; i++) await recordUsage(db, { provider: "photoroom", operation: "segment", ok: true, sandbox: true });
+    await enqueue(db, "photo.segment", { batchId: await batch(photoId), photoId });
+    await drain(fake);
+    expect(calls).toEqual([]);
+  });
+
+  it("approved batch: one mask call, three studio results, vehicle pixels identical, mask reused next time", async () => {
+    const { photoId, calls, fake } = await setup();
+    const b = await batch(photoId);
+    await enqueue(db, "photo.segment", { batchId: b, photoId });
+    await drain(fake);
+    expect(calls).toEqual(["https://sdk.photoroom.com/v1/segment"]);
+    const m = await db.query<{ uncertainty: string; sandbox: boolean }>("SELECT uncertainty, sandbox FROM masks WHERE photo_id = $1", [photoId]);
+    expect(Number(m[0].uncertainty)).toBeCloseTo(0.12);
+    expect(m[0].sandbox).toBe(true);
+    const v = await db.query<{ checks: { preservation: { changed: number } }; sandbox: boolean }>("SELECT checks, sandbox FROM photo_versions WHERE photo_id = $1", [photoId]);
+    expect(v).toHaveLength(3);
+    expect(v.every((x) => x.checks.preservation.changed === 0 && x.sandbox)).toBe(true);
+    // same photo again in a new batch: the existing mask is reused, Photoroom is not called again
+    await enqueue(db, "photo.segment", { batchId: await batch(photoId), photoId });
+    await drain(fake);
+    expect(calls).toHaveLength(1);
+    const u = await db.query<{ n: number }>("SELECT count(*)::int n FROM usage_events WHERE provider = 'photoroom' AND sandbox");
+    expect(Number(u[0].n)).toBe(1);
+  });
+
+  it("stores originals read-only and recognises duplicates", async () => {
+    const { jpg } = await makeCar();
+    const a = await addPhoto(db, { buf: jpg, name: "a.jpg", basis: "own_photos" });
+    const b = await addPhoto(db, { buf: jpg, name: "b.jpg", basis: "own_photos" });
+    expect(b.created).toBe(false); expect(b.id).toBe(a.id);
+    const p = await db.query<{ original_path: string }>("SELECT original_path FROM photos WHERE id = $1", [a.id]);
+    const st = fs.statSync(path.join(TMP, "storage", p[0].original_path));
+    expect(st.mode & 0o222).toBe(0);
+  });
+});

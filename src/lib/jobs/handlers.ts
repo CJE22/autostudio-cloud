@@ -4,7 +4,9 @@ import { provider } from "@/lib/providers";
 import type { ProviderId } from "@/lib/providers/types";
 import { redact } from "@/lib/env";
 
-export class PermanentError extends Error {}
+import { PermanentError } from "@/lib/jobs/errors";
+import { PHOTO_HANDLERS } from "@/lib/jobs/photo-handlers";
+export { PermanentError };
 
 export type Handler = (ctx: { db: Db; job: Job; fetch: typeof fetch }) => Promise<unknown>;
 
@@ -45,4 +47,6 @@ export const HANDLERS: Record<string, Handler> = {
     }
     return { steps, resumedFrom: done };
   },
+
+  ...PHOTO_HANDLERS,
 };

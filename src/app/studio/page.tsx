@@ -1,30 +1,94 @@
-import { studioData } from "@/lib/data";
-import { Card, NotYet, Page } from "../ui";
+import Link from "next/link";
+import { db } from "@/lib/db";
+import { stats } from "@/lib/jobs/queue";
+import { isSet, photoroomIsSandbox } from "@/lib/env";
+import { freeCallsToday } from "@/lib/spend";
+import { importTestPhotos, prepareBatch } from "./actions";
+import { Badge, Card, Empty, Page } from "../ui";
+
+const BASIS: Record<string, string> = {
+  own_photos: "My own photos", test_image: "Licensed test photo", dealer_written_permission: "Dealer gave written permission",
+  dealer_provided_folder: "Dealer provided the files",
+};
 
 export default async function Studio() {
-  const s = await studioData();
-  const total = Object.values(s.photos).reduce((a, b) => a + b, 0);
+  const d = await db();
+  const [photos, batches, jobs, used, versions] = await Promise.all([
+    d.query<{ id: string; original_name: string; original_path: string; tags: string[]; status: string; authorization_basis: string;
+      masked: boolean; versions: number }>(
+      `SELECT p.id, p.original_name, p.original_path, p.tags, p.status, p.authorization_basis,
+         EXISTS (SELECT 1 FROM masks m WHERE m.photo_id = p.id) masked,
+         (SELECT count(*)::int FROM photo_versions v WHERE v.photo_id = p.id) versions
+       FROM photos p ORDER BY p.created_at DESC LIMIT 300`),
+    d.query<{ id: string; status: string; photo_ids: string[]; calls_planned: number; created_at: string }>(
+      "SELECT id, status, photo_ids, calls_planned, created_at FROM photo_batches ORDER BY created_at DESC LIMIT 8"),
+    stats(d), freeCallsToday(d, "photoroom"),
+    d.query<{ n: number }>("SELECT count(*)::int n FROM photo_versions"),
+  ]);
+  const prReady = isSet("PHOTOROOM_API_KEY") && photoroomIsSandbox();
   return (
-    <Page title="Studio" sub="Authorized photos, processing, quality control and approval.">
+    <Page title="Studio" sub="Photography test workspace: authorized photos, Photoroom extraction, studio backgrounds, inspection and review.">
       <div className="grid">
-        <Card title="Photos"><div className="stat">{total}</div>
-          <p className="muted small">{Object.entries(s.photos).map(([k, v]) => `${v} ${k.replace(/_/g, " ")}`).join(" · ") || "None uploaded"}</p></Card>
-        <Card title="Awaiting your approval"><div className="stat">{s.awaitingReview}</div>
-          <p className="muted small">Nothing is delivered to a client without your approval.</p></Card>
-        <Card title="Background library"><div className="stat">{s.backgrounds}</div>
-          <p className="muted small">Active studio backgrounds.</p></Card>
-      </div>
-      <div style={{ marginTop: 16 }}>
-        <Card title="Rules every result must follow">
-          <ul>
-            <li>The vehicle is never regenerated or retouched: paint, wheels, badges, mirrors, accessories and damage stay exactly as photographed.</li>
-            <li>Originals are stored once and never overwritten; every edit is a separate file.</li>
-            <li>Branding is a separate layer and never covers the vehicle.</li>
-            <li>Uncertain results are flagged for you instead of approved. Sandbox (watermarked) results can never be delivered.</li>
-          </ul>
-          <NotYet phase={2}>uploads, vehicle grouping and Photoroom sandbox processing with deterministic pixel checks</NotYet>
+        <Card title="Photoroom">
+          {prReady ? <Badge tone="ok">Sandbox key ready</Badge> : <Badge tone="warn">{isSet("PHOTOROOM_API_KEY") ? "Not a sandbox key: blocked" : "No key yet"}</Badge>}
+          <p className="small">Free sandbox calls used today: <b>{used}</b> of 100. Results carry a watermark and are for testing only.</p>
+          <p className="small muted">No photo is sent until you approve a batch.</p>
+        </Card>
+        <Card title="Processing">
+          <p className="small">{jobs.running} running · {jobs.queued} waiting · {jobs.failed} failed</p>
+          <p className="small"><b>{versions[0].n}</b> studio results made</p>
+          <Link href="/studio/report">Test report →</Link>
+        </Card>
+        <Card title="Add photos">
+          <form action="/api/studio/upload" method="post" encType="multipart/form-data">
+            <input type="file" name="files" accept="image/jpeg,image/png,image/webp,image/heic" multiple required />
+            <div className="row" style={{ marginTop: 8 }}>
+              <select name="basis" required defaultValue="">
+                <option value="" disabled>How are they authorized?</option>
+                {Object.entries(BASIS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+              <input type="text" name="tags" placeholder="tags, e.g. truck, dark" style={{ width: 170 }} />
+            </div>
+            <button className="primary" style={{ marginTop: 8 }}>Upload</button>
+          </form>
+          <form action={importTestPhotos} style={{ marginTop: 10 }}>
+            <button>Copy the 35 challenge test photos from AutoStudio</button>
+            <p className="small muted">Openly licensed photos already in the original AutoStudio (read-only copy, fingerprint-checked).</p>
+          </form>
         </Card>
       </div>
+
+      <div style={{ marginTop: 16 }}>
+        <Card title={`Photo library (${photos.length})`}>
+          {photos.length ? (
+            <form action={prepareBatch}>
+              <div className="thumbs">
+                {photos.map((p) => (
+                  <label key={p.id} className="thumb">
+                    <input type="checkbox" name="photo" value={p.id} disabled={!prReady} />
+                    <Link href={`/studio/photos/${p.id}`}><img src={`/api/files/${p.original_path}?w=320`} alt={p.original_name} loading="lazy" /></Link>
+                    <div className="small">{p.tags.slice(0, 3).map((t) => <Badge key={t}>{t}</Badge>)}</div>
+                    <div className="small muted">{BASIS[p.authorization_basis] ?? p.authorization_basis} · {p.masked ? `${p.versions} result(s)` : p.status}</div>
+                  </label>))}
+              </div>
+              <div className="row" style={{ marginTop: 12 }}>
+                <label className="row small"><input type="checkbox" name="ai_shadow" /> Also try Photoroom&apos;s own AI shadow on the gray studio (1 extra call per photo, comparison only)</label>
+                <button className="primary" disabled={!prReady}>Prepare Photoroom test for selected photos…</button>
+              </div>
+              <p className="small muted">The next page shows exactly what would be sent. Nothing leaves this computer until you approve it there.</p>
+            </form>
+          ) : <Empty>No photos yet. Upload your own or copy the challenge test photos.</Empty>}
+        </Card>
+      </div>
+
+      {batches.length > 0 && (
+        <div style={{ marginTop: 16 }}>
+          <Card title="Photoroom batches">
+            <ul className="plain">{batches.map((b) => (
+              <li key={b.id} className="spread"><Link href={`/studio/batches/${b.id}`}>{b.photo_ids.length} photo(s), {b.calls_planned} call(s)</Link>
+                <span className="small muted">{new Date(b.created_at).toLocaleString()} <Badge tone={b.status === "approved" ? "ok" : b.status === "declined" ? "bad" : "warn"}>{b.status.replace(/_/g, " ")}</Badge></span></li>))}</ul>
+          </Card>
+        </div>)}
     </Page>
   );
 }

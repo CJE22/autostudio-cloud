@@ -28,6 +28,7 @@ export default async function Settings() {
               <p className="small">{i.readiness.note}</p>
               {i.readiness.missing.length > 0 && <p className="small">Needs: {i.readiness.missing.map((m) => <code key={m}>{m}</code>).reduce<React.ReactNode[]>((a, c) => a.length ? [...a, " ", c] : [c], [])} in <code>.env.local</code></p>}
               {i.lastCheck && <p className="small">Last test {new Date(i.lastCheck.checked_at).toLocaleString()}: <Badge tone={i.lastCheck.status === "connected" ? "ok" : "bad"}>{i.lastCheck.status}</Badge> {i.lastCheck.message}</p>}
+              {i.id === "canva" && i.readiness.state !== "not_configured" && <p><a className="btn" href="/api/canva/connect">{i.readiness.state === "needs_authorization" ? "Connect Canva" : "Reconnect Canva"}</a></p>}
               {i.canTest && (
                 <form action={testConnection}><input type="hidden" name="provider" value={i.id} />
                   <button disabled={i.readiness.state !== "configured"} title="Makes one free, read-only request">Test connection</button></form>)}

@@ -1,0 +1,64 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { db } from "@/lib/db";
+import { freeCallsToday } from "@/lib/spend";
+import { approveBatch, declineBatch } from "../../actions";
+import { Badge, Card, Page } from "../../../ui";
+
+export default async function Batch({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
+  const d = await db();
+  const b = (await d.query<{ id: string; status: string; photo_ids: string[]; operations: string[]; calls_planned: number; sandbox: boolean;
+    approval_text: string | null; approved_at: string | null }>("SELECT * FROM photo_batches WHERE id = $1", [id]))[0];
+  if (!b) notFound();
+  const photos = await d.query<{ id: string; original_name: string; original_path: string; attribution: string | null; width: number; height: number; file_bytes: number }>(
+    "SELECT id, original_name, original_path, attribution, width, height, file_bytes FROM photos WHERE id = ANY($1::uuid[])", [b.photo_ids]);
+  const jobs = await d.query<{ status: string; n: number }>(
+    "SELECT status, count(*)::int n FROM jobs WHERE payload->>'batchId' = $1 GROUP BY status", [id]);
+  const used = await freeCallsToday(d, "photoroom");
+  const mb = photos.reduce((s, p) => s + (p.file_bytes ?? 0), 0) / 1048576;
+  return (
+    <Page title="Photoroom test batch" sub="Review exactly what will be sent before approving.">
+      <div className="grid two">
+        <Card title="What will be sent">
+          <ul className="small">
+            <li><b>{photos.length}</b> original photo(s), {mb.toFixed(1)} MB in total, sent as they are (full resolution).</li>
+            <li>To: Photoroom (sdk.photoroom.com{b.operations.includes("edit_ai_shadow") ? " and image-api.photoroom.com" : ""}), <b>sandbox mode</b> (free, watermarked results).</li>
+            <li>For: {b.operations.includes("segment") && "a vehicle mask (outline) only"}{b.operations.includes("edit_ai_shadow") && "; and Photoroom's AI soft shadow on our empty gray studio, for comparison (the empty studio image is sent too)"}.</li>
+            <li>Up to <b>{b.calls_planned}</b> call(s). Free calls used today: {used} of 100.</li>
+            <li>Not requested: relighting, beautify, upscaling, AI expansion, AI backgrounds or any other change to the vehicle.</li>
+            <li>Photoroom states that images sent through its API are not used to train its models.</li>
+            <li>Cost: $0 (sandbox). A production key is refused by the app.</li>
+          </ul>
+        </Card>
+        <Card title="Your decision">
+          {b.status === "awaiting_approval" ? (<>
+            <form action={approveBatch}>
+              <input type="hidden" name="id" value={b.id} />
+              <label className="row small" style={{ alignItems: "flex-start" }}><input type="checkbox" name="confirm" required />
+                I approve sending these {photos.length} photograph(s) to Photoroom in sandbox mode for the purposes listed.</label>
+              <button className="primary" style={{ marginTop: 10 }}>Approve and send</button>
+            </form>
+            <form action={declineBatch} style={{ marginTop: 8 }}><input type="hidden" name="id" value={b.id} /><button>Decline</button></form>
+          </>) : (<>
+            <p><Badge tone={b.status === "declined" ? "bad" : "ok"}>{b.status.replace(/_/g, " ")}</Badge></p>
+            {b.approval_text && <p className="small">{b.approval_text}<br /><span className="muted">{b.approved_at && new Date(b.approved_at).toLocaleString()}</span></p>}
+            <p className="small">Jobs: {jobs.map((j) => `${j.n} ${j.status}`).join(" · ") || "none"}</p>
+          </>)}
+          <p><Link href="/studio">← Studio</Link></p>
+        </Card>
+      </div>
+      <div style={{ marginTop: 16 }}>
+        <Card title="Photos in this batch">
+          <div className="thumbs">{photos.map((p) => (
+            <Link key={p.id} href={`/studio/photos/${p.id}`} className="thumb">
+              <img src={`/api/files/${p.original_path}?w=320`} alt={p.original_name} loading="lazy" />
+              <div className="small muted">{p.width}×{p.height}</div>
+              {p.attribution && <div className="small muted" title={p.attribution}>{p.attribution.split(",").slice(0, 2).join(",")}</div>}
+            </Link>))}</div>
+        </Card>
+      </div>
+    </Page>
+  );
+}

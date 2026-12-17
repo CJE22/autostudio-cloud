@@ -1,0 +1,429 @@
+{
+ "note": "Openly licensed test photographs already stored in the original AutoStudio (read-only copy). Not dealership photos.",
+ "photos": [
+  {
+   "legacy_id": 528,
+   "path": "projects/0013_test-licensed-sports-cars-white-toyota-g/originals/00528_2022-toyota-gr86-premium-in-halo-front-r.jpg",
+   "sha256": "711dc22df8da4ec43ef98cbc06dd00f50d0cfd721e83c2cf7798b51284e3cf85",
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "source": "https://commons.wikimedia.org/wiki/File:2022_Toyota_GR86_Premium_in_Halo,_Front_Right,_09-27-2022.jpg",
+   "tags": [
+    "sports car",
+    "white",
+    "wheels"
+   ]
+  },
+  {
+   "legacy_id": 527,
+   "path": "projects/0013_test-licensed-sports-cars-white-toyota-g/originals/00527_2022-toyota-gr86-premium-in-halo-rear-ri.jpg",
+   "sha256": "c977aabba3907b64ac8772d8e28bb85126b651b2d2c811907e1d02a0b5a65604",
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "source": "https://commons.wikimedia.org/wiki/File:2022_Toyota_GR86_Premium_in_Halo,_Rear_Right,_04-10-2022.jpg",
+   "tags": [
+    "sports car",
+    "white",
+    "rear view"
+   ]
+  },
+  {
+   "legacy_id": 530,
+   "path": "projects/0013_test-licensed-sports-cars-white-toyota-g/originals/00530_2024-toyota-gr86-white.jpg",
+   "sha256": "eb95bb0ca241096676303d3364fc9f7e65d52b18e29a202301a964cb81cff324",
+   "license": "CC BY-SA 4.0",
+   "author": "Ssu",
+   "source": "https://commons.wikimedia.org/wiki/File:2024_Toyota_GR86_-_white.jpg",
+   "tags": [
+    "sports car",
+    "white",
+    "showroom"
+   ]
+  },
+  {
+   "legacy_id": 181,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00181_1920px-14-italian-usa-urban-suv-jeep-che.jpg",
+   "sha256": "145ed2c63bd80730378fa18ded4718117959b442a5f06238c6315f3a509c748e",
+   "license": "CC BY-SA 2.0",
+   "author": "Joseph Brent",
+   "source": "https://commons.wikimedia.org/wiki/File:%2214_-_ITALIAN_-_USA_Urban_SUV_-_Jeep_Cherokee_exhibit_at_the_2014_New_York_International_Auto_Show.jpg",
+   "tags": [
+    "SUV",
+    "crowded background",
+    "auto show"
+   ]
+  },
+  {
+   "legacy_id": 309,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00309_1920px-2018-north-american-international.jpg",
+   "sha256": "2e58b4deb8fc7756382dd9cecfe04a887699a40c26858344819930c0bc69de6d",
+   "license": "CC BY-SA 2.0",
+   "author": "Joe Ross",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_North_American_International_Auto_Show_(26384000417).jpg",
+   "tags": [
+    "crowded background",
+    "auto show"
+   ]
+  },
+  {
+   "legacy_id": 367,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00367_1920px-2019-ram-1500-crew-cab-laramie-sp.jpg",
+   "sha256": "4fd967eaddbee4dc2e252a5675a1b0c3217233dd76773710bbdae6f2b6836269",
+   "license": "CC BY-SA 4.0",
+   "author": "Matti Blume",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Ram_1500_Crew_Cab_Laramie_Sport_5.7_Hemi_4x4_at_the_Paris_Motor_Show_2018_(1Y7A1522).jpg",
+   "tags": [
+    "truck",
+    "crowded background",
+    "auto show"
+   ]
+  },
+  {
+   "legacy_id": 241,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00241_1920px-2020-toyota-highlander-platinum-a.jpg",
+   "sha256": "5cbf58d35a47cda1fc32d727c5d82a11763c8f86ba9f322e34944f8592934fb7",
+   "license": "CC BY-SA 4.0",
+   "author": "Kevauto",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Toyota_Highlander_Platinum_AWD_front_NYIAS_2019.jpg",
+   "tags": [
+    "SUV",
+    "crowded background",
+    "auto show"
+   ]
+  },
+  {
+   "legacy_id": 328,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00328_1920px-2015-03-03-geneva-motor-show-3369.jpg",
+   "sha256": "8e7a81be6a7f27cbab23effbbab03a3716e7e3900313779a2d698905709fd313",
+   "license": "CC BY 4.0",
+   "author": "Norbert Aepli",
+   "source": "https://commons.wikimedia.org/wiki/File:2015-03-03_Geneva_Motor_Show_3369.JPG",
+   "tags": [
+    "crowded background",
+    "auto show"
+   ]
+  },
+  {
+   "legacy_id": 384,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00384_1920px-srsraac-at-parking-area-535855043.jpg",
+   "sha256": "a0003a071881b08c12390d0a3f2a1e449114c63e08ab477b9590bf7298896e22",
+   "license": "Public domain",
+   "author": "BLMUtah",
+   "source": "https://commons.wikimedia.org/wiki/File:SRSRAAC_at_parking_area_(53585504348).jpg",
+   "tags": [
+    "crowded background",
+    "parking lot"
+   ]
+  },
+  {
+   "legacy_id": 12,
+   "path": "projects/0005_benchmark-real-licensed-photos-1-wikimed/originals/00012_1920px-2020-hyundai-elantra-preferred-in.jpg",
+   "sha256": "90b5df04ccb7d462ee4464a51bb7d0a72dca9422df95f86f28658f36cb082201",
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Hyundai_Elantra_Preferred_in_Space_Black,_front_right,_2024-03-31.jpg",
+   "tags": [
+    "sedan",
+    "dark"
+   ]
+  },
+  {
+   "legacy_id": 17,
+   "path": "projects/0005_benchmark-real-licensed-photos-1-wikimed/originals/00017_1920px-2021-chevrolet-equinox-lt-in-mosa.jpg",
+   "sha256": "5e292af5137e309a95096e8116731bebda8257ce6bf7032ec0ddd3cd1800597d",
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Chevrolet_Equinox_LT_in_Mosaic_Black_Metallic,_Front_Left,_12-15-2021.jpg",
+   "tags": [
+    "SUV",
+    "dark"
+   ]
+  },
+  {
+   "legacy_id": 13,
+   "path": "projects/0005_benchmark-real-licensed-photos-1-wikimed/originals/00013_1920px-2015-ford-explorer-xlt-in-tuxedo-.jpg",
+   "sha256": "f2521a0fedbf75fcd3fbf75d3544688a972b8abd4e0fa4ed8bfb6403b599d95b",
+   "license": "CC0",
+   "author": "Cutlass",
+   "source": "https://commons.wikimedia.org/wiki/File:2015_Ford_Explorer_XLT_in_Tuxedo_Black_Metallic,_front_right,_05-20-2026.jpg",
+   "tags": [
+    "SUV",
+    "dark"
+   ]
+  },
+  {
+   "legacy_id": 244,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00244_1920px-2021-jeep-wrangler-sport-s-4x4-in.jpg",
+   "sha256": "0ef382eb81ad901fee9e910b2810d7c512c428d480585390cf1ffa36becc5641",
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Jeep_Wrangler_Sport_S_4x4_in_Black,_Front_Left,_01-16-2022.jpg",
+   "tags": [
+    "SUV",
+    "dark",
+    "mirrors",
+    "spare wheel"
+   ]
+  },
+  {
+   "legacy_id": 397,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00397_1920px-moscow-lexus-rx-black-apr-2026-01.jpg",
+   "sha256": "e17c9265e877502a40d5a7e35bbfab357e0b218d3fb3a25e085b9b8585302474",
+   "license": "CC0",
+   "author": "Retired electrician",
+   "source": "https://commons.wikimedia.org/wiki/File:Moscow,_Lexus_RX_black,_Apr_2026_01.jpg",
+   "tags": [
+    "SUV",
+    "dark",
+    "street"
+   ]
+  },
+  {
+   "legacy_id": 449,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00449_1920px-2016-subaru-outback-2-5i-in-cryst.jpg",
+   "sha256": "d127890ce7f38da7b4d597fe6b23889ab18cd5b7b5ce0aacdfb52c41b7c632b2",
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "source": "https://commons.wikimedia.org/wiki/File:2016_Subaru_Outback_2.5i_in_Crystal_Black_Silica,_front_left,_2024-06-25.jpg",
+   "tags": [
+    "wagon",
+    "dark",
+    "roof rails"
+   ]
+  },
+  {
+   "legacy_id": 15,
+   "path": "projects/0005_benchmark-real-licensed-photos-1-wikimed/originals/00015_1920px-2015-ford-explorer-xlt-4wd-in-oxf.jpg",
+   "sha256": "b460e167e8019e4284030d946dd15af4ddd4a1db88251e249d521037bb1951ca",
+   "license": "CC BY-SA 3.0",
+   "author": "Mr.choppers",
+   "source": "https://commons.wikimedia.org/wiki/File:2015_Ford_Explorer_XLT_4WD_in_Oxford_White,_front_right.jpg",
+   "tags": [
+    "SUV",
+    "white"
+   ]
+  },
+  {
+   "legacy_id": 83,
+   "path": "projects/0006_test-licensed-batch-1-wikimedia-commons/originals/00083_1920px-2022-chevrolet-equinox-ls-awd-in-.jpg",
+   "sha256": "7de10ba43e48d93ff0277b63491eb8d948f8d0ff5f99ceb501502552f43db3a3",
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "source": "https://commons.wikimedia.org/wiki/File:2022_Chevrolet_Equinox_LS_AWD_in_Summit_White,_Front_Left,_12-25-2021.jpg",
+   "tags": [
+    "SUV",
+    "white"
+   ]
+  },
+  {
+   "legacy_id": 98,
+   "path": "projects/0006_test-licensed-batch-1-wikimedia-commons/originals/00098_1920px-2017-nissan-rogue-star-wars-limit.jpg",
+   "sha256": "291a28fc040a37a070f5cfa7f8b0b24e67d232915a5e1849ed97884b67f2f433",
+   "license": "CC BY-SA 3.0",
+   "author": "Mr.choppers",
+   "source": "https://commons.wikimedia.org/wiki/File:2017_Nissan_Rogue_Star_Wars_Limited_Edition,_front_right_in_Glacier_White.jpg",
+   "tags": [
+    "SUV",
+    "white"
+   ]
+  },
+  {
+   "legacy_id": 318,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00318_1920px-2016-kia-optima-lx-plus-in-snow-w.jpg",
+   "sha256": "e286ec96d76b336bc18033d1fb5716c78c67c5a7be71533d44451eec59a90336",
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "source": "https://commons.wikimedia.org/wiki/File:2016_Kia_Optima_LX_Plus_in_Snow_White_Pearl,_front_left,_2024-09-06.jpg",
+   "tags": [
+    "sedan",
+    "white"
+   ]
+  },
+  {
+   "legacy_id": 442,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00442_1920px-moscow-lexus-rx-white-apr-2026-01.jpg",
+   "sha256": "dedba5211f5408959c20923e0fc220093a4fdad000716f3c2fb2064c5eeb816c",
+   "license": "CC0",
+   "author": "Retired electrician",
+   "source": "https://commons.wikimedia.org/wiki/File:Moscow,_Lexus_RX_white,_Apr_2026_01.jpg",
+   "tags": [
+    "SUV",
+    "white",
+    "street"
+   ]
+  },
+  {
+   "legacy_id": 120,
+   "path": "projects/0006_test-licensed-batch-1-wikimedia-commons/originals/00120_1920px-2015-ford-f-150-xlt-super-cab-fro.jpg",
+   "sha256": "d3cd9140d8b3111961ca4b28b918fff26996248522fad30b3fcf40893dd492c8",
+   "license": "CC BY-SA 4.0",
+   "author": "SsmIntrigue",
+   "source": "https://commons.wikimedia.org/wiki/File:2015_Ford_F-150_XLT_Super_Cab,_Front_Left,_04-13-2021.jpg",
+   "tags": [
+    "truck"
+   ]
+  },
+  {
+   "legacy_id": 28,
+   "path": "projects/0006_test-licensed-batch-1-wikimedia-commons/originals/00028_1920px-2019-ford-f-150-xlt-4x4-supercrew.jpg",
+   "sha256": "87f030b5c9f82f1d0bded3ada895c4389a10e994d12356a465b3d82623fcd5ec",
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Ford_F-150_XLT_4X4_Supercrew_in_Ruby_Red_Metallic,_front_left,_2026-06-12.jpg",
+   "tags": [
+    "truck"
+   ]
+  },
+  {
+   "legacy_id": 338,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00338_1920px-2019-ram-1500-bighorn-front-3-11-.jpg",
+   "sha256": "03be2692679a9334df9e30a67c7f948ba64439fe77aece3cd3deadb5f1ac8c89",
+   "license": "CC BY-SA 4.0",
+   "author": "Kevauto",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Ram_1500_Bighorn,_front_3.11.20.jpg",
+   "tags": [
+    "truck"
+   ]
+  },
+  {
+   "legacy_id": 494,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00494_1920px-2019-ram-1500-rebel-4x4-front-11-.jpg",
+   "sha256": "f4d41a09bd0491050f8d731d448d8ebb0874cb8b5ab0f67f92b8d9ab75c16a46",
+   "license": "CC BY-SA 4.0",
+   "author": "Kevauto",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Ram_1500_Rebel_4x4,_front_11.10.19.jpg",
+   "tags": [
+    "truck",
+    "wheels"
+   ]
+  },
+  {
+   "legacy_id": 24,
+   "path": "projects/0006_test-licensed-batch-1-wikimedia-commons/originals/00024_1920px-2018-ford-f-150-crew-cab-front-5-.jpg",
+   "sha256": "fa8288183e5e925585169d46d83ff54e13b589aff77eea895f6a3241ee210c0c",
+   "license": "CC BY-SA 4.0",
+   "author": "Kevauto",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Ford_F-150_Crew_Cab_front_5.26.18.jpg",
+   "tags": [
+    "truck"
+   ]
+  },
+  {
+   "legacy_id": 7,
+   "path": "projects/0005_benchmark-real-licensed-photos-1-wikimed/originals/00007_3840px-2020-toyota-rav4-2-5-ltd-in-urban.jpg",
+   "sha256": "e9e4f6018f7ea0b3183801dcad6a36d05a8ac70007befbc712b3614d50157a75",
+   "license": "CC BY-SA 4.0",
+   "author": "Ethan Llamas",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Toyota_RAV4_2.5_LTD_in_Urban_Khaki,_front_right,_06-20-2024.jpg",
+   "tags": [
+    "SUV",
+    "high resolution"
+   ]
+  },
+  {
+   "legacy_id": 14,
+   "path": "projects/0005_benchmark-real-licensed-photos-1-wikimed/originals/00014_1920px-2017-ford-explorer-limited-in-smo.jpg",
+   "sha256": "d894600ee2710ff93b1e60e8ece55428485676c0f67cb10c9cb6c3950bc98b68",
+   "license": "CC0",
+   "author": "Cutlass",
+   "source": "https://commons.wikimedia.org/wiki/File:2017_Ford_Explorer_Limited_in_Smoked_Quartz_Metallic,_front_right,_07-08-2026.jpg",
+   "tags": [
+    "SUV"
+   ]
+  },
+  {
+   "legacy_id": 16,
+   "path": "projects/0005_benchmark-real-licensed-photos-1-wikimed/originals/00016_1920px-2017-kia-sorento-ex-turbo-awd-in-.jpg",
+   "sha256": "c7ca1487b82f98928eb66979b53c48d317a917a3dd855e42663688b37c975f17",
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "source": "https://commons.wikimedia.org/wiki/File:2017_Kia_Sorento_EX_Turbo_AWD_in_Sparkling_Silver_Metallic,_Front_Right,_05-22-2022.jpg",
+   "tags": [
+    "SUV",
+    "silver"
+   ]
+  },
+  {
+   "legacy_id": 274,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00274_1920px-2020-toyota-highlander-platinum-f.jpg",
+   "sha256": "db735f0321cca987cccf6ab1e953eaf55b1db4d656210144eba6e30f20228693",
+   "license": "CC BY-SA 4.0",
+   "author": "SsmIntrigue",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Toyota_Highlander_Platinum,_Front_Right,_07-05-2020.jpg",
+   "tags": [
+    "SUV"
+   ]
+  },
+  {
+   "legacy_id": 150,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00150_1920px-2018-jeep-wrangler-sport-s-2-door.jpg",
+   "sha256": "b5773b5ffa8f852831fc9b047fa9e52aa54a294028896b119f88b4f425c42ffb",
+   "license": "CC BY-SA 4.0",
+   "author": "MercurySable99",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Jeep_Wrangler_Sport_S_2-door,_front_left,_09-30-2023.jpg",
+   "tags": [
+    "SUV",
+    "mirrors",
+    "spare wheel"
+   ]
+  },
+  {
+   "legacy_id": 180,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00180_1920px-2021-jeep-wrangler-jl-two-door-is.jpg",
+   "sha256": "4899710ef8cc9476ec5b58d27a0555afc48207422ba4cb02abeeb7e318bd9baf",
+   "license": "CC BY-SA 4.0",
+   "author": "CZmarlin (Christopher Ziemnowicz)",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Jeep_Wrangler_JL_two-door_Islander_1of3.jpg",
+   "tags": [
+    "SUV",
+    "mirrors"
+   ]
+  },
+  {
+   "legacy_id": 446,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00446_1920px-jeep-wrangler-113152367.jpg",
+   "sha256": "6a9fb865f74053f0d61ae0370796fa5d4b7be124c6c6d27d931c704a0cb98533",
+   "license": "CC0",
+   "author": "Trop86",
+   "source": "https://commons.wikimedia.org/wiki/File:Jeep_Wrangler_113152367.jpg",
+   "tags": [
+    "SUV",
+    "mirrors"
+   ]
+  },
+  {
+   "legacy_id": 11,
+   "path": "projects/0005_benchmark-real-licensed-photos-1-wikimed/originals/00011_1920px-2020-hyundai-elantra-essential-in.jpg",
+   "sha256": "bae010d1c6cb164d232414c67619291e01b8d1fb446891d051320e3fdeb445c6",
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Hyundai_Elantra_Essential_in_Fiery_Red,_front_left,_2021-04-23.jpg",
+   "tags": [
+    "sedan"
+   ]
+  },
+  {
+   "legacy_id": 306,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00306_1920px-2019-nissan-altima-platinum-awd-e.jpg",
+   "sha256": "87495da6174b7dfa16229f4ee636909239c6819213b465f7d4e05e199c2669fa",
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Nissan_Altima_Platinum_AWD_Edition_One_in_Scarlet_Ember_Tintcoat,_Front_Left,_01-30-2022.jpg",
+   "tags": [
+    "sedan"
+   ]
+  },
+  {
+   "legacy_id": 347,
+   "path": "projects/0008_test-licensed-batch-2-toward-500-wikimed/originals/00347_1920px-2017-honda-ridgeline-rtl-and-pilo.jpg",
+   "sha256": "b659aadc985a4cf01f0e41246d27cb4c1f2274e6bbfacbc1981ef7c0d29be851",
+   "license": "Public domain",
+   "author": "McChizzle",
+   "source": "https://commons.wikimedia.org/wiki/File:2017_Honda_Ridgeline_RTL_and_Pilot_EX-L_front-end.jpg",
+   "tags": [
+    "two vehicles",
+    "truck"
+   ]
+  }
+ ]
+}

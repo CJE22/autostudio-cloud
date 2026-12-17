@@ -176,3 +176,20 @@ describe("integrations and secrets", () => {
     expect(a[0].status).toBe("unavailable");
   });
 });
+
+describe("canva oauth", () => {
+  it("builds a PKCE (S256) authorization URL with the local redirect and minimal scopes", async () => {
+    process.env.CANVA_CLIENT_ID = "OCAtest"; process.env.CANVA_CLIENT_SECRET = "secret-test-value";
+    const { startAuth, REDIRECT_URI } = await import("@/lib/providers/canva");
+    const crypto = await import("node:crypto");
+    const a = startAuth();
+    const u = new URL(a.url);
+    expect(u.origin + u.pathname).toBe("https://www.canva.com/api/oauth/authorize");
+    expect(u.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(u.searchParams.get("redirect_uri")).toBe(REDIRECT_URI);
+    const expected = crypto.createHash("sha256").update(a.verifier).digest("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    expect(u.searchParams.get("code_challenge")).toBe(expected);
+    expect(a.url).not.toContain("secret-test-value");
+    delete process.env.CANVA_CLIENT_ID; delete process.env.CANVA_CLIENT_SECRET;
+  });
+});
