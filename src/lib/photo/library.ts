@@ -97,3 +97,16 @@ export async function importDealerLotSet(db: Db, f: typeof fetch, fixtureFile = 
   }
   return out;
 }
+
+/** One dealer-lot photo, bytes supplied by the caller (e.g. downloaded by the browser): must be in the fixture and match its SHA-1. */
+export async function addLotPhoto(db: Db, title: string, buf: Buffer, fixtureFile = path.join(/*turbopackIgnore: true*/ process.cwd(), "fixtures", "dealer-lot-set.json")) {
+  const fx = JSON.parse(fs.readFileSync(fixtureFile, "utf8")) as { photos: LotPhoto[] };
+  const ph = fx.photos.find((p) => p.title === title);
+  if (!ph) throw new Error("Not a photo of the dealer-lot library.");
+  const crypto = await import("node:crypto");
+  if (crypto.createHash("sha1").update(buf).digest("hex") !== ph.sha1) throw new Error(`${title}: fingerprint mismatch`);
+  return addPhoto(db, { buf, name: ph.title, basis: "test_image", tags: ["dealer lot", ...ph.tags],
+    attribution: `${ph.license}, ${ph.author}, Wikimedia Commons: ${ph.source}`,
+    source: { site: "Wikimedia Commons", page: ph.source, fileUrl: ph.url, author: ph.author, license: ph.license, licenseUrl: ph.licenseUrl ?? null,
+      sha1: ph.sha1, title: ph.title, importedAt: new Date().toISOString() } });
+}
