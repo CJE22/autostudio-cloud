@@ -26,7 +26,7 @@ function liveKey(): string {
   return k;
 }
 
-export interface TrialAccount { plan: string | null; available: number | null; subscription: number | null; raw: Record<string, unknown> }
+export interface TrialAccount { plan: string | null; available: number | null; subscription: number | null; raw: Record<string, unknown>; unexpected?: string[] }
 
 /** Reads the account's image balance and plan. Processes no image and uses no credit. */
 export async function getAccount(f: typeof fetch): Promise<TrialAccount> {
@@ -43,16 +43,26 @@ export async function getAccount(f: typeof fetch): Promise<TrialAccount> {
   // keep only non-sensitive fields for storage/display
   const raw: Record<string, unknown> = { plan: j.plan ?? null, images: { available: images.available ?? null, subscription: images.subscription ?? null } };
   if (j.balance !== undefined) raw.balance = j.balance;
-  return { plan: typeof j.plan === "string" ? j.plan : j.plan == null ? null : JSON.stringify(j.plan), available: num(images.available), subscription: num(images.subscription), raw };
+  // anything else in the answer (billing, payment, credit, invoices...) is unexpected and stops a live batch
+  const unexpected = [...Object.keys(j).filter((k) => !["plan", "images"].includes(k)),
+    ...Object.keys(images).filter((k) => !["available", "subscription"].includes(k)).map((k) => `images.${k}`)];
+  if (unexpected.length) raw.unexpectedFields = unexpected;
+  return { unexpected, plan: typeof j.plan === "string" ? j.plan : j.plan == null ? null : JSON.stringify(j.plan), available: num(images.available), subscription: num(images.subscription), raw };
 }
 
 /** The free-trial account rules. A batch is allowed only if ALL hold; the reasons are shown to you as they are. */
 export const TRIAL_MAX_SUBSCRIPTION = 10;
-export function evaluateTrial(a: TrialAccount, callsNeeded: number): { ok: boolean; reasons: string[] } {
+/** Batches for which you authorized the one-off "unknown" plan-name exception (Dec 17, 2026). Any other batch can
+ *  never use it, even if the box is ticked. */
+export const UNKNOWN_PLAN_EXCEPTION_BATCHES = new Set(["41b1bcb8-3461-482a-9d4b-bd1c4ad47379"]);
+export function evaluateTrial(a: TrialAccount, callsNeeded: number, opts: { allowUnknownPlan?: boolean } = {}): { ok: boolean; reasons: string[] } {
   const reasons: string[] = [];
   if (a.raw.balance !== undefined) reasons.push("The account reports a money balance (usage-based billing). Live trial use is refused.");
+  if (a.unexpected?.length) reasons.push(`Photoroom's account answer contains unexpected information (${a.unexpected.join(", ")}). Live trial use is refused.`);
   if (!a.plan) reasons.push("Photoroom did not report a plan, so a free plan cannot be confirmed.");
-  else if (!/free|trial/i.test(a.plan)) reasons.push(`Photoroom reports the plan "${a.plan}", which is not identified as a free trial.`);
+  else if (a.plan === "unknown" && opts.allowUnknownPlan) {
+    if (a.subscription !== 10) reasons.push(`Unknown-plan exception: the account must have exactly 10 trial images allocated (Photoroom reports ${a.subscription}).`);
+  } else if (!/free|trial/i.test(a.plan)) reasons.push(`Photoroom reports the plan "${a.plan}", which is not identified as a free trial.`);
   if (a.subscription === null) reasons.push("Photoroom did not report the plan size.");
   else if (a.subscription > TRIAL_MAX_SUBSCRIPTION) reasons.push(`The plan includes ${a.subscription} images, more than a free trial (${TRIAL_MAX_SUBSCRIPTION}); this looks like a paid plan.`);
   if (a.available === null) reasons.push("Photoroom did not report the remaining images.");
@@ -98,9 +108,12 @@ export async function liveEdit(f: typeof fetch, r: LiveEditRequest): Promise<{ p
     try { detail = (await res.text()).slice(0, 300); } catch { /* ignore */ }
     throw new LiveTrialError(`Photoroom answered HTTP ${res.status}${detail ? `: ${detail}` : ""}. Not retried.`, res.status);
   }
+  const ct = res.headers.get("content-type") ?? "";
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (!/^image\/png/.test(ct) || buf.length < 8 || buf.readUInt32BE(0) !== 0x89504e47) throw new LiveTrialError(`Unexpected answer from Photoroom (${ct || "no content type"}, ${buf.length} bytes). Not retried.`);
   const keep: Record<string, string> = {};
   res.headers.forEach((v, k) => { if (k.startsWith("pr-") || k === "x-uncertainty-score") keep[k] = v.slice(0, 200); });
-  return { png: Buffer.from(await res.arrayBuffer()), headers: keep };
+  return { png: buf, headers: keep };
 }
 
 /** The four-credit comparison: per photo, (A) HD cutout + AI shadow on a transparent background, (B) Photoroom's

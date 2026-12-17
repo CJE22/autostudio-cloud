@@ -109,7 +109,7 @@ export async function prepareLiveTrialBatch(form: FormData) {
 /** Your explicit approval of ONE live-trial batch. Re-checks the account now; arms live processing for this batch
  *  only; the batch switches it off when it ends. */
 export async function approveLiveTrialBatch(form: FormData) {
-  const { getAccount, evaluateTrial } = await import("@/lib/providers/photoroom-live");
+  const { getAccount, evaluateTrial, UNKNOWN_PLAN_EXCEPTION_BATCHES } = await import("@/lib/providers/photoroom-live");
   const { arm } = await import("@/lib/photo/live-trial");
   const id = String(form.get("id"));
   if (form.get("confirm") !== "on" || form.get("no_payment") !== "on" || form.get("no_retry") !== "on") throw new Error("Tick all three confirmation boxes to approve.");
@@ -121,14 +121,17 @@ export async function approveLiveTrialBatch(form: FormData) {
   const l = await limits(d, "photoroom");
   if (l.monthly_limit_usd !== 0) throw new Error("Photoroom's monthly spending limit must be $0 for a live-trial batch.");
   const a = await getAccount(fetch);
-  const ev = evaluateTrial(a, b.calls_planned);
+  const exception = form.get("unknown_plan") === "on" && UNKNOWN_PLAN_EXCEPTION_BATCHES.has(id) && a.plan === "unknown";
+  if (a.plan === "unknown" && form.get("unknown_plan") === "on" && !UNKNOWN_PLAN_EXCEPTION_BATCHES.has(id)) throw new Error("The unknown-plan exception was authorized for one specific batch only.");
+  const ev = evaluateTrial(a, b.calls_planned, { allowUnknownPlan: exception });
   await d.query("UPDATE live_trial_state SET last_account = $1, last_account_at = now() WHERE id", [JSON.stringify({ ...a.raw, evaluation: ev })]);
   if (!ev.ok) throw new Error(`Not approved: ${ev.reasons.join(" ")}`);
   const text = `Approved LIVE free-trial use: ${b.photo_ids.length} photo(s), exactly ${b.calls_planned} call(s) (${b.operations.join(", ")}), `
     + `plan "${a.plan}", ${a.available} of ${a.subscription} free images available at approval. No retries; stops automatically when done.`;
-  const attestation = "Confirmed in the Photoroom dashboard: no payment method and no paid plan on this account.";
-  await d.query(`UPDATE photo_batches SET status = 'approved', approved_at = now(), approval_text = $2, account_check = $3, attestation = $4 WHERE id = $1`,
-    [id, text, JSON.stringify({ account: a.raw, plan: a.plan }), attestation]);
+  const attestation = "Confirmed in the Photoroom dashboard: no payment method and no paid plan on this account."
+    + (exception ? " One-off exception authorized for this batch only: Photoroom's plan name \"unknown\" with exactly 10 trial images and no balance." : "");
+  await d.query(`UPDATE photo_batches SET status = 'approved', approved_at = now(), approval_text = $2, account_check = $3, attestation = $4, unknown_plan_exception = $5 WHERE id = $1`,
+    [id, text, JSON.stringify({ account: a.raw, plan: a.plan }), attestation, exception]);
   await arm(d, id);
   await enqueue(d, "photo.live_trial", { batchId: id }, { key: `live_trial:${id}`, maxAttempts: 1 });
   await audit("live_trial.approved", id, { text, attestation });

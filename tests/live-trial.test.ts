@@ -33,7 +33,7 @@ async function makeCar() {
 }
 
 /** Stand-in Photoroom: account + edit, recording every request. */
-function fakePhotoroom(car: { dec: Buffer; mask: Buffer }, o: { plan?: string; subscription?: number; available?: number; decrement?: number; editStatus?: number; balance?: boolean } = {}) {
+function fakePhotoroom(car: { dec: Buffer; mask: Buffer }, o: { plan?: string; subscription?: number; available?: number; decrement?: number; editStatus?: number; balance?: boolean; extraField?: boolean; billingAfter?: number; notPng?: boolean } = {}) {
   let available = o.available ?? 10;
   const calls: { url: string; fields: string[] }[] = [];
   const f = (async (url: string, init?: RequestInit) => {
@@ -42,11 +42,13 @@ function fakePhotoroom(car: { dec: Buffer; mask: Buffer }, o: { plan?: string; s
       calls.push({ url: u, fields: [] });
       const body: Record<string, unknown> = { plan: o.plan ?? "free_trial", images: { available, subscription: o.subscription ?? 10 } };
       if (o.balance) body.balance = { amount: "0.00" };
+      if (o.extraField || (o.billingAfter !== undefined && available <= o.billingAfter)) body.paymentMethod = "card";
       return new Response(JSON.stringify(body), { status: 200 });
     }
     const form = init?.body as FormData;
     calls.push({ url: u, fields: [...form.keys()] });
     if (o.editStatus) return new Response("nope", { status: o.editStatus });
+    if (o.notPng) { available -= 1; return new Response("<html>oops</html>", { status: 200, headers: { "content-type": "text/html" } }); }
     available -= o.decrement ?? 1;
     const native = form.has("background.color");
     const out = Buffer.alloc(W * H * 4);
@@ -77,11 +79,12 @@ beforeEach(async () => {
   await db.query("UPDATE spending_limits SET monthly_limit_usd = 0 WHERE provider = 'photoroom'");
 });
 
-async function approvedBatch(photoIds: string[]) {
+async function approvedBatch(photoIds: string[], o: { id?: string; plan?: string; exception?: boolean; subscription?: number } = {}) {
   const r = await db.query<{ id: string }>(
-    `INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox, mode, status, account_check)
-     VALUES ('photoroom', $1, $2, $3, false, 'live_trial', 'approved', $4) RETURNING id`,
-    [photoIds, ["hd_shadow_transparent", "native_studio"], photoIds.length * 2, JSON.stringify({ plan: "free_trial", account: {} })]);
+    `INSERT INTO photo_batches (id, provider, photo_ids, operations, calls_planned, sandbox, mode, status, account_check, unknown_plan_exception)
+     VALUES (COALESCE($5::uuid, gen_random_uuid()), 'photoroom', $1, $2, $3, false, 'live_trial', 'approved', $4, $6) RETURNING id`,
+    [photoIds, ["hd_shadow_transparent", "native_studio"], photoIds.length * 2,
+      JSON.stringify({ plan: o.plan ?? "free_trial", account: { images: { subscription: o.subscription ?? 10 } } }), o.id ?? null, o.exception ?? false]);
   await arm(db, r[0].id);
   await enqueue(db, "photo.live_trial", { batchId: r[0].id }, { key: `live_trial:${r[0].id}`, maxAttempts: 1 });
   return r[0].id;
@@ -211,6 +214,55 @@ describe("live-trial batch", () => {
     await db.query("UPDATE live_trial_state SET armed_batch_id = NULL WHERE id");
     await drain(fp.f);
     expect(fp.edits()).toBe(0);
+    expect((await batch(id)).status).toBe("stopped");
+  }, 30_000);
+});
+
+describe("one-off unknown-plan exception", () => {
+  const EXC = "41b1bcb8-3461-482a-9d4b-bd1c4ad47379";
+  it("rules: unknown plan passes only with the exception and exactly 10 images", () => {
+    const a = { plan: "unknown", available: 10, subscription: 10, raw: {}, unexpected: [] };
+    expect(evaluateTrial(a, 4).ok).toBe(false);
+    expect(evaluateTrial(a, 4, { allowUnknownPlan: true }).ok).toBe(true);
+    expect(evaluateTrial({ ...a, subscription: 9 }, 4, { allowUnknownPlan: true }).ok).toBe(false);
+    expect(evaluateTrial({ ...a, unexpected: ["paymentMethod"] }, 4, { allowUnknownPlan: true }).ok).toBe(false);
+  });
+  it("runs the authorized batch and clears the exception when it ends", async () => {
+    const car = await makeCar();
+    const p = await addPhoto(db, { buf: car.jpg, name: "u.jpg", basis: "own_photos" });
+    const fp = fakePhotoroom(car, { plan: "unknown" });
+    await approvedBatch([p.id], { id: EXC, plan: "unknown", exception: true });
+    await drain(fp.f);
+    expect(fp.edits()).toBe(2);
+    const b = (await db.query<{ status: string; unknown_plan_exception: boolean }>("SELECT status, unknown_plan_exception FROM photo_batches WHERE id = $1", [EXC]))[0];
+    expect(b).toEqual({ status: "done", unknown_plan_exception: false });
+    await db.query("DELETE FROM photo_batches WHERE id = $1", [EXC]).catch(() => undefined);
+  }, 60_000);
+  it("any other batch with the exception flag is still refused", async () => {
+    const car = await makeCar();
+    const p = await addPhoto(db, { buf: car.jpg, name: "u2.jpg", basis: "own_photos" });
+    const fp = fakePhotoroom(car, { plan: "unknown" });
+    const id = await approvedBatch([p.id], { plan: "unknown", exception: true });
+    await drain(fp.f);
+    expect(fp.edits()).toBe(0);
+    expect((await batch(id)).status).toBe("stopped");
+  }, 30_000);
+  it("billing information appearing after a call stops at once", async () => {
+    const car = await makeCar();
+    const p = await addPhoto(db, { buf: car.jpg, name: "u3.jpg", basis: "own_photos" });
+    const fp = fakePhotoroom(car, { billingAfter: 9 });
+    const id = await approvedBatch([p.id]);
+    await drain(fp.f);
+    expect(fp.edits()).toBe(1);
+    expect((await batch(id)).status).toBe("stopped");
+  }, 30_000);
+  it("an answer that is not a PNG stops without retry", async () => {
+    const car = await makeCar();
+    const p = await addPhoto(db, { buf: car.jpg, name: "u4.jpg", basis: "own_photos" });
+    const fp = fakePhotoroom(car, { notPng: true });
+    const id = await approvedBatch([p.id]);
+    await drain(fp.f);
+    expect(fp.edits()).toBe(1);
     expect((await batch(id)).status).toBe("stopped");
   }, 30_000);
 });

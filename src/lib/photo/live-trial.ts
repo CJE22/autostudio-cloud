@@ -17,13 +17,13 @@ import { enqueue } from "@/lib/jobs/queue";
 import { PermanentError } from "@/lib/jobs/errors";
 import { abs, rel, resultDir } from "@/lib/photo/storage";
 import { batchCovers, externalAllowed, type PhotoRow } from "@/lib/photo/policy";
-import { evaluateTrial, getAccount, liveEdit, trialSteps, type TrialAccount } from "@/lib/providers/photoroom-live";
+import { evaluateTrial, getAccount, liveEdit, trialSteps, UNKNOWN_PLAN_EXCEPTION_BATCHES, type TrialAccount } from "@/lib/providers/photoroom-live";
 import { limits, recordUsage } from "@/lib/spend";
 import { isSet, redact } from "@/lib/env";
 
 export interface LiveBatch {
   id: string; status: string; mode: string; photo_ids: string[]; operations: string[]; calls_planned: number;
-  calls_used: number; calls_done: number; account_check: { account: TrialAccount["raw"]; plan: string | null } | null;
+  calls_used: number; calls_done: number; unknown_plan_exception: boolean; account_check: { account: TrialAccount["raw"]; plan: string | null } | null;
 }
 
 export async function liveState(db: Db) {
@@ -52,13 +52,16 @@ export async function preflight(db: Db, f: typeof fetch, b: LiveBatch, callsStil
   if (b.calls_used >= b.calls_planned) reasons.push("All approved calls have been used.");
   if (reasons.length) return { reasons };
   const account = await getAccount(f);
-  reasons.push(...evaluateTrial(account, callsStillNeeded).reasons);
+  const allowUnknownPlan = b.unknown_plan_exception && UNKNOWN_PLAN_EXCEPTION_BATCHES.has(b.id);
+  reasons.push(...evaluateTrial(account, callsStillNeeded, { allowUnknownPlan }).reasons);
+  if (account.subscription !== (b.account_check?.account as { images?: { subscription?: number } } | undefined)?.images?.subscription)
+    reasons.push("The plan's image allocation changed since approval.");
   if (b.account_check && account.plan !== b.account_check.plan) reasons.push(`The Photoroom plan changed since approval ("${b.account_check.plan}" → "${account.plan}").`);
   return { reasons, account };
 }
 
 async function stop(db: Db, batchId: string, reason: string, status: "done" | "stopped") {
-  await db.query("UPDATE photo_batches SET status = $2, finished_at = now(), stop_reason = $3 WHERE id = $1", [batchId, status, reason.slice(0, 500)]);
+  await db.query("UPDATE photo_batches SET status = $2, finished_at = now(), stop_reason = $3, unknown_plan_exception = false WHERE id = $1", [batchId, status, reason.slice(0, 500)]);
   await disarm(db, `${status === "done" ? "Finished" : "Stopped"}: ${reason}`);
   await db.query("INSERT INTO notifications (level, title, body, link) VALUES ($1, $2, $3, $4)",
     [status === "done" ? "info" : "attention", status === "done" ? "Live-trial batch finished; live processing switched off" : "Live-trial batch stopped; live processing switched off",
@@ -126,6 +129,10 @@ export async function runLiveTrial({ db, job, fetch: f }: Ctx): Promise<unknown>
       out[`${p.id}:${c.step}`] = versionId;
       // after: exactly one free image must have been used
       const after = await getAccount(f);
+      if (after.unexpected?.length || after.raw.balance !== undefined || after.plan !== pre.account!.plan || after.subscription !== pre.account!.subscription) {
+        await stop(db, batchId, `After call ${i + 1} Photoroom's account answer changed (plan, allocation, billing or unexpected information). Stopped.`, "stopped");
+        return { stopped: true, out };
+      }
       if (after.available === null || before - after.available !== 1) {
         await stop(db, batchId, `After call ${i + 1} the free balance went from ${before} to ${after.available}, not down by exactly 1. Stopped as a precaution.`, "stopped");
         return { stopped: true, out };

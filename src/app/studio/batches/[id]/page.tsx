@@ -5,6 +5,7 @@ import { freeCallsToday } from "@/lib/spend";
 import { approveBatch, approveLiveTrialBatch, declineBatch } from "../../actions";
 import { liveState, plannedCalls } from "@/lib/photo/live-trial";
 import { limits } from "@/lib/spend";
+import { UNKNOWN_PLAN_EXCEPTION_BATCHES } from "@/lib/providers/photoroom-live";
 import { Badge, Card, Page } from "../../../ui";
 
 export default async function Batch({ params }: { params: Promise<{ id: string }> }) {
@@ -110,6 +111,10 @@ async function LiveBatch({ b }: { b: { id: string; status: string; photo_ids: st
                 I checked the Photoroom API dashboard: this account has no payment method and no paid plan.</label>
               <label className="row small" style={{ alignItems: "flex-start" }}><input type="checkbox" name="no_retry" required />
                 I understand that a failed call is not retried and may still have used a free image.</label>
+              {acct?.plan === "unknown" && UNKNOWN_PLAN_EXCEPTION_BATCHES.has(b.id) && (
+                <label className="row small" style={{ alignItems: "flex-start" }}><input type="checkbox" name="unknown_plan" />
+                  For THIS batch only: accept Photoroom&apos;s plan name &quot;unknown&quot;, provided the account has exactly 10 trial images, no money balance and no
+                  unexpected billing information, re-checked before and after every call. The exception ends with this batch.</label>)}
               <label className="row small" style={{ alignItems: "flex-start" }}><input type="checkbox" name="confirm" required />
                 I approve sending these {photos.length} photograph(s) to Photoroom with my live-trial key for exactly {calls.length} free image(s), as listed.</label>
               <button className="primary" style={{ marginTop: 10 }}>Approve live free-trial batch</button>
