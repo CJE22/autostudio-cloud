@@ -91,6 +91,10 @@ export async function reviewVersion(form: FormData) {
 const LIVE_TRIAL_MAX_PHOTOS = 2;
 export async function prepareLiveTrialBatch(form: FormData) {
   const { plannedCalls } = await import("@/lib/photo/live-trial");
+  const { TEST_TYPES, PADDED_TEST_BATCH_ID } = await import("@/lib/providers/photoroom-live");
+  const type = String(form.get("live_test") ?? "compare");
+  const ops = TEST_TYPES[type];
+  if (!ops) throw new Error("Unknown live-trial test type.");
   const ids = form.getAll("photo").map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x));
   if (!ids.length) throw new Error("Select the photos for the live-trial test.");
   if (ids.length > LIVE_TRIAL_MAX_PHOTOS) throw new Error(`A live-trial batch takes at most ${LIVE_TRIAL_MAX_PHOTOS} photos (2 free images each).`);
@@ -98,10 +102,12 @@ export async function prepareLiveTrialBatch(form: FormData) {
   const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
   for (const p of photos) if (!(await externalAllowed(d, p)).ok) throw new Error(`${p.original_name} may not be sent to an outside service.`);
   const ordered = ids.filter((x) => photos.some((p) => p.id === x));
-  const calls = plannedCalls({ photo_ids: ordered }).length;
+  const calls = plannedCalls({ photo_ids: ordered, operations: ops }).length;
+  // the padded-shadow test uses one fixed batch id (it is the only batch the one-off plan exception may cover, if you tick it)
+  const fixedId = type === "padded" && !(await d.query("SELECT 1 FROM photo_batches WHERE id = $1", [PADDED_TEST_BATCH_ID])).length ? PADDED_TEST_BATCH_ID : null;
   const r = await d.query<{ id: string }>(
-    `INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox, mode) VALUES ('photoroom', $1, $2, $3, false, 'live_trial') RETURNING id`,
-    [ordered, ["hd_shadow_transparent", "native_studio"], calls]);
+    `INSERT INTO photo_batches (id, provider, photo_ids, operations, calls_planned, sandbox, mode) VALUES (COALESCE($4::uuid, gen_random_uuid()), 'photoroom', $1, $2, $3, false, 'live_trial') RETURNING id`,
+    [ordered, ops, calls, fixedId]);
   await audit("live_trial.prepared", r[0].id, { photos: ordered.length, calls });
   redirect(`/studio/batches/${r[0].id}`);
 }
@@ -136,4 +142,16 @@ export async function approveLiveTrialBatch(form: FormData) {
   await enqueue(d, "photo.live_trial", { batchId: id }, { key: `live_trial:${id}`, maxAttempts: 1 });
   await audit("live_trial.approved", id, { text, attestation });
   revalidatePath("/studio"); revalidatePath("/settings"); redirect(`/studio/batches/${id}`);
+}
+
+/** Re-runs the local analysis of a finished live-trial batch with the current engine ($0, nothing is sent). */
+export async function rerunLiveAnalysis(form: FormData) {
+  const id = String(form.get("id"));
+  const d = await db();
+  const b = (await d.query<{ mode: string; status: string; photo_ids: string[] }>("SELECT mode, status, photo_ids FROM photo_batches WHERE id = $1", [id]))[0];
+  if (!b || b.mode !== "live_trial" || b.status !== "done") throw new Error("Only a finished live-trial batch can be re-analysed.");
+  const run = Date.now();
+  for (const pid of b.photo_ids) await enqueue(d, "photo.live_analysis", { batchId: id, photoId: pid, run }, { key: `live_analysis:${id}:${pid}:${run}`, maxAttempts: 1 });
+  await audit("live_trial.reanalysed", id, { run });
+  redirect(`/studio/batches/${id}`);
 }

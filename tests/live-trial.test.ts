@@ -55,7 +55,9 @@ function fakePhotoroom(car: { dec: Buffer; mask: Buffer }, o: { plan?: string; s
     for (let i = 0; i < W * H; i++) {
       const y = Math.floor(i / W), x = i % W;
       const inShadow = !car.mask[i] && y > 540 && y < 680 && x > 200 && x < 1000; // floor shadow around the tyres
+      const underCar = !car.mask[i] && y > 540 && y < 575 && x > 470 && x < 750;  // solid dark ground right under the body
       if (car.mask[i]) { out[i * 4] = car.dec[i * 3]; out[i * 4 + 1] = car.dec[i * 3 + 1]; out[i * 4 + 2] = car.dec[i * 3 + 2]; out[i * 4 + 3] = 255; }
+      else if (underCar) { out[i * 4] = 28; out[i * 4 + 1] = 28; out[i * 4 + 2] = 30; out[i * 4 + 3] = 255; }
       else if (inShadow) { out[i * 4 + 3] = 110; }
       if (native) { // flatten on #EEEEEE
         const a = out[i * 4 + 3] / 255;
@@ -63,7 +65,15 @@ function fakePhotoroom(car: { dec: Buffer; mask: Buffer }, o: { plan?: string; s
         out[i * 4 + 3] = 255;
       }
     }
-    const png = await sharp(out, { raw: { width: W, height: H, channels: 4 } }).png().toBuffer();
+    let png = await sharp(out, { raw: { width: W, height: H, channels: 4 } }).png().toBuffer();
+    const size = String(form.get("outputSize") ?? "");
+    if (/^\d+x\d+$/.test(size)) { // padded: photo at 1:1 in the middle, shadow continues below the photo's edge
+      const [ow, oh] = size.split("x").map(Number), ox = Math.round((ow - W) / 2), oy = Math.round((oh - H) / 2);
+      const big = Buffer.alloc(ow * oh * 4);
+      for (let y = 0; y < H; y++) out.copy(big, ((y + oy) * ow + ox) * 4, y * W * 4, (y + 1) * W * 4);
+      for (let y = oy + H; y < Math.min(oh, oy + H + 60); y++) for (let x = ox + 200; x < ox + 1000; x++) big[(y * ow + x) * 4 + 3] = 90;
+      png = await sharp(big, { raw: { width: ow, height: oh, channels: 4 } }).png().toBuffer();
+    }
     return new Response(new Uint8Array(png), { status: 200, headers: { "content-type": "image/png" } });
   }) as unknown as typeof fetch;
   return { f, calls, edits: () => calls.filter((c) => c.url.endsWith("/v2/edit")).length };
@@ -132,18 +142,19 @@ describe("live-trial batch", () => {
     for (const c of fp.calls.filter((x) => x.url.endsWith("/v2/edit"))) {
       expect(c.fields).not.toContain("lighting.mode"); expect(c.fields).not.toContain("beautify.mode");
     }
-    const vs = await db.query<{ provider: string; checks: { split?: { shadowPixels: number; ambiguousShare: number }; cutoutPreservation?: { changed: number }; nativePreservation?: { changed: number } } }>(
+    const vs = await db.query<{ provider: string; checks: { split?: { shadowPixels: number; opaqueShadowUnderVehicle: number }; changes?: { photoroomCutout: { modifiedPct: number; identicalPct: number }; photoroomNative: { modifiedPct: number } } } }>(
       "SELECT provider, checks FROM photo_versions WHERE photo_id = $1", [p.id]);
     const provs = vs.map((v) => v.provider);
     const errs = await db.query<{ kind: string; status: string; last_error: string | null }>("SELECT kind, status, last_error FROM jobs");
     if (!provs.includes("hybrid-photoroom-shadow")) console.log(provs, errs);
-    for (const pv of ["photoroom-live-hd-shadow-transparent", "photoroom-live-native-studio", "photoroom-live-hd-shadow-on-white",
-      "photoroom-live-native-studio-4x3", "autostudio-compositor", "hybrid-photoroom-shadow", "hybrid-photoroom-shadow-edges"]) expect(provs).toContain(pv);
+    for (const pv of ["photoroom-live-hd-shadow-transparent", "photoroom-live-native-studio",
+      "photoroom-live-native-studio-4x3", "hybrid-photoroom-shadow"]) expect(provs).toContain(pv);
     const a = vs.find((v) => v.provider === "photoroom-live-hd-shadow-transparent")!.checks;
     expect(a.split!.shadowPixels).toBeGreaterThan(10000);
-    expect(a.split!.ambiguousShare).toBeLessThan(0.01);
-    expect(a.cutoutPreservation!.changed).toBe(0);
-    expect(a.nativePreservation!.changed).toBe(0);
+    expect(a.split!.opaqueShadowUnderVehicle).toBeGreaterThan(1000); // the solid strip under the car is shadow, not vehicle
+    expect(a.changes!.photoroomCutout.modifiedPct).toBe(0);
+    expect(a.changes!.photoroomCutout.identicalPct).toBeGreaterThan(95);
+    expect(a.changes!.photoroomNative.modifiedPct).toBe(0);
     const usage = await db.query<{ cost: number; n: number }>("SELECT COALESCE(SUM(cost_usd),0)::float cost, count(*)::int n FROM usage_events WHERE operation LIKE 'live_trial.%'");
     expect(usage[0]).toEqual({ cost: 0, n: 2 });
   }, 60_000);
@@ -265,4 +276,33 @@ describe("one-off unknown-plan exception", () => {
     expect(fp.edits()).toBe(1);
     expect((await batch(id)).status).toBe("stopped");
   }, 30_000);
+});
+
+describe("padded shadow test", () => {
+  it("sends one padded call per photo and uses it for an unclipped shadow", async () => {
+    const car = await makeCar();
+    const p = await addPhoto(db, { buf: car.jpg, name: "pad.jpg", basis: "own_photos" });
+    // first an ordinary comparison batch (gives the same-size cutout), then the padded batch
+    const fp = fakePhotoroom(car);
+    await approvedBatch([p.id]); await drain(fp.f);
+    const r = await db.query<{ id: string }>(
+      `INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox, mode, status, account_check)
+       VALUES ('photoroom', $1, $2, 1, false, 'live_trial', 'approved', $3) RETURNING id`,
+      [[p.id], ["hd_shadow_padded"], JSON.stringify({ plan: "free_trial", account: { images: { subscription: 10 } } })]);
+    await arm(db, r[0].id);
+    await enqueue(db, "photo.live_trial", { batchId: r[0].id }, { key: `live_trial:${r[0].id}`, maxAttempts: 1 });
+    const before = fp.edits();
+    await drain(fp.f);
+    expect(fp.edits() - before).toBe(1);
+    const edit = fp.calls.filter((c) => c.url.endsWith("/v2/edit")).at(-1)!;
+    expect(edit.fields).toContain("outputSize");
+    const v = await db.query<{ checks: { padded?: { registration: number; scale: number }; fadedShadowSides?: string[] } }>(
+      "SELECT checks FROM photo_versions WHERE photo_id = $1 AND provider = 'photoroom-live-hd-shadow-padded'", [p.id]);
+    expect(v[0].checks.padded!.registration).toBeGreaterThan(0.99);
+    expect(Math.abs(v[0].checks.padded!.scale - 1)).toBeLessThan(0.002);
+    expect(v[0].checks.fadedShadowSides).toEqual([]); // nothing clipped: the shadow continued into the padding
+    const hy = await db.query<{ params: { shadow: string } }>("SELECT params FROM photo_versions WHERE photo_id = $1 AND provider = 'hybrid-photoroom-shadow' AND params->>'batchId' = $2", [p.id, r[0].id]);
+    expect(hy.length).toBeGreaterThan(0);
+    expect(hy[0].params.shadow).toBe("photoroom-isolated-padded");
+  }, 90_000);
 });

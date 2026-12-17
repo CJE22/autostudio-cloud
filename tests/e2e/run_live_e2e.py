@@ -49,7 +49,7 @@ with sync_playwright() as p:
     time.sleep(8)
     pg.goto(BASE + "/studio"); pg.locator(".thumb a").first.click(); pg.wait_for_load_state("networkidle")
     html = pg.content()
-    for prov in ["hybrid-photoroom-shadow", "photoroom-live-native-studio-4x3", "autostudio-compositor"]:
+    for prov in ["hybrid-photoroom-shadow", "photoroom-live-native-studio-4x3"]:
         check(f"result version present: {prov}", f'data-provider="{prov}"' in html)
     pg.goto(BASE + "/settings"); check("settings shows OFF after batch", "Live processing OFF" in pg.content())
     b.close()

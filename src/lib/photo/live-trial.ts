@@ -17,7 +17,7 @@ import { enqueue } from "@/lib/jobs/queue";
 import { PermanentError } from "@/lib/jobs/errors";
 import { abs, rel, resultDir } from "@/lib/photo/storage";
 import { batchCovers, externalAllowed, type PhotoRow } from "@/lib/photo/policy";
-import { evaluateTrial, getAccount, liveEdit, trialSteps, UNKNOWN_PLAN_EXCEPTION_BATCHES, type TrialAccount } from "@/lib/providers/photoroom-live";
+import { evaluateTrial, getAccount, liveEdit, stepRequest, type TrialStep, UNKNOWN_PLAN_EXCEPTION_BATCHES, type TrialAccount } from "@/lib/providers/photoroom-live";
 import { limits, recordUsage } from "@/lib/spend";
 import { isSet, redact } from "@/lib/env";
 
@@ -71,9 +71,9 @@ async function stop(db: Db, batchId: string, reason: string, status: "done" | "s
 }
 
 /** The ordered list of calls of a batch: photo 1 step A, photo 1 step B, photo 2 step A, ... */
-export function plannedCalls(b: Pick<LiveBatch, "photo_ids">) {
-  const steps = trialSteps();
-  return b.photo_ids.flatMap((photoId) => steps.map((s) => ({ photoId, ...s })));
+export function plannedCalls(b: Pick<LiveBatch, "photo_ids" | "operations">) {
+  const steps = b.operations as TrialStep[];
+  return b.photo_ids.flatMap((photoId) => steps.map((step) => ({ photoId, step })));
 }
 
 type Ctx = { db: Db; job: { id: number; payload: unknown }; fetch: typeof fetch };
@@ -88,7 +88,7 @@ export async function runLiveTrial({ db, job, fetch: f }: Ctx): Promise<unknown>
     // a reserved call without a saved result means the app stopped mid-call: never repeat it
     if (b.calls_used !== b.calls_done) { await stop(db, batchId, "A call was interrupted (the app stopped during the call). It is not repeated.", "stopped"); return { stopped: true }; }
     await db.query("UPDATE photo_batches SET status = 'running' WHERE id = $1", [batchId]);
-    const calls = plannedCalls(b);
+    const calls: { photoId: string; step: TrialStep; fields?: Record<string, string>; headers?: Record<string, string> }[] = plannedCalls(b);
     if (calls.length !== b.calls_planned) { await stop(db, batchId, "Planned calls do not match the approval.", "stopped"); return { stopped: true }; }
     const out: Record<string, string> = {};
     for (let i = b.calls_done; i < calls.length; i++) {
@@ -106,7 +106,9 @@ export async function runLiveTrial({ db, job, fetch: f }: Ctx): Promise<unknown>
       if (!r.length) { await stop(db, batchId, "Call reservation failed (approved number reached).", "stopped"); return { stopped: true }; }
       let png: Buffer, headers: Record<string, string>;
       try {
-        ({ png, headers } = await liveEdit(f, { fields: c.fields, headers: c.headers, image: fs.readFileSync(abs(p.original_path)), filename: p.original_name }));
+        const rq = stepRequest(c.step, { width: Number(p.width), height: Number(p.height) });
+        c.fields = rq.fields; c.headers = rq.headers;
+        ({ png, headers } = await liveEdit(f, { fields: rq.fields, headers: rq.headers, image: fs.readFileSync(abs(p.original_path)), filename: p.original_name }));
       } catch (e) {
         const msg = redact(e instanceof Error ? e.message : String(e));
         await recordUsage(db, { provider: "photoroom", operation: `live_trial.${c.step}`, ok: false, sandbox: false, units: 0, costUsd: 0, detail: msg, jobId: job.id });
@@ -148,52 +150,48 @@ export async function runLiveTrial({ db, job, fetch: f }: Ctx): Promise<unknown>
   }
 }
 
-/** After a live-trial batch: local only ($0, nothing sent). Splits Photoroom's result into vehicle + shadow, measures
- *  vehicle-pixel preservation, and builds the comparison versions:
- *   - Photoroom HD cutout + AI shadow (shown on white) and Photoroom native studio (framed 4:3 with the same flat colour)
- *   - AutoStudio studios using the clean Photoroom cutout (our own shadows)
- *   - Hybrid: original vehicle pixels + Photoroom's isolated shadow (original edge colours, and Photoroom-refined edges) */
+/** After a live-trial batch (or "Re-run local analysis"): local only, $0, nothing is sent.
+ *  Splits Photoroom's transparent result into vehicle + shadow (using the padded result for the shadow when there is
+ *  one), measures what Photoroom changed on the vehicle, and builds:
+ *   - Photoroom native studio (benchmark), framed 4:3 by extending its own flat colour
+ *   - Hybrid: the ORIGINAL vehicle pixels + Photoroom's isolated shadow, on each AutoStudio studio background */
 export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
-  const { batchId, photoId } = job.payload as { batchId: string; photoId: string };
+  const { batchId, photoId, run } = job.payload as { batchId: string; photoId: string; run?: number };
   const { engineCall } = await import("@/lib/photo/pool");
   const p = (await db.query<PhotoRow>("SELECT * FROM photos WHERE id = $1", [photoId]))[0];
-  const vs = await db.query<{ id: string; path: string; provider: string }>(
-    "SELECT id, path, provider FROM photo_versions WHERE photo_id = $1 AND params->>'batchId' = $2", [photoId, batchId]);
-  const cut = vs.find((x) => x.provider === "photoroom-live-hd-shadow-transparent");
-  const nat = vs.find((x) => x.provider === "photoroom-live-native-studio");
-  if (!p || !cut) throw new PermanentError("Live results missing for this photo.");
-  const aDir = resultDir(photoId, `analysis-${batchId.slice(0, 8)}`);
+  if (!p) throw new PermanentError("Photo missing.");
+  const all = await db.query<{ id: string; path: string; provider: string; params: { batchId?: string; fields?: Record<string, string> } }>(
+    `SELECT id, path, provider, params FROM photo_versions WHERE photo_id = $1 AND provider LIKE 'photoroom-live-%' ORDER BY created_at DESC`, [photoId]);
+  const pick = (prov: string) => all.find((x) => x.provider === prov && x.params.batchId === batchId) ?? all.find((x) => x.provider === prov);
+  const cut = pick("photoroom-live-hd-shadow-transparent");
+  const nat = pick("photoroom-live-native-studio");
+  const pad = all.find((x) => x.provider === "photoroom-live-hd-shadow-padded" && x.params.batchId === batchId)
+    ?? all.find((x) => x.provider === "photoroom-live-hd-shadow-padded");
+  if (!cut) throw new PermanentError("No Photoroom cutout for this photo yet.");
+  const aDir = resultDir(photoId, `analysis-${batchId.slice(0, 8)}${run ? `-${run}` : ""}`);
   const rep = await engineCall<Record<string, unknown> & { flags: { severity: string }[] }>("analyzeLive", {
-    originalPath: abs(p.original_path), cutoutPath: abs(cut.path), nativePath: nat ? abs(nat.path) : undefined, outDir: aDir });
-  await db.query("UPDATE photo_versions SET checks = $2, review = 'flagged' WHERE id = ANY($1::uuid[])", [[cut.id, nat?.id].filter(Boolean), JSON.stringify(rep)]);
+    originalPath: abs(p.original_path), cutoutPath: abs(cut.path), nativePath: nat ? abs(nat.path) : undefined,
+    paddedPath: pad ? abs(pad.path) : undefined, padding: pad ? Number(pad.params.fields?.padding ?? 0) : undefined, outDir: aDir });
+  await db.query("UPDATE photo_versions SET checks = $2, review = 'flagged' WHERE id = ANY($1::uuid[])", [[cut.id, nat?.id, pad?.id].filter(Boolean), JSON.stringify(rep)]);
   const maskFile = path.join(aDir, "vehicle-mask.png");
   if (!fs.existsSync(maskFile)) return rep;
-  // register the clean cutout as this photo's live mask (one per photo)
   const m = await db.query<{ id: string }>(
     `INSERT INTO masks (photo_id, provider, path, sandbox, uncertainty) VALUES ($1, 'photoroom-live', $2, false, NULL)
      ON CONFLICT (photo_id, provider) DO UPDATE SET path = EXCLUDED.path RETURNING id`, [photoId, rel(maskFile)]);
   const add = async (provider: string, file: string, params: Record<string, unknown>, checks: Record<string, unknown>) => {
     await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
       VALUES ($1, $2, 'composite', $3, $4, false, $5, $6, 'flagged')`,
-      [crypto.randomUUID(), photoId, rel(file), provider, JSON.stringify({ batchId, ...params }), JSON.stringify(checks)]);
+      [crypto.randomUUID(), photoId, rel(file), provider, JSON.stringify({ batchId, run: run ?? null, ...params }), JSON.stringify(checks)]);
   };
-  await add("photoroom-live-hd-shadow-on-white", path.join(aDir, "photoroom-hd-shadow-on-white.jpg"), { note: "Photoroom transparent result shown on white" }, rep);
   if (fs.existsSync(path.join(aDir, "photoroom-native-studio-4x3.jpg")))
-    await add("photoroom-live-native-studio-4x3", path.join(aDir, "photoroom-native-studio-4x3.jpg"), { note: "Photoroom native, canvas extended with the same flat colour" }, rep);
+    await add("photoroom-live-native-studio-4x3", path.join(aDir, "photoroom-native-studio-4x3.jpg"), { note: "Photoroom native (benchmark), canvas extended with the same flat colour" }, rep);
   const bgs = await db.query<{ slug: string; name: string; params: Record<string, unknown> }>("SELECT slug, name, params FROM backgrounds WHERE active AND kind = 'studio' ORDER BY name");
   for (const bg of bgs) {
     const dir = resultDir(photoId, crypto.randomUUID());
-    const r = await engineCall<Record<string, unknown>>("runComposite", { originalPath: abs(p.original_path), maskPath: maskFile, params: bg.params, outDir: dir, maskInfo: {} });
-    await add("autostudio-compositor", path.join(dir, "result.jpg"), { background: bg.slug, backgroundName: bg.name, maskProvider: "photoroom-live", maskId: m[0].id, shadow: "autostudio" }, r);
-    if (bg.slug === "dark-showroom") continue;
-    const hdir = resultDir(photoId, crypto.randomUUID());
-    const hr = await engineCall<Record<string, unknown>>("runComposite", { originalPath: abs(p.original_path), maskPath: maskFile, params: { ...bg.params, gloss: 0 }, outDir: hdir, maskInfo: {},
+    const r = await engineCall<Record<string, unknown>>("runComposite", { originalPath: abs(p.original_path), maskPath: maskFile, params: { ...bg.params, gloss: 0 }, outDir: dir, maskInfo: {},
       opts: { shadowDarkPath: path.join(aDir, "shadow-dark.png") } });
-    await add("hybrid-photoroom-shadow", path.join(hdir, "result.jpg"), { background: bg.slug, backgroundName: bg.name, maskProvider: "photoroom-live", shadow: "photoroom-isolated", edges: "original" }, hr);
-    const edir = resultDir(photoId, crypto.randomUUID());
-    const er = await engineCall<Record<string, unknown>>("runComposite", { originalPath: abs(p.original_path), maskPath: maskFile, params: { ...bg.params, gloss: 0 }, outDir: edir, maskInfo: {},
-      opts: { shadowDarkPath: path.join(aDir, "shadow-dark.png"), edgeRgbPath: path.join(aDir, "edge-rgb.png") } });
-    await add("hybrid-photoroom-shadow-edges", path.join(edir, "result.jpg"), { background: bg.slug, backgroundName: bg.name, maskProvider: "photoroom-live", shadow: "photoroom-isolated", edges: "photoroom-refined" }, er);
+    await add("hybrid-photoroom-shadow", path.join(dir, "result.jpg"), { background: bg.slug, backgroundName: bg.name, maskProvider: "photoroom-live", maskId: m[0].id,
+      shadow: pad ? "photoroom-isolated-padded" : "photoroom-isolated", edges: "original" }, r);
   }
   await db.query("UPDATE photos SET status = 'needs_review' WHERE id = $1", [photoId]);
   return { analysis: rep };

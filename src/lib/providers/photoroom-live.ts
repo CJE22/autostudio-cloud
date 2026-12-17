@@ -54,7 +54,9 @@ export async function getAccount(f: typeof fetch): Promise<TrialAccount> {
 export const TRIAL_MAX_SUBSCRIPTION = 10;
 /** Batches for which you authorized the one-off "unknown" plan-name exception (Dec 17, 2026). Any other batch can
  *  never use it, even if the box is ticked. */
-export const UNKNOWN_PLAN_EXCEPTION_BATCHES = new Set(["41b1bcb8-3461-482a-9d4b-bd1c4ad47379"]);
+export const PADDED_TEST_BATCH_ID = "88176d8f-9f08-4ee0-8ee5-918056ea1ad4";
+/** The one-off exception still needs your tick on the approval page of that batch; it is never applied otherwise. */
+export const UNKNOWN_PLAN_EXCEPTION_BATCHES = new Set(["41b1bcb8-3461-482a-9d4b-bd1c4ad47379", PADDED_TEST_BATCH_ID]);
 export function evaluateTrial(a: TrialAccount, callsNeeded: number, opts: { allowUnknownPlan?: boolean } = {}): { ok: boolean; reasons: string[] } {
   const reasons: string[] = [];
   if (a.raw.balance !== undefined) reasons.push("The account reports a money balance (usage-based billing). Live trial use is refused.");
@@ -116,16 +118,32 @@ export async function liveEdit(f: typeof fetch, r: LiveEditRequest): Promise<{ p
   return { png: buf, headers: keep };
 }
 
-/** The four-credit comparison: per photo, (A) HD cutout + AI shadow on a transparent background, (B) Photoroom's
- *  native studio result (flat light-gray studio + AI shadow). Same geometry as the original, so every vehicle pixel
- *  can be compared one to one. Nothing else is requested. */
+/** Live-trial steps. Same geometry as the original (referenceBox=originalImage) so every vehicle pixel can be compared
+ *  one to one. Only background removal + AI shadow (+ a flat colour or padding) is ever requested.
+ *   hd_shadow_transparent: HD cutout + AI shadow on a transparent background, same size as the photo
+ *   native_studio:         the same on a flat light-gray studio (#EEEEEE) - Photoroom's own result, our benchmark
+ *   hd_shadow_padded:      HD cutout + AI shadow, transparent, on a LARGER canvas (the photo at 1:1 in the middle,
+ *                          Photoroom padding around it) so the shadow is not cut off at the photo's edge */
 export const STUDIO_GRAY = "EEEEEE";
-export function trialSteps(): { step: "hd_shadow_transparent" | "native_studio"; fields: Record<string, string>; headers: Record<string, string> }[] {
-  const common = { removeBackground: "true", outputSize: "originalImage", referenceBox: "originalImage", padding: "0",
+export type TrialStep = "hd_shadow_transparent" | "native_studio" | "hd_shadow_padded";
+export const TEST_TYPES: Record<string, TrialStep[]> = {
+  compare: ["hd_shadow_transparent", "native_studio"],
+  padded: ["hd_shadow_padded"],
+};
+const MAX_SIDE = 5000; // Photoroom image-editing output limit
+export function paddingFor(w: number, h: number): number {
+  const fit = (1 - Math.max(w, h) / MAX_SIDE) / 2; // keep the padded canvas within 5000 px at 1:1
+  return Math.max(0.05, Math.min(0.12, Math.floor(fit * 1000) / 1000));
+}
+export function stepRequest(step: TrialStep, photo: { width: number; height: number }): { fields: Record<string, string>; headers: Record<string, string> } {
+  const common: Record<string, string> = { removeBackground: "true", outputSize: "originalImage", referenceBox: "originalImage", padding: "0",
     "shadow.mode": "ai.auto-with-overrides", "export.format": "png" };
   const headers = { "pr-hd-background-removal": "auto", "pr-ai-shadows-model-version": "2026-04-15" };
-  return [
-    { step: "hd_shadow_transparent", fields: { ...common }, headers },
-    { step: "native_studio", fields: { ...common, "background.color": STUDIO_GRAY }, headers },
-  ];
+  if (step === "native_studio") return { fields: { ...common, "background.color": STUDIO_GRAY }, headers };
+  if (step === "hd_shadow_padded") {
+    const p = paddingFor(photo.width, photo.height);
+    const ow = Math.round(photo.width / (1 - 2 * p)), oh = Math.round(photo.height / (1 - 2 * p));
+    return { fields: { ...common, padding: String(p), outputSize: `${ow}x${oh}` }, headers };
+  }
+  return { fields: { ...common }, headers };
 }

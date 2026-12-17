@@ -237,11 +237,14 @@ export function planFrame(geo, w, h, opts = {}) {
   let ox = Math.round((keep.x0 + keep.x1) / 2 - W / 2), oy = Math.round(gy - H * groundAt);
   // hard guarantee: nothing of the vehicle is cropped and every uncut side keeps a margin;
   // grow the frame (keeping the aspect) until the keep box fits, then re-centre
+  const also = opts.alsoShow; // e.g. the shadow: shown whole, with a small margin, but never used to size the vehicle
   for (let i = 0; i < 40; i++) {
     const mx = Math.round(W * minMargin), my = Math.round(H * minMargin);
     const okL = cutOff.includes("left") || keep.x0 - ox >= mx, okR = cutOff.includes("right") || ox + W - keep.x1 >= mx;
     const okT = cutOff.includes("top") || keep.y0 - oy >= my, okB = cutOff.includes("bottom") || oy + H - keep.y1 >= my;
-    if (okL && okR && okT && okB) break;
+    const am = Math.round(W * 0.02);
+    const okAlso = !also || (also.x0 - ox >= am && ox + W - also.x1 >= am && oy + H - also.y1 >= am);
+    if (okL && okR && okT && okB && okAlso) break;
     W = Math.round(W * 1.05); H = Math.round(W / aspect);
     ox = Math.round((keep.x0 + keep.x1) / 2 - W / 2);
     const needB = oy + H - keep.y1 < my; // keep the floor position unless the bottom margin itself is short
@@ -257,14 +260,25 @@ export function planFrame(geo, w, h, opts = {}) {
 }
 
 /** External shadow layer (original coordinates, darkness 0..255) mapped into the frame; 0 outside the photo. */
-function externalShadow(frame, dark, w, h) {
+function externalShadow(frame, dark, w, h, ext) {
+  // ext: { w, h, ox, oy } = the shadow canvas size and where the photo's (0,0) sits on it (padded requests)
+  const cw = ext?.w ?? w, ch = ext?.h ?? h, cx = ext?.ox ?? 0, cy = ext?.oy ?? 0;
   const { ox, oy, W, H } = frame;
   const sh = new Float32Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const sx = x + ox, sy = y + oy;
-    if (sx >= 0 && sy >= 0 && sx < w && sy < h) sh[y * W + x] = dark[sy * w + sx] / 255;
+    const sx = x + ox + cx, sy = y + oy + cy;
+    if (sx >= 0 && sy >= 0 && sx < cw && sy < ch) sh[y * W + x] = dark[sy * cw + sx] / 255;
   }
   return sh;
+}
+
+/** Bounding box (photo coordinates) of the visible part of a shadow layer. */
+function shadowBox(dark, cw, ch, cx, cy, min = 40) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (dark[y * cw + x] >= min) {
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return x1 < 0 ? undefined : { x0: x0 - cx, y0: y0 - cy, x1: x1 - cx, y1: y1 - cy };
 }
 
 /** Vehicle pixels (any visible coverage inside the vehicle's keep box) that fall outside the frame: must be 0. */
@@ -393,7 +407,7 @@ export async function compose(img, alpha, params, opts = {}) {
   await addReflection(bg, frame, rgb, alpha, w, h, g, geo, params.gloss ?? 0);
   // shadow: our own, or an external shadow layer (e.g. Photoroom's AI shadow isolated from its cutout), given in
   // original-image coordinates as darkness 0..255
-  const sh = opts.shadowDark ? externalShadow(frame, opts.shadowDark, w, h) : await shadowMap(frame, geo, g, params.shadow ?? 0.8);
+  const sh = opts.shadowDark ? externalShadow(frame, opts.shadowDark, w, h, opts.shadowCanvas) : await shadowMap(frame, geo, g, params.shadow ?? 0.8);
   // colour used for PARTLY covered pixels (edges, glass): the original by default, or a refined edge colour
   const edge = opts.edgeRgb ?? rgb;
   const { ox, oy, W, H } = frame;
@@ -535,7 +549,15 @@ export async function runComposite({ originalPath, maskPath, params, outDir, mas
   const img = await loadRgb(originalPath);
   const m = await loadMask(maskPath, img.w, img.h);
   const o2 = { ...opts };
-  if (opts.shadowDarkPath) o2.shadowDark = (await loadMask(opts.shadowDarkPath, img.w, img.h)).alpha;
+  if (opts.shadowDarkPath) {
+    const metaFile = opts.shadowDarkPath.replace(/\.png$/, ".json");
+    const ext = fs.existsSync(metaFile) ? JSON.parse(fs.readFileSync(metaFile, "utf8")) : null;
+    if (ext) { // shadow canvas larger than the photo (padded request): load as is, no resize
+      const b = await sharp(opts.shadowDarkPath).extractChannel(0).raw().toBuffer();
+      o2.shadowDark = new Uint8Array(b.buffer, b.byteOffset, b.length); o2.shadowCanvas = ext;
+    } else o2.shadowDark = (await loadMask(opts.shadowDarkPath, img.w, img.h)).alpha;
+    if (opts.showShadow !== false) o2.alsoShow = shadowBox(o2.shadowDark, ext?.w ?? img.w, ext?.h ?? img.h, ext?.ox ?? 0, ext?.oy ?? 0);
+  }
   if (opts.edgeRgbPath) o2.edgeRgb = (await loadRgb(opts.edgeRgbPath)).rgb;
   delete o2.shadowDarkPath; delete o2.edgeRgbPath;
   const res = await compose(img, m.alpha, params, o2);
@@ -606,73 +628,191 @@ export async function measurePreservation({ originalPath, maskPath, resultPath }
 }
 
 // ----------------------------------------------------------------------------------------------- live-trial analysis
-/** Splits Photoroom's transparent "cutout + AI shadow" result into a vehicle layer and a shadow layer and measures
- *  whether that split is clean, how much Photoroom changed vehicle pixels, and whether the shadow was clipped.
- *  Nothing is generated here; files written: vehicle-mask.png, shadow-dark.png, edge-rgb.png, previews. */
-export async function analyzeLive({ originalPath, cutoutPath, nativePath, outDir, studioGray = [238, 238, 238] }) {
+/** How a provider's result differs from the original over the vehicle, in plain categories:
+ *  identical; minor (1-12 levels: compression / colour processing, invisible); edge blending (within 3 px of the
+ *  outline or partly covered); and real modifications (larger changes inside the body, in clusters of 30+ px). */
+export function classifyChanges(res, rgb, w, h, vehicle, edgeBand) {
+  const n = w * h;
+  let total = 0, same = 0, minor = 0, edge = 0;
+  const big = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (vehicle[i] < 128) continue;
+    total++;
+    const o = i * 3;
+    const d = Math.max(Math.abs(res[o] - rgb[o]), Math.abs(res[o + 1] - rgb[o + 1]), Math.abs(res[o + 2] - rgb[o + 2]));
+    if (d === 0) same++;
+    else if (edgeBand[i]) edge++;
+    else if (d <= 12) minor++;
+    else big[i] = 1;
+  }
+  // clusters of large interior changes
+  const seen = new Uint8Array(n); const clusters = [];
+  let modified = 0, scattered = 0;
+  for (let i = 0; i < n; i++) {
+    if (!big[i] || seen[i]) continue;
+    const stack = [i]; seen[i] = 1; let cnt = 0, x0 = w, y0 = h, x1 = 0, y1 = 0;
+    while (stack.length) {
+      const j = stack.pop(); cnt++;
+      const x = j % w, y = (j - x) / w;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (const k of [j - 1, j + 1, j - w, j + w]) if (k >= 0 && k < n && big[k] && !seen[k] && Math.abs((k % w) - x) <= 1) { seen[k] = 1; stack.push(k); }
+    }
+    if (cnt >= 30) { modified += cnt; clusters.push({ px: cnt, box: [x0, y0, x1, y1] }); } else scattered += cnt;
+  }
+  clusters.sort((a, b) => b.px - a.px);
+  const pct = (v) => (total ? +((v / total) * 100).toFixed(3) : 0);
+  return { vehiclePixels: total, identicalPct: pct(same), minorPct: pct(minor + scattered), edgeBlendingPct: pct(edge),
+    modifiedPct: pct(modified), modifiedRegions: clusters.length, largestRegions: clusters.slice(0, 5) };
+}
+
+/** Splits Photoroom's transparent "cutout + AI shadow" result into the vehicle and the shadow.
+ *  Photoroom returns the vehicle's own pixels unchanged (or nearly) and renders the shadow as a neutral dark tone,
+ *  so a covered pixel is SHADOW only if it is shadow-coloured AND clearly differs from the photo there, AND it is
+ *  connected to the semi-transparent shadow on the floor. Everything that matches the photo stays vehicle: tyres,
+ *  suspension, exhaust, mirrors, antennas, trim, glass. Works on a canvas that may be larger than the photo
+ *  (padded request); outside the photo only shadow can exist. */
+function splitCutout(A, cw, ch, rgb, w, h, cx, cy) {
+  const n = cw * ch;
+  const veh = new Uint8Array(n), dark = new Uint8Array(n), cand = new Uint8Array(n), edgeCol = new Uint8Array(n * 3);
+  let outsideContent = 0;
+  for (let i = 0; i < n; i++) {
+    const a = A[i * 4 + 3];
+    if (!a) continue;
+    const x = i % cw, y = (i - x) / cw, px = x - cx, py = y - cy;
+    const r = A[i * 4], g = A[i * 4 + 1], b = A[i * 4 + 2];
+    const L = luma(r, g, b), spread = Math.max(r, g, b) - Math.min(r, g, b);
+    const shadowColour = L < 75 && spread < 22;
+    const inPhoto = px >= 0 && py >= 0 && px < w && py < h;
+    if (!inPhoto) { if (shadowColour) cand[i] = 1; else outsideContent++; continue; }
+    const o = (py * w + px) * 3;
+    const d = Math.max(Math.abs(r - rgb[o]), Math.abs(g - rgb[o + 1]), Math.abs(b - rgb[o + 2]));
+    if (shadowColour && d > 24) cand[i] = 1;
+    else if (d > 16 && L < 140) cand[i] = 2; // not the photo's pixel either: shadow only if it touches the shadow
+    else { veh[i] = a; edgeCol[i * 3] = r; edgeCol[i * 3 + 1] = g; edgeCol[i * 3 + 2] = b; }
+  }
+  // keep only shadow candidates connected to the semi-transparent floor shadow (or outside the photo)
+  const isShadow = new Uint8Array(n), stack = [];
+  for (let i = 0; i < n; i++) if (cand[i] === 1 && A[i * 4 + 3] < 250) { isShadow[i] = 1; stack.push(i); }
+  while (stack.length) {
+    const j = stack.pop(), x = j % cw;
+    for (const k of [j - 1, j + 1, j - cw, j + cw]) {
+      if (k < 0 || k >= n || isShadow[k] || !cand[k] || Math.abs((k % cw) - x) > 1) continue;
+      isShadow[k] = 1; stack.push(k);
+    }
+  }
+  let nShadow = 0, nReverted = 0, nOpaqueShadow = 0, nGrown = 0;
+  for (let i = 0; i < n; i++) {
+    if (!cand[i]) continue;
+    const a = A[i * 4 + 3];
+    if (isShadow[i]) {
+      if (cand[i] === 2) nGrown++;
+      const L = luma(A[i * 4], A[i * 4 + 1], A[i * 4 + 2]);
+      dark[i] = Math.round(a * (1 - L / 255)); nShadow++; if (a >= 250) nOpaqueShadow++;
+    } else { // isolated dark change inside the body: part of the vehicle, never removed
+      veh[i] = a; nReverted++;
+      edgeCol[i * 3] = A[i * 4]; edgeCol[i * 3 + 1] = A[i * 4 + 1]; edgeCol[i * 3 + 2] = A[i * 4 + 2];
+    }
+  }
+  return { veh, dark, edgeCol, stats: { shadowPixels: nShadow, opaqueShadowUnderVehicle: nOpaqueShadow, shadowEdgePixels: nGrown, keptAsVehicle: nReverted, contentOutsidePhoto: outsideContent } };
+}
+
+/** Where a shadow was cut off by the edge of what Photoroom saw, fade it out instead of a hard line (background
+ *  only; the vehicle is never touched). Returns the faded sides. */
+function fadeClippedShadow(dark, cw, ch, frac = 0.08) {
+  const sides = [];
+  const hit = (get, len) => { let m = 0; for (let t = 0; t < len; t++) m = Math.max(m, get(t)); return m > 12; };
+  if (hit((t) => dark[t * cw], ch)) sides.push("left");
+  if (hit((t) => dark[t * cw + cw - 1], ch)) sides.push("right");
+  if (hit((t) => dark[(ch - 1) * cw + t], cw)) sides.push("bottom");
+  if (hit((t) => dark[t], cw)) sides.push("top");
+  if (!sides.length) return sides;
+  const fx = Math.max(8, cw * frac), fy = Math.max(8, ch * frac);
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+    const i = y * cw + x; if (!dark[i]) continue;
+    let f = 1;
+    if (sides.includes("left")) f = Math.min(f, smooth(0, fx, x));
+    if (sides.includes("right")) f = Math.min(f, smooth(0, fx, cw - 1 - x));
+    if (sides.includes("bottom")) f = Math.min(f, smooth(0, fy, ch - 1 - y));
+    if (sides.includes("top")) f = Math.min(f, smooth(0, fy, y));
+    dark[i] = Math.round(dark[i] * f);
+  }
+  return sides;
+}
+
+/** Where Photoroom puts the photo inside a padded output (referenceBox=originalImage + padding p + outputSize). */
+export function paddedPlacement(w, h, outW, outH, p) {
+  const s = Math.min((outW * (1 - 2 * p)) / w, (outH * (1 - 2 * p)) / h);
+  return { scale: s, ox: Math.round((outW - w * s) / 2), oy: Math.round((outH - h * s) / 2) };
+}
+
+/** Live-trial analysis: vehicle/shadow split, change report for Photoroom's results, previews.
+ *  Files: vehicle-mask.png, shadow-dark.png (+ .json when the shadow canvas is larger than the photo), edge-rgb.png,
+ *  photoroom-hd-shadow-on-white.jpg, photoroom-native-studio-4x3.jpg, analysis.json. Nothing is generated. */
+export async function analyzeLive({ originalPath, cutoutPath, nativePath, paddedPath, padding, outDir, studioGray = [238, 238, 238] }) {
   fs.mkdirSync(outDir, { recursive: true });
   const img = await loadRgb(originalPath);
   const { w, h, rgb } = img;
   const report = { original: { w, h }, flags: [] };
   const flag = (code, severity, label) => report.flags.push({ code, severity, label });
   const am = await sharp(cutoutPath).metadata();
-  if (am.width !== w || am.height !== h) {
-    flag("geometry_changed", "critical", `Photoroom returned ${am.width}×${am.height} for a ${w}×${h} photo`);
-    return report;
-  }
+  if (am.width !== w || am.height !== h) { flag("geometry_changed", "critical", `Photoroom returned ${am.width}×${am.height} for a ${w}×${h} photo`); return report; }
   const A = await sharp(cutoutPath).ensureAlpha().raw().toBuffer();
-  const v = new Uint8Array(w * h), dark = new Uint8Array(w * h), edge = new Uint8Array(w * h * 3);
-  let nVeh = 0, nShadow = 0, nAmb = 0, nVehSolid = 0, nVehChanged = 0, sumDiff = 0, maxDiff = 0;
-  for (let i = 0; i < w * h; i++) {
-    const r = A[i * 4], g = A[i * 4 + 1], b = A[i * 4 + 2], a = A[i * 4 + 3];
-    const o = i * 3;
-    edge[o] = rgb[o]; edge[o + 1] = rgb[o + 1]; edge[o + 2] = rgb[o + 2];
-    if (a === 0) continue;
-    const d = Math.max(Math.abs(r - rgb[o]), Math.abs(g - rgb[o + 1]), Math.abs(b - rgb[o + 2]));
-    const L = luma(r, g, b), spread = Math.max(r, g, b) - Math.min(r, g, b);
-    const shadowColour = L < 60 && spread < 18;
-    if (a >= PROTECT || d <= 10 || (!shadowColour && a >= 128)) { // vehicle: fully covered, matches the photo, or clearly coloured
-      v[i] = a; nVeh++;
-      edge[o] = r; edge[o + 1] = g; edge[o + 2] = b;
-      if (a >= PROTECT) { nVehSolid++; sumDiff += d; if (d > maxDiff) maxDiff = d; if (d > 3) nVehChanged++; }
-    } else if (shadowColour) { // shadow: near-neutral dark pixel that is not the photo's own pixel
-      dark[i] = Math.round(a * (1 - L / 255)); nShadow++;
-    } else { nAmb++; v[i] = a; edge[o] = r; edge[o + 1] = g; edge[o + 2] = b; } // weakly covered coloured pixel: kept with the vehicle
+  const base = splitCutout(A, w, h, rgb, w, h, 0, 0);
+  report.split = base.stats;
+  // the vehicle as Photoroom cut it out (same canvas as the photo)
+  const v = base.veh;
+  // shadow: from the padded result when there is one, else from the same-size result
+  let dark = base.dark, cw = w, ch = h, cx = 0, cy = 0;
+  if (paddedPath) {
+    const pm = await sharp(paddedPath).metadata();
+    const pl = paddedPlacement(w, h, pm.width, pm.height, padding ?? 0);
+    report.padded = { output: [pm.width, pm.height], padding, ...pl };
+    let P = await sharp(paddedPath).ensureAlpha().raw().toBuffer();
+    cw = pm.width; ch = pm.height; cx = pl.ox; cy = pl.oy;
+    if (Math.abs(pl.scale - 1) > 0.002) { // bring back to the photo's scale (geometry only)
+      cw = Math.round(pm.width / pl.scale); ch = Math.round(pm.height / pl.scale);
+      P = await sharp(paddedPath).ensureAlpha().resize(cw, ch, { kernel: "lanczos3" }).raw().toBuffer();
+      cx = Math.round(pl.ox / pl.scale); cy = Math.round(pl.oy / pl.scale);
+    }
+    const ps = splitCutout(P, cw, ch, rgb, w, h, cx, cy);
+    report.paddedSplit = ps.stats;
+    if (ps.stats.contentOutsidePhoto > 200) flag("content_outside_photo", "warning", `${ps.stats.contentOutsidePhoto} non-shadow pixels outside the photo area in the padded result`);
+    // registration check: the padded vehicle must sit where expected
+    let match = 0, tot = 0;
+    for (let i = 0; i < w * h; i += 7) { if (v[i] < 250) continue; const x = i % w, y = (i - x) / w; tot++; if (ps.veh[(y + cy) * cw + x + cx] >= 128) match++; }
+    report.padded.registration = tot ? +(match / tot).toFixed(4) : 0;
+    if (report.padded.registration < 0.97) flag("padded_misaligned", "critical", `padded result does not line up with the photo (${(report.padded.registration * 100).toFixed(1)}%)`);
+    else dark = ps.dark;
   }
-  const covered = nVeh + nShadow + nAmb;
-  report.split = { coveredPixels: covered, vehicle: nVeh, shadow: nShadow, ambiguous: nAmb,
-    ambiguousShare: covered ? +(nAmb / covered).toFixed(4) : 0, shadowPixels: nShadow };
-  report.cutoutPreservation = { solidVehiclePixels: nVehSolid, changed: nVehChanged,
-    changedShare: nVehSolid ? +(nVehChanged / nVehSolid).toFixed(5) : 0, meanDiff: nVehSolid ? +(sumDiff / nVehSolid).toFixed(3) : 0, maxDiff };
-  if (!nShadow) flag("no_shadow_layer", "critical", "No separate shadow pixels found in Photoroom's transparent result");
-  // shadow clipped by the photo's edges?
-  let edgeDark = 0;
-  for (let x = 0; x < w; x++) edgeDark = Math.max(edgeDark, dark[(h - 1) * w + x], dark[x]);
-  for (let y = 0; y < h; y++) edgeDark = Math.max(edgeDark, dark[y * w], dark[y * w + w - 1]);
-  report.shadowAtPhotoEdge = edgeDark;
-  if (edgeDark > 12) flag("shadow_clipped", "warning", "Photoroom's shadow reaches the edge of the photo and is cut off there");
-  const save1 = (buf, name) => sharp(Buffer.from(buf.buffer, buf.byteOffset, buf.length), { raw: { width: w, height: h, channels: 1 } }).png().toFile(path.join(outDir, name));
-  await save1(v, "vehicle-mask.png");
-  await save1(dark, "shadow-dark.png");
+  report.fadedShadowSides = fadeClippedShadow(dark, cw, ch);
+  if (report.fadedShadowSides.length) flag("shadow_clipped", "warning", `Photoroom's shadow reached the ${report.fadedShadowSides.join(", ")} edge of what it was sent; faded out there (padding avoids this)`);
+  // change report: Photoroom's cutout and native result vs the original, over the vehicle
+  const edgeBand = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; if (v[i] < 128) continue;
+    if (v[i] < 250) { edgeBand[i] = 1; continue; }
+    for (let dy = -3; dy <= 3 && !edgeBand[i]; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h || v[yy * w + xx] < 128) { edgeBand[i] = 1; break; }
+    }
+  }
+  const A3 = new Uint8Array(w * h * 3); for (let i = 0; i < w * h; i++) { A3[i * 3] = A[i * 4]; A3[i * 3 + 1] = A[i * 4 + 1]; A3[i * 3 + 2] = A[i * 4 + 2]; }
+  report.changes = { photoroomCutout: classifyChanges(A3, rgb, w, h, v, edgeBand) };
+  const save1 = (buf, name, ww, hh) => sharp(Buffer.from(buf.buffer, buf.byteOffset, buf.length), { raw: { width: ww, height: hh, channels: 1 } }).png().toFile(path.join(outDir, name));
+  await save1(v, "vehicle-mask.png", w, h);
+  await save1(dark, "shadow-dark.png", cw, ch);
+  const metaFile = path.join(outDir, "shadow-dark.json");
+  if (cw !== w || ch !== h || cx || cy) fs.writeFileSync(metaFile, JSON.stringify({ w: cw, h: ch, ox: cx, oy: cy }));
+  else if (fs.existsSync(metaFile)) fs.rmSync(metaFile);
+  const edge = new Uint8Array(w * h * 3);
+  for (let i = 0; i < w * h; i++) for (let c = 0; c < 3; c++) edge[i * 3 + c] = v[i] > 0 && v[i] < 250 ? base.edgeCol[i * 3 + c] : rgb[i * 3 + c];
   await sharp(Buffer.from(edge.buffer), { raw: { width: w, height: h, channels: 3 } }).png().toFile(path.join(outDir, "edge-rgb.png"));
-  // previews: Photoroom's result on white; the isolated shadow alone on white
   await sharp(cutoutPath).flatten({ background: "#ffffff" }).jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toFile(path.join(outDir, "photoroom-hd-shadow-on-white.jpg"));
-  const sv = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) sv[i] = 255 - dark[i];
-  await save1(sv, "shadow-layer-preview.png");
-  // native studio result: same geometry → vehicle pixels compared one to one
   if (nativePath) {
     const nm = await sharp(nativePath).metadata();
     if (nm.width !== w || nm.height !== h) flag("native_geometry_changed", "critical", `native result is ${nm.width}×${nm.height}`);
     else {
       const N = await sharp(nativePath).removeAlpha().raw().toBuffer();
-      let n = 0, ch = 0, s = 0, mx = 0;
-      for (let i = 0; i < w * h; i++) {
-        if (v[i] < PROTECT) continue;
-        const o = i * 3, d = Math.max(Math.abs(N[o] - rgb[o]), Math.abs(N[o + 1] - rgb[o + 1]), Math.abs(N[o + 2] - rgb[o + 2]));
-        n++; s += d; if (d > mx) mx = d; if (d > 3) ch++;
-      }
-      report.nativePreservation = { solidVehiclePixels: n, changed: ch, changedShare: n ? +(ch / n).toFixed(5) : 0, meanDiff: n ? +(s / n).toFixed(3) : 0, maxDiff: mx };
-      // framed 4:3 by extending the flat studio colour (no resampling, no new content)
+      report.changes.photoroomNative = classifyChanges(N, rgb, w, h, v, edgeBand);
       const aspect = 4 / 3;
       let W = w, H = h;
       if (w / h > aspect) H = Math.round(w / aspect); else W = Math.round(h * aspect);

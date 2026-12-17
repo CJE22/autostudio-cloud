@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { freeCallsToday } from "@/lib/spend";
-import { approveBatch, approveLiveTrialBatch, declineBatch } from "../../actions";
+import { approveBatch, approveLiveTrialBatch, declineBatch, rerunLiveAnalysis } from "../../actions";
 import { liveState, plannedCalls } from "@/lib/photo/live-trial";
 import { limits } from "@/lib/spend";
 import { UNKNOWN_PLAN_EXCEPTION_BATCHES } from "@/lib/providers/photoroom-live";
@@ -71,9 +71,10 @@ export default async function Batch({ params }: { params: Promise<{ id: string }
 const STEP_LABEL: Record<string, string> = {
   hd_shadow_transparent: "Photoroom HD background removal + AI shadow, returned on a transparent background (same size as the photo)",
   native_studio: "Photoroom native studio: HD background removal + AI shadow on a flat light-gray studio (#EEEEEE), same size as the photo",
+  hd_shadow_padded: "Photoroom HD background removal + AI shadow, transparent, on a larger canvas (photo at 1:1 in the middle, Photoroom padding around it) so the shadow is not cut off",
 };
 
-async function LiveBatch({ b }: { b: { id: string; status: string; photo_ids: string[]; calls_planned: number; calls_used: number; calls_done: number;
+async function LiveBatch({ b }: { b: { id: string; status: string; photo_ids: string[]; operations: string[]; calls_planned: number; calls_used: number; calls_done: number;
   approval_text: string | null; approved_at: string | null; stop_reason: string | null; finished_at: string | null; attestation: string | null } }) {
   const d = await db();
   const photos = await d.query<{ id: string; original_name: string; original_path: string; attribution: string | null; width: number; height: number; file_bytes: number }>(
@@ -127,6 +128,8 @@ async function LiveBatch({ b }: { b: { id: string; status: string; photo_ids: st
             {b.approval_text && <p className="small">{b.approval_text}<br /><span className="muted">{b.approved_at && new Date(b.approved_at).toLocaleString()}</span></p>}
             {b.attestation && <p className="small muted">{b.attestation}</p>}
             <p className="small">Calls: {b.calls_done} done of {b.calls_planned} approved (reserved: {b.calls_used}).</p>
+            {b.status === "done" && <form action={rerunLiveAnalysis}><input type="hidden" name="id" value={b.id} />
+              <button title="Uses the saved Photoroom results only; nothing is sent">Re-run local analysis ($0)</button></form>}
             {b.stop_reason && <p className="small">{b.stop_reason}{b.finished_at && <span className="muted"> ({new Date(b.finished_at).toLocaleString()})</span>}</p>}
           </>)}
           <p><Link href="/studio">← Studio</Link></p>
