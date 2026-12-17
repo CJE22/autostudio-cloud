@@ -12,6 +12,7 @@ const BASIS: Record<string, string> = {
 };
 
 export default async function Studio() {
+  (await import("@/lib/secrets-store")).reloadEnvValue("PHOTOROOM_API_KEY");
   const d = await db();
   const [photos, batches, jobs, used, versions] = await Promise.all([
     d.query<{ id: string; original_name: string; original_path: string; tags: string[]; status: string; authorization_basis: string;

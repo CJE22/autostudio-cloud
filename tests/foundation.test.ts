@@ -193,3 +193,28 @@ describe("canva oauth", () => {
     delete process.env.CANVA_CLIENT_ID; delete process.env.CANVA_CLIENT_SECRET;
   });
 });
+
+describe("secure key entry", () => {
+  it("accepts only sandbox keys and never echoes the value in its reasons", async () => {
+    const { checkPhotoroomKey } = await import("@/lib/secrets-store");
+    expect(checkPhotoroomKey("sandbox_abcdefghijklmnopqrstuv").ok).toBe(true);
+    for (const bad of ["", "abcdefghijklmnopqrstuvwxyz123456", "sandbox_ab cd", "sandbox_short", "sk-live-thing-1234567890"]) {
+      const r = checkPhotoroomKey(bad);
+      expect(r.ok).toBe(false);
+      if (!r.ok && bad) expect(r.reason).not.toContain(bad.trim());
+    }
+  });
+  it("writes the key into .env.local without touching other lines, and loads it into the app", async () => {
+    const fs = await import("node:fs"); const os = await import("node:os"); const path = await import("node:path");
+    const { writeEnvValue, reloadEnvValue } = await import("@/lib/secrets-store");
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "env-")), ".env.local");
+    fs.writeFileSync(f, "# comment\r\nDATABASE_URL=\r\nPHOTOROOM_API_KEY=\r\nOPENAI_API_KEY=\r\n");
+    writeEnvValue("PHOTOROOM_API_KEY", "sandbox_abcdefghijklmnopqrstuv", f);
+    expect(fs.readFileSync(f, "utf8")).toBe("# comment\r\nDATABASE_URL=\r\nPHOTOROOM_API_KEY=sandbox_abcdefghijklmnopqrstuv\r\nOPENAI_API_KEY=\r\n");
+    expect(process.env.PHOTOROOM_API_KEY).toBe("sandbox_abcdefghijklmnopqrstuv");
+    delete process.env.PHOTOROOM_API_KEY;
+    expect(reloadEnvValue("PHOTOROOM_API_KEY", f)).toBe(true);
+    expect(process.env.PHOTOROOM_API_KEY).toBe("sandbox_abcdefghijklmnopqrstuv");
+    delete process.env.PHOTOROOM_API_KEY;
+  });
+});

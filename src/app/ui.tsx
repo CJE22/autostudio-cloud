@@ -4,9 +4,9 @@ export function Page({ title, sub, children }: { title: string; sub: string; chi
   return (<><h1>{title}</h1><p className="sub">{sub}</p>{children}</>);
 }
 
-export function Card({ title, children, right }: { title?: string; children: ReactNode; right?: ReactNode }) {
+export function Card({ title, children, right, id }: { title?: string; children: ReactNode; right?: ReactNode; id?: string }) {
   return (
-    <section className="card">
+    <section className="card" id={id}>
       {(title || right) && <div className="spread"><h2>{title}</h2>{right}</div>}
       {children}
     </section>

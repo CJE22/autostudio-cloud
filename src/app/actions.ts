@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { enqueue } from "@/lib/jobs/queue";
 import { setMonthlyLimit } from "@/lib/spend";
@@ -79,4 +80,28 @@ export async function backupNow() {
   fs.writeFileSync(file, Buffer.from(await blob.arrayBuffer()));
   await audit("backup.created", path.basename(file), { bytes: blob.size });
   revalidatePath("/settings");
+}
+
+/** Secure key entry for Photoroom (sandbox only). The value is never logged or sent back to the browser. */
+export async function savePhotoroomKey(form: FormData) {
+  const { checkPhotoroomKey, writeEnvValue } = await import("@/lib/secrets-store");
+  const raw = String(form.get("key") ?? "");
+  const c = checkPhotoroomKey(raw);
+  if (!c.ok) {
+    await audit("photoroom.key.rejected", "photoroom", { reason: c.reason });
+    redirect(`/settings?photoroom=${encodeURIComponent(c.reason)}#photoroom`);
+  }
+  writeEnvValue("PHOTOROOM_API_KEY", raw.trim());
+  await audit("photoroom.key.saved", "photoroom", { sandbox: true });
+  revalidatePath("/settings"); revalidatePath("/studio");
+  redirect("/settings?photoroom=saved#photoroom");
+}
+
+export async function removePhotoroomKey() {
+  const { writeEnvValue } = await import("@/lib/secrets-store");
+  writeEnvValue("PHOTOROOM_API_KEY", "");
+  await (await db()).query("DELETE FROM provider_checks WHERE provider = 'photoroom'");
+  await audit("photoroom.key.removed", "photoroom");
+  revalidatePath("/settings"); revalidatePath("/studio");
+  redirect("/settings?photoroom=removed#photoroom");
 }

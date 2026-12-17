@@ -1,5 +1,5 @@
 import { settingsData } from "@/lib/data";
-import { backupNow, runSelfTest, testConnection, updateAutomation, updateLimit } from "../actions";
+import { backupNow, removePhotoroomKey, runSelfTest, savePhotoroomKey, testConnection, updateAutomation, updateLimit } from "../actions";
 import { Badge, Card, Empty, Page } from "../ui";
 import { AUTOMATIONS, BUILT_PHASE } from "@/lib/automation";
 
@@ -12,7 +12,10 @@ const STATE: Record<string, { tone: "" | "ok" | "warn" | "bad" | "info"; label: 
 };
 const AUTOMATION = AUTOMATIONS.map((a) => [a.key, a.label, a.phase] as const);
 
-export default async function Settings() {
+export default async function Settings({ searchParams }: { searchParams: Promise<{ photoroom?: string }> }) {
+  const { reloadEnvValue } = await import("@/lib/secrets-store");
+  reloadEnvValue("PHOTOROOM_API_KEY"); // picks up a key added to .env.local by hand, without a restart
+  const prMsg = (await searchParams).photoroom;
   const s = await settingsData();
   const auto = s.settings.automation ?? {};
   return (
@@ -23,11 +26,29 @@ export default async function Settings() {
           const st = STATE[i.readiness.state];
           const verified = i.lastCheck?.status === "connected";
           return (
-            <Card key={i.id} title={i.name} right={verified ? <Badge tone="ok">Connected</Badge> : <Badge tone={st.tone}>{st.label}</Badge>}>
+            <Card key={i.id} id={i.id} title={i.name} right={verified ? <Badge tone="ok">Connected</Badge> : <Badge tone={st.tone}>{st.label}</Badge>}>
               <p className="muted small" style={{ marginTop: 0 }}>{i.role}</p>
               <p className="small">{i.readiness.note}</p>
               {i.readiness.missing.length > 0 && <p className="small">Needs: {i.readiness.missing.map((m) => <code key={m}>{m}</code>).reduce<React.ReactNode[]>((a, c) => a.length ? [...a, " ", c] : [c], [])} in <code>.env.local</code></p>}
               {i.lastCheck && <p className="small">Last test {new Date(i.lastCheck.checked_at).toLocaleString()}: <Badge tone={i.lastCheck.status === "connected" ? "ok" : "bad"}>{i.lastCheck.status}</Badge> {i.lastCheck.message}</p>}
+              {i.id === "photoroom" && (<div style={{ margin: "8px 0" }}>
+                {prMsg === "saved" && <p className="small"><Badge tone="ok">Saved</Badge> Sandbox key saved on this computer. Press Test connection.</p>}
+                {prMsg === "removed" && <p className="small"><Badge>Removed</Badge> The key was removed.</p>}
+                {prMsg && prMsg !== "saved" && prMsg !== "removed" && <p className="small"><Badge tone="bad">Not saved</Badge> {prMsg}</p>}
+                {i.readiness.state === "not_configured" || i.readiness.state === "blocked" ? (
+                  <form action={savePhotoroomKey} autoComplete="off">
+                    <label className="small" htmlFor="prkey">Paste your Photoroom <b>sandbox</b> key (starts with sandbox_)</label>
+                    <div className="row" style={{ marginTop: 4 }}>
+                      <input id="prkey" type="password" name="key" required autoComplete="new-password" spellCheck={false}
+                        placeholder="sandbox_…" style={{ width: 280 }} />
+                      <button className="primary">Save key</button>
+                    </div>
+                    <p className="small muted">Saved only in .env.local on this computer (never uploaded to GitHub, never shown again, never logged). Paid keys are refused.</p>
+                  </form>
+                ) : (
+                  <form action={removePhotoroomKey} className="row"><span className="small">Sandbox key stored on this computer (hidden).</span><button>Remove key</button></form>
+                )}
+              </div>)}
               {i.id === "canva" && i.readiness.state !== "not_configured" && <p><a className="btn" href="/api/canva/connect">{i.readiness.state === "needs_authorization" ? "Connect Canva" : "Reconnect Canva"}</a></p>}
               {i.canTest && (
                 <form action={testConnection}><input type="hidden" name="provider" value={i.id} />
