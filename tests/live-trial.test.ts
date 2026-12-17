@@ -306,3 +306,26 @@ describe("padded shadow test", () => {
     expect(hy[0].params.shadow).toBe("photoroom-isolated-padded");
   }, 90_000);
 });
+
+describe("padded-only photos", () => {
+  it("analyses a photo that only has a padded result (no glass second pass)", async () => {
+    const car = await makeCar();
+    const p = await addPhoto(db, { buf: car.jpg, name: "only-padded.jpg", basis: "own_photos" });
+    const fp = fakePhotoroom(car);
+    const r = await db.query<{ id: string }>(
+      `INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox, mode, status, account_check)
+       VALUES ('photoroom', $1, $2, 1, false, 'live_trial', 'approved', $3) RETURNING id`,
+      [[p.id], ["hd_shadow_padded"], JSON.stringify({ plan: "free_trial", account: { images: { subscription: 10 } } })]);
+    await arm(db, r[0].id);
+    await enqueue(db, "photo.live_trial", { batchId: r[0].id }, { key: `live_trial:${r[0].id}`, maxAttempts: 1 });
+    await drain(fp.f);
+    const failed = await db.query<{ last_error: string }>("SELECT last_error FROM jobs WHERE status = 'failed'");
+    expect(failed).toEqual([]);
+    const provs = (await db.query<{ provider: string }>("SELECT provider FROM photo_versions WHERE photo_id = $1", [p.id])).map((x) => x.provider);
+    expect(provs).toContain("hybrid-photoroom-shadow");
+    expect(provs).toContain("photoroom-live-direct-on-gray");
+    const a = await db.query<{ checks: { glass?: { secondPass: boolean; applied: boolean } } }>("SELECT checks FROM photo_versions WHERE photo_id = $1 AND provider = 'photoroom-live-hd-shadow-padded'", [p.id]);
+    expect(a[0].checks.glass!.secondPass).toBe(false);
+    expect(a[0].checks.glass!.applied).toBe(false);
+  }, 60_000);
+});

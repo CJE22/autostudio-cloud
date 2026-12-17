@@ -167,17 +167,26 @@ export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
   const nat = pick("photoroom-live-native-studio");
   const pad = all.find((x) => x.provider === "photoroom-live-hd-shadow-padded" && x.params.batchId === batchId)
     ?? all.find((x) => x.provider === "photoroom-live-hd-shadow-padded");
-  if (!cut) throw new PermanentError("No Photoroom cutout for this photo yet.");
+  if (!cut && !pad) throw new PermanentError("No Photoroom cutout for this photo yet.");
   const aDir = resultDir(photoId, `analysis-${batchId.slice(0, 8)}${run ? `-${run}` : ""}`);
+  fs.mkdirSync(aDir, { recursive: true });
+  // only a padded result for this photo: take the photo-sized cutout from it (no second pass for glass then)
+  let cutPath = cut ? abs(cut.path) : "";
+  const derived = !cut && !!pad;
+  if (derived) {
+    cutPath = path.join(aDir, "cutout-from-padded.png");
+    await engineCall("fromPadded", { originalPath: abs(p.original_path), paddedPath: abs(pad!.path), padding: Number(pad!.params.fields?.padding ?? 0),
+      outCutout: cutPath, outDirect: path.join(aDir, "photoroom-direct-on-gray.jpg") });
+  }
   // independent second opinion for the ground check: Photoroom's basic segmentation (free sandbox call, already
   // approved earlier) - used only as a "not vehicle" vote, never for pixels
   const sb = (await db.query<{ path: string }>("SELECT path FROM masks WHERE photo_id = $1 AND provider = 'photoroom' AND sandbox", [photoId]))[0];
   const rep = await engineCall<Record<string, unknown> & { flags: { severity: string }[] }>("analyzeLive", {
-    originalPath: abs(p.original_path), cutoutPath: abs(cut.path), nativePath: nat ? abs(nat.path) : undefined,
+    originalPath: abs(p.original_path), cutoutPath: cutPath, nativePath: nat ? abs(nat.path) : undefined, cutoutFromPadded: derived,
     paddedPath: pad ? abs(pad.path) : undefined, padding: pad ? Number(pad.params.fields?.padding ?? 0) : undefined, outDir: aDir,
     corrections: corrections ?? {}, refMaskPath: sb ? abs(sb.path) : undefined });
   const applied = { glass: !!(rep as { glass?: { applied?: boolean } }).glass?.applied, ground: !!(rep as { fringe?: { applied?: boolean } }).fringe?.applied };
-  await db.query("UPDATE photo_versions SET checks = $2, review = 'flagged' WHERE id = ANY($1::uuid[])", [[cut.id, nat?.id, pad?.id].filter(Boolean), JSON.stringify(rep)]);
+  await db.query("UPDATE photo_versions SET checks = $2, review = 'flagged' WHERE id = ANY($1::uuid[])", [[cut?.id, nat?.id, pad?.id].filter(Boolean), JSON.stringify(rep)]);
   const maskFile = path.join(aDir, "vehicle-mask.png");
   if (!fs.existsSync(maskFile)) return rep;
   const m = await db.query<{ id: string }>(
@@ -188,6 +197,8 @@ export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
       VALUES ($1, $2, 'composite', $3, $4, false, $5, $6, 'flagged')`,
       [crypto.randomUUID(), photoId, rel(file), provider, JSON.stringify({ batchId, run: run ?? null, ...params }), JSON.stringify(checks)]);
   };
+  if (derived && fs.existsSync(path.join(aDir, "photoroom-direct-on-gray.jpg")))
+    await add("photoroom-live-direct-on-gray", path.join(aDir, "photoroom-direct-on-gray.jpg"), { note: "Photoroom's direct output (its padded result) on flat #EEEEEE" }, rep);
   if (fs.existsSync(path.join(aDir, "photoroom-native-studio-4x3.jpg")))
     await add("photoroom-live-native-studio-4x3", path.join(aDir, "photoroom-native-studio-4x3.jpg"), { note: "Photoroom native (benchmark), canvas extended with the same flat colour" }, rep);
   const bgs = await db.query<{ slug: string; name: string; params: Record<string, unknown> }>("SELECT slug, name, params FROM backgrounds WHERE active AND kind = 'studio' ORDER BY name");

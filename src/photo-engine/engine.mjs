@@ -879,10 +879,25 @@ export function paddedPlacement(w, h, outW, outH, p) {
   return { scale: s, ox: Math.round((outW - w * s) / 2), oy: Math.round((outH - h * s) / 2) };
 }
 
+/** From a padded Photoroom result, the part that covers the photo (same size as the photo), and Photoroom's direct
+ *  output on its flat studio colour (its own framing). Geometry only, no pixel is changed. */
+export async function fromPadded({ originalPath, paddedPath, padding, outCutout, outDirect, studioGray = [238, 238, 238] }) {
+  const meta = await sharp(originalPath).rotate().metadata();
+  const w = meta.width, h = meta.height;
+  const pm = await sharp(paddedPath).metadata();
+  const pl = paddedPlacement(w, h, pm.width, pm.height, padding ?? 0);
+  let img = sharp(paddedPath).ensureAlpha();
+  if (Math.abs(pl.scale - 1) > 0.002) img = img.resize(Math.round(pm.width / pl.scale), Math.round(pm.height / pl.scale), { kernel: "lanczos3" });
+  const cx = Math.round(pl.ox / (Math.abs(pl.scale - 1) > 0.002 ? pl.scale : 1)), cy = Math.round(pl.oy / (Math.abs(pl.scale - 1) > 0.002 ? pl.scale : 1));
+  await img.extract({ left: cx, top: cy, width: w, height: h }).png().toFile(outCutout);
+  if (outDirect) await sharp(paddedPath).flatten({ background: { r: studioGray[0], g: studioGray[1], b: studioGray[2] } }).jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toFile(outDirect);
+  return { w, h, placement: pl };
+}
+
 /** Live-trial analysis: vehicle/shadow split, change report for Photoroom's results, previews.
  *  Files: vehicle-mask.png, shadow-dark.png (+ .json when the shadow canvas is larger than the photo), edge-rgb.png,
  *  photoroom-hd-shadow-on-white.jpg, photoroom-native-studio-4x3.jpg, analysis.json. Nothing is generated. */
-export async function analyzeLive({ originalPath, cutoutPath, nativePath, paddedPath, padding, outDir, corrections, refMaskPath, studioGray = [238, 238, 238] }) {
+export async function analyzeLive({ originalPath, cutoutPath, nativePath, paddedPath, padding, outDir, corrections, refMaskPath, cutoutFromPadded = false, studioGray = [238, 238, 238] }) {
   fs.mkdirSync(outDir, { recursive: true });
   const img = await loadRgb(originalPath);
   const { w, h, rgb } = img;
@@ -910,8 +925,10 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
     }
     const ps = splitCutout(P, cw, ch, rgb, w, h, cx, cy);
     report.paddedSplit = ps.stats;
-    Palpha = new Uint8Array(w * h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) Palpha[y * w + x] = P[((y + cy) * cw + x + cx) * 4 + 3];
+    if (!cutoutFromPadded) { // a real second pass (the same data cut out again would "agree" with itself)
+      Palpha = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) Palpha[y * w + x] = P[((y + cy) * cw + x + cx) * 4 + 3];
+    }
     if (ps.stats.contentOutsidePhoto > 200) flag("content_outside_photo", "warning", `${ps.stats.contentOutsidePhoto} non-shadow pixels outside the photo area in the padded result`);
     // registration check: the padded vehicle must sit where expected
     let match = 0, tot = 0;

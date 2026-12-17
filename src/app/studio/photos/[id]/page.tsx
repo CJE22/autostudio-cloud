@@ -117,6 +117,8 @@ const LIVE_TITLES: Record<string, string> = {
   "photoroom-live-native-studio": "Photoroom LIVE: native studio (original size)",
   "photoroom-live-native-studio-4x3": "Photoroom LIVE: native studio (4:3, same flat colour extended)",
   "hybrid-photoroom-shadow": "Hybrid: original vehicle + Photoroom shadow",
+  "photoroom-live-direct-on-gray": "Photoroom LIVE: direct output (padded) on flat gray",
+  "photoroom-live-hd-shadow-padded": "Photoroom LIVE: padded HD cutout + AI shadow (transparent file)",
   "hybrid-photoroom-shadow-edges": "Hybrid: original vehicle + Photoroom shadow + Photoroom-refined edges",
 };
 function versionTitle(v: { provider: string; params: { background?: string; backgroundName?: string } }): string {
