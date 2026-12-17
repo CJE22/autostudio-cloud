@@ -218,3 +218,25 @@ describe("secure key entry", () => {
     delete process.env.PHOTOROOM_API_KEY;
   });
 });
+
+describe("photoroom connection test", () => {
+  it("uses one free sandbox call with a generated test pattern (no photo, no account endpoint)", async () => {
+    process.env.PHOTOROOM_API_KEY = "sandbox_abcdefghijklmnopqrstuv";
+    const seen: { url: string; bytes: number; key: string }[] = [];
+    const fake = (async (url: string, init: RequestInit) => {
+      const body = init.body as FormData; const file = body.get("image_file") as Blob;
+      seen.push({ url: String(url), bytes: file.size, key: String((init.headers as Record<string, string>)["x-api-key"]) });
+      return new Response(new Uint8Array([137, 80, 78, 71]), { status: 200, headers: { "x-uncertainty-score": "0.01" } });
+    }) as unknown as typeof fetch;
+    await enqueue(db, "provider.check", { provider: "photoroom" });
+    await runOnce(db, "t", fake);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url).toBe("https://sdk.photoroom.com/v1/segment");
+    expect(seen[0].bytes).toBeLessThan(2000);
+    expect(seen[0].key.startsWith("sandbox_")).toBe(true);
+    const r = await db.query<{ status: string; message: string }>("SELECT status, message FROM provider_checks WHERE provider = 'photoroom'");
+    expect(r[0].status).toBe("connected");
+    expect(r[0].message).not.toContain("abcdefghijklmnop");
+    delete process.env.PHOTOROOM_API_KEY;
+  });
+});

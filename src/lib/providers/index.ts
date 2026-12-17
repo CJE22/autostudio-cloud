@@ -52,10 +52,26 @@ const photoroom: ProviderModule = {
       : { state: "blocked", sandbox: false, missing: [], note: "This is a production (paid) key. Paid usage is not activated: photo processing only accepts a sandbox key (sandbox_ + your key)." };
   },
   async check({ db, fetch: f }) {
-    const r = await getJson(f, "https://image-api.photoroom.com/v2/account", { "x-api-key": secret("PHOTOROOM_API_KEY")! });
-    await recordUsage(db, { provider: "photoroom", operation: "account.check", ok: r.status === 200, units: 0, detail: `HTTP ${r.status}` });
-    if (r.status !== 200) return { ok: false, message: `Photoroom answered HTTP ${r.status}. Check the key.` };
-    return { ok: true, message: "Photoroom key accepted.", details: { account: r.body as Record<string, unknown> } };
+    // Sandbox keys: one free sandbox call with a computer-generated 64x64 test pattern (never a photograph).
+    // The account endpoint does not accept sandbox keys, and the paid key underneath must not be used.
+    if (photoroomIsSandbox()) {
+      const { segmentMask } = await import("@/lib/providers/photoroom");
+      const { assertAllowed } = await import("@/lib/spend");
+      await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
+      const sharp = (await import("sharp")).default;
+      const png = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#808080" } })
+        .composite([{ input: Buffer.from('<svg width="64" height="64"><rect x="16" y="20" width="32" height="24" fill="#202020"/></svg>'), top: 0, left: 0 }])
+        .png().toBuffer();
+      try {
+        const r = await segmentMask(f, png, "autostudio-connection-test.png");
+        await recordUsage(db, { provider: "photoroom", operation: "segment.connection_test", ok: true, sandbox: true });
+        return { ok: true, message: `Photoroom sandbox key works (1 free sandbox call with a generated test pattern, no photograph; mask ${r.png.length} bytes${r.uncertainty !== null ? `, uncertainty ${r.uncertainty}` : ""}).` };
+      } catch (e) {
+        await recordUsage(db, { provider: "photoroom", operation: "segment.connection_test", ok: false, sandbox: true, units: 0, detail: e instanceof Error ? e.message : String(e) });
+        return { ok: false, message: e instanceof Error ? e.message : String(e) };
+      }
+    }
+    return { ok: false, message: "Only a sandbox key can be tested in this phase. Paid usage is not activated." };
   },
 };
 
