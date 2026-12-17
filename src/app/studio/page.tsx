@@ -5,6 +5,7 @@ import { isSet, photoroomIsSandbox } from "@/lib/env";
 import { freeCallsToday } from "@/lib/spend";
 import { importDealerLotLibrary, importTestPhotos, prepareBatch, prepareLiveTrialBatch, prepareShadowStyleBatch, rescreenAll, setShadowStyle } from "./actions";
 import { SHADOW_STYLES } from "@/lib/providers/photoroom";
+import { SelectAll } from "./select-all";
 import { SCREEN_TEXT, type Screening } from "@/lib/photo/screening";
 import { Badge, Card, Empty, Page } from "../ui";
 
@@ -13,7 +14,8 @@ const BASIS: Record<string, string> = {
   dealer_provided_folder: "Dealer provided the files",
 };
 
-export default async function Studio() {
+export default async function Studio({ searchParams }: { searchParams: Promise<{ tag?: string; check?: string }> }) {
+  const sp = await searchParams;
   (await import("@/lib/secrets-store")).reloadEnvValue("PHOTOROOM_API_KEY");
   (await import("@/lib/secrets-store")).reloadEnvValue("PHOTOROOM_LIVE_TRIAL_KEY");
   const d = await db();
@@ -36,6 +38,20 @@ export default async function Studio() {
   const styleRow = await d.query<{ value: string }>("SELECT value FROM app_settings WHERE key = 'shadow_style'");
   const style = typeof styleRow[0]?.value === "string" ? styleRow[0].value : "auto";
   const count = (v: string) => photos.filter((p) => (p.screening?.verdict ?? "unchecked") === v).length;
+  // organise the library: filter by tag (vehicle type, colour, angle, resolution, source) and by photo-check result
+  const tagCounts = new Map<string, number>();
+  for (const p of photos) for (const t of p.tags) tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1);
+  const GROUPS: [string, string[]][] = [
+    ["Source", ["dealer lot"]], ["Type", ["sedan", "suv", "SUV", "pickup", "truck", "coupe", "wagon", "luxury"]],
+    ["Colour", ["black", "dark", "white", "silver", "grey", "red", "blue", "green"]],
+    ["Angle", ["front left", "front right", "rear left", "rear right", "multi-angle set"]],
+    ["Resolution", ["5000px+", "3000-4999px", "under 3000px"]]];
+  const shown = photos.filter((p) => (!sp.tag || p.tags.includes(sp.tag)) && (!sp.check || (p.screening?.verdict ?? "unchecked") === sp.check));
+  const link = (q: { tag?: string; check?: string }) => {
+    const u = new URLSearchParams(); const t = "tag" in q ? q.tag : sp.tag, c = "check" in q ? q.check : sp.check;
+    if (t) u.set("tag", t); if (c) u.set("check", c);
+    return `/studio${u.size ? `?${u}` : ""}`;
+  };
   return (
     <Page title="Studio" sub="Add vehicle photos, check them for free, then review the finished studio photos before anything goes to a customer.">
       <div className="grid">
@@ -65,11 +81,21 @@ export default async function Studio() {
       </div>
 
       <div style={{ marginTop: 16 }}>
-        <Card title={`Photos (${photos.length})`}>
+        <Card title={`Photos (${shown.length}${shown.length !== photos.length ? ` of ${photos.length}` : ""})`}>
+          <div className="small" style={{ marginBottom: 10 }}>
+            {GROUPS.map(([g, tags]) => {
+              const present = tags.filter((t) => tagCounts.has(t));
+              return present.length ? <div key={g}><b>{g}:</b> {present.map((t) => <Link key={t} href={link({ tag: sp.tag === t ? undefined : t })} style={{ marginRight: 8, fontWeight: sp.tag === t ? 700 : 400 }}>{t} ({tagCounts.get(t)})</Link>)}</div> : null;
+            })}
+            <div><b>Photo check:</b> {(["suitable", "review", "retake", "unchecked"] as const).map((c) => (
+              <Link key={c} href={link({ check: sp.check === c ? undefined : c })} style={{ marginRight: 8, fontWeight: sp.check === c ? 700 : 400 }}>
+                {c === "unchecked" ? "not checked" : c === "review" ? "to check" : c} ({count(c)})</Link>))}
+              {(sp.tag || sp.check) && <Link href="/studio">show all</Link>}</div>
+          </div>
           {photos.length ? (
             <form action={prepareBatch}>
               <div className="thumbs">
-                {photos.map((p) => (
+                {shown.map((p) => (
                   <label key={p.id} className="thumb">
                     <input type="checkbox" name="photo" value={p.id} disabled={!prReady && !liveReady} />
                     <Link href={`/studio/photos/${p.id}`}><img src={`/api/files/${p.original_path}?w=320`} alt={p.original_name} loading="lazy" /></Link>
@@ -78,6 +104,7 @@ export default async function Studio() {
                   </label>))}
               </div>
               <div className="row" style={{ marginTop: 12 }}>
+                <SelectAll />
                 <button className="primary" disabled={!prReady}>Check selected photos (free)…</button>
                 {!prReady && <span className="small muted">Needs the Photoroom sandbox key in Settings.</span>}
               </div>

@@ -11,7 +11,7 @@ export type Basis = (typeof BASES)[number];
 const MAX_BYTES = 50 * 1024 * 1024;
 
 export async function addPhoto(db: Db, p: { buf: Buffer; name: string; basis: Basis; tags?: string[]; attribution?: string | null;
-  legacyId?: number | null; clientId?: string | null }): Promise<{ id: string; created: boolean }> {
+  legacyId?: number | null; clientId?: string | null; source?: Record<string, unknown> | null }): Promise<{ id: string; created: boolean }> {
   if (!BASES.includes(p.basis)) throw new Error("Choose how this photo is authorized.");
   if (p.buf.length > MAX_BYTES) throw new Error(`${p.name}: larger than 50 MB.`);
   let meta;
@@ -19,16 +19,20 @@ export async function addPhoto(db: Db, p: { buf: Buffer; name: string; basis: Ba
   if (!meta.format || !["jpeg", "png", "webp", "heif", "tiff"].includes(meta.format)) throw new Error(`${p.name}: unsupported format ${meta.format}.`);
   const sha = sha256(p.buf);
   const dup = await db.query<{ id: string }>("SELECT id FROM photos WHERE sha256 = $1 AND client_id IS NOT DISTINCT FROM $2", [sha, p.clientId ?? null]);
-  if (dup.length) return { id: dup[0].id, created: false };
+  if (dup.length) {
+    if (p.source) await db.query("UPDATE photos SET source = COALESCE(source, $2), tags = (SELECT array(SELECT DISTINCT unnest(tags || $3::text[]))) WHERE id = $1",
+      [dup[0].id, JSON.stringify(p.source), p.tags ?? []]);
+    return { id: dup[0].id, created: false };
+  }
   const ext = meta.format === "jpeg" ? "jpg" : meta.format === "heif" ? "heic" : meta.format;
   const stored = saveOriginal(p.buf, ext);
   const rotated = (meta.orientation ?? 1) >= 5;
   const w = rotated ? meta.height : meta.width, h = rotated ? meta.width : meta.height;
   const r = await db.query<{ id: string }>(
-    `INSERT INTO photos (client_id, original_path, original_name, sha256, width, height, authorization_basis, tags, attribution, legacy_id, file_bytes)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+    `INSERT INTO photos (client_id, original_path, original_name, sha256, width, height, authorization_basis, tags, attribution, legacy_id, file_bytes, source)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
     [p.clientId ?? null, stored.rel, p.name.slice(0, 200), sha, w ?? null, h ?? null, p.basis, p.tags ?? [], p.attribution ?? null,
-      p.legacyId ?? null, p.buf.length]);
+      p.legacyId ?? null, p.buf.length, p.source ? JSON.stringify(p.source) : null]);
   return { id: r[0].id, created: true };
 }
 
@@ -56,7 +60,7 @@ export async function importTestSet(db: Db, fixtureFile = path.join(/*turbopackI
   return out;
 }
 
-interface LotPhoto { title: string; url: string; source: string; sha1: string; license: string; author: string; tags: string[] }
+interface LotPhoto { title: string; url: string; source: string; sha1: string; license: string; licenseUrl?: string; author: string; tags: string[]; width: number; height: number }
 /** Openly licensed dealer-lot photos from Wikimedia Commons (fixtures/dealer-lot-set.json). Each download must match the
  *  SHA-1 that Commons publishes for the file; attribution is stored with the photo. */
 export async function importDealerLotSet(db: Db, f: typeof fetch, fixtureFile = path.join(/*turbopackIgnore: true*/ process.cwd(), "fixtures", "dealer-lot-set.json")) {
@@ -71,7 +75,9 @@ export async function importDealerLotSet(db: Db, f: typeof fetch, fixtureFile = 
       const buf = Buffer.from(await res.arrayBuffer());
       if (crypto.createHash("sha1").update(buf).digest("hex") !== ph.sha1) { out.failed.push(`${ph.title}: fingerprint mismatch`); continue; }
       const r = await addPhoto(db, { buf, name: ph.title, basis: "test_image", tags: ["dealer lot", ...ph.tags],
-        attribution: `${ph.license}, ${ph.author}, Wikimedia Commons: ${ph.source}` });
+        attribution: `${ph.license}, ${ph.author}, Wikimedia Commons: ${ph.source}`,
+        source: { site: "Wikimedia Commons", page: ph.source, fileUrl: ph.url, author: ph.author, license: ph.license, licenseUrl: ph.licenseUrl ?? null,
+          sha1: ph.sha1, title: ph.title, importedAt: new Date().toISOString() } });
       if (r.created) out.added++; else out.existing++;
     } catch (e) { out.failed.push(`${ph.title}: ${e instanceof Error ? e.message : String(e)}`); }
   }
