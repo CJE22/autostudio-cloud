@@ -7,6 +7,7 @@ import { liveState, plannedCalls } from "@/lib/photo/live-trial";
 import { limits } from "@/lib/spend";
 import { UNKNOWN_PLAN_EXCEPTION_BATCHES } from "@/lib/providers/photoroom-live";
 import { Badge, Card, Page } from "../../../ui";
+import { SHADOW_STYLES } from "@/lib/providers/photoroom";
 
 export default async function Batch({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -30,7 +31,9 @@ export default async function Batch({ params }: { params: Promise<{ id: string }
           <ul className="small">
             <li><b>{photos.length}</b> original photo(s), {mb.toFixed(1)} MB in total, sent as they are (full resolution).</li>
             <li>To: Photoroom (sdk.photoroom.com{b.operations.includes("edit_ai_shadow") ? " and image-api.photoroom.com" : ""}), <b>sandbox mode</b> (free, watermarked results).</li>
-            <li>For: {b.operations.includes("segment") && "a vehicle mask (outline) only"}{b.operations.includes("edit_ai_shadow") && "; and Photoroom's AI soft shadow on our empty gray studio, for comparison (the empty studio image is sent too)"}.</li>
+            <li>For: {b.operations.includes("segment") && "a vehicle mask (outline) and the free local photo check"}{b.operations.includes("edit_ai_shadow") && "; and Photoroom's AI soft shadow on our empty gray studio, for comparison (the empty studio image is sent too)"}
+              {b.operations.some((o) => o.startsWith("shadow_style:")) && <>; and Photoroom&apos;s own AI shadow on flat gray in {b.operations.filter((o) => o.startsWith("shadow_style:")).length} documented styles per photo
+                ({b.operations.filter((o) => o.startsWith("shadow_style:")).map((o) => SHADOW_STYLES[o.slice(13)]?.label ?? o).join(" / ")}), to compare shadow softness, strength and direction (image-api.photoroom.com, sandbox)</>}.</li>
             <li>Up to <b>{b.calls_planned}</b> call(s). Free calls used today: {used} of 100.</li>
             <li>Not requested: relighting, beautify, upscaling, AI expansion, AI backgrounds or any other change to the vehicle.</li>
             <li>Photoroom states that images sent through its API are not used to train its models.</li>
@@ -93,6 +96,7 @@ async function LiveBatch({ b }: { b: { id: string; status: string; photo_ids: st
             <li><b>{photos.length}</b> original photo(s), {mb.toFixed(1)} MB, sent as they are, to image-api.photoroom.com with your <b>live-trial key</b>.</li>
             <li>Exactly <b>{calls.length}</b> call(s), in this order, each using 1 free trial image:
               <ol>{calls.map((c, i) => <li key={i}>{name(c.photoId)}: {STEP_LABEL[c.step]}</li>)}</ol></li>
+            <li>Shadow style: <b>{SHADOW_STYLES[(b as { shadow_style?: string }).shadow_style ?? "auto"]?.label ?? "Photoroom automatic"}</b> (Photoroom&apos;s documented shadow settings only).</li>
             <li>Not requested (refused by the app even if asked): relighting, beautify, AI backgrounds, expansion, upscaling, text removal, Edit with AI, window tinting.
               The only generated element is the shadow.</li>
             <li>Before every call: the account must be on a free/trial plan of at most 10 images, with no money balance, enough free images left, and the same plan as at approval;

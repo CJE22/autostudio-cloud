@@ -4,6 +4,7 @@
 //  - only a fixed list of request fields can be sent, so relighting, beautify, AI backgrounds, expansion, upscaling
 //    or any other generative change to the vehicle cannot be requested by mistake.
 import { secret } from "@/lib/env";
+import { shadowFields, shadowFieldValid } from "@/lib/providers/photoroom";
 
 export const LIVE_EDIT_URL = "https://image-api.photoroom.com/v2/edit";
 export const LIVE_ACCOUNT_URL = "https://image-api.photoroom.com/v2/account";
@@ -77,6 +78,7 @@ export function evaluateTrial(a: TrialAccount, callsNeeded: number, opts: { allo
 const ALLOWED_FIELDS = new Set([
   "imageFile", "removeBackground", "outputSize", "referenceBox", "padding", "background.color",
   "shadow.mode", "export.format",
+  "shadow.softnessOverride", "shadow.intensityOverride", "shadow.spreadOverride", "shadow.directionOverride", "shadow.subjectPoseOverride",
 ]);
 const ALLOWED_HEADERS = new Set(["pr-hd-background-removal", "pr-ai-shadows-model-version"]);
 
@@ -91,6 +93,7 @@ export function assertAllowedRequest(r: Pick<LiveEditRequest, "fields" | "header
     if (k === "imageFile" || !ALLOWED_FIELDS.has(k)) throw new LiveTrialError(`Field "${k}" is not allowed in live-trial requests.`);
   }
   for (const k of Object.keys(r.headers)) if (!ALLOWED_HEADERS.has(k.toLowerCase())) throw new LiveTrialError(`Header "${k}" is not allowed.`);
+  for (const [k, v] of Object.entries(r.fields)) if (k.startsWith("shadow.") && k !== "shadow.mode" && !shadowFieldValid(k, v)) throw new LiveTrialError(`Invalid shadow setting ${k}=${v}.`);
   if (r.fields.removeBackground !== "true") throw new LiveTrialError("Live-trial requests must remove the background only.");
 }
 
@@ -136,9 +139,9 @@ export function paddingFor(w: number, h: number): number {
   const fit = (1 - Math.max(w, h) / MAX_SIDE) / 2; // keep the padded canvas within 5000 px at 1:1
   return Math.max(0.05, Math.min(0.12, Math.floor(fit * 1000) / 1000));
 }
-export function stepRequest(step: TrialStep, photo: { width: number; height: number }): { fields: Record<string, string>; headers: Record<string, string> } {
+export function stepRequest(step: TrialStep, photo: { width: number; height: number }, shadowStyle = "auto"): { fields: Record<string, string>; headers: Record<string, string> } {
   const common: Record<string, string> = { removeBackground: "true", outputSize: "originalImage", referenceBox: "originalImage", padding: "0",
-    "shadow.mode": "ai.auto-with-overrides", "export.format": "png" };
+    "export.format": "png", ...shadowFields(shadowStyle) };
   const headers = { "pr-hd-background-removal": "auto", "pr-ai-shadows-model-version": "2026-04-15" };
   if (step === "native_studio") return { fields: { ...common, "background.color": STUDIO_GRAY }, headers };
   if (step === "hd_shadow_padded") {

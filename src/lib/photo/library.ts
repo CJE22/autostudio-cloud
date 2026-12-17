@@ -55,3 +55,25 @@ export async function importTestSet(db: Db, fixtureFile = path.join(/*turbopackI
   }
   return out;
 }
+
+interface LotPhoto { title: string; url: string; source: string; sha1: string; license: string; author: string; tags: string[] }
+/** Openly licensed dealer-lot photos from Wikimedia Commons (fixtures/dealer-lot-set.json). Each download must match the
+ *  SHA-1 that Commons publishes for the file; attribution is stored with the photo. */
+export async function importDealerLotSet(db: Db, f: typeof fetch, fixtureFile = path.join(/*turbopackIgnore: true*/ process.cwd(), "fixtures", "dealer-lot-set.json")) {
+  const fx = JSON.parse(fs.readFileSync(fixtureFile, "utf8")) as { photos: LotPhoto[] };
+  const out = { added: 0, existing: 0, failed: [] as string[] };
+  const crypto = await import("node:crypto");
+  for (const ph of fx.photos) {
+    if (!/^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\//.test(ph.url)) { out.failed.push(`${ph.title}: not a Commons URL`); continue; }
+    try {
+      const res = await f(ph.url, { headers: { "user-agent": "AutoStudioCloud/1.0 (validation library import)" }, signal: AbortSignal.timeout(120_000) });
+      if (!res.ok) { out.failed.push(`${ph.title}: HTTP ${res.status}`); continue; }
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (crypto.createHash("sha1").update(buf).digest("hex") !== ph.sha1) { out.failed.push(`${ph.title}: fingerprint mismatch`); continue; }
+      const r = await addPhoto(db, { buf, name: ph.title, basis: "test_image", tags: ["dealer lot", ...ph.tags],
+        attribution: `${ph.license}, ${ph.author}, Wikimedia Commons: ${ph.source}` });
+      if (r.created) out.added++; else out.existing++;
+    } catch (e) { out.failed.push(`${ph.title}: ${e instanceof Error ? e.message : String(e)}`); }
+  }
+  return out;
+}

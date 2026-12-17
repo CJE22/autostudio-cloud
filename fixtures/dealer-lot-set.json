@@ -1,0 +1,639 @@
+{
+ "name": "Dealer-lot validation library",
+ "note": "Real parking/dealer-lot photos from Wikimedia Commons by Elise240SX. Attribution required (CC BY / CC BY-SA 4.0). Local, $0 processing only unless separately approved.",
+ "photos": [
+  {
+   "title": "2020 Hyundai Elantra Essential in Fiery Red, front left, 2021-04-23.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/6/6a/2020_Hyundai_Elantra_Essential_in_Fiery_Red%2C_front_left%2C_2021-04-23.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Hyundai_Elantra_Essential_in_Fiery_Red,_front_left,_2021-04-23.jpg",
+   "sha1": "f28eece7a016781a442639815fd713f6cd34a199",
+   "width": 3222,
+   "height": 1645,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "sedan",
+    "red",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2020 Honda Accord Touring in Platinum White Pearl, Front Left, 09-03-2022.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/6/68/2020_Honda_Accord_Touring_in_Platinum_White_Pearl%2C_Front_Left%2C_09-03-2022.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Honda_Accord_Touring_in_Platinum_White_Pearl,_Front_Left,_09-03-2022.jpg",
+   "sha1": "861c5c9210c60b62347382c62e3be69e5591fcdf",
+   "width": 2723,
+   "height": 1253,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "sedan",
+    "white",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2023 Toyota Camry XSE AWD in Cavalry Blue, front right, 2026-05-03.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/9/98/2023_Toyota_Camry_XSE_AWD_in_Cavalry_Blue%2C_front_right%2C_2026-05-03.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2023_Toyota_Camry_XSE_AWD_in_Cavalry_Blue,_front_right,_2026-05-03.jpg",
+   "sha1": "0bd336e77d5e1f61015989e3e212ece3e370393a",
+   "width": 5247,
+   "height": 2901,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "sedan",
+    "blue",
+    "front-right",
+    "angle-set"
+   ]
+  },
+  {
+   "title": "2023 Toyota Camry XSE AWD in Cavalry Blue, rear right, 2026-05-03.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/9/90/2023_Toyota_Camry_XSE_AWD_in_Cavalry_Blue%2C_rear_right%2C_2026-05-03.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2023_Toyota_Camry_XSE_AWD_in_Cavalry_Blue,_rear_right,_2026-05-03.jpg",
+   "sha1": "a80c30398bbb3d7091b0c9e6ccc2e9b573a0fe6d",
+   "width": 5241,
+   "height": 2937,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "sedan",
+    "blue",
+    "rear-right",
+    "angle-set"
+   ]
+  },
+  {
+   "title": "2023 Toyota Camry XSE AWD in Cavalry Blue, front left, 2026-06-14.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/2/20/2023_Toyota_Camry_XSE_AWD_in_Cavalry_Blue%2C_front_left%2C_2026-06-14.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2023_Toyota_Camry_XSE_AWD_in_Cavalry_Blue,_front_left,_2026-06-14.jpg",
+   "sha1": "71af43c2b35239d317671ee208b99c03e359ed98",
+   "width": 5258,
+   "height": 2923,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "sedan",
+    "blue",
+    "front-left",
+    "angle-set"
+   ]
+  },
+  {
+   "title": "2023 Toyota Camry XSE AWD in Cavalry Blue, rear left, 2026-06-14.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/2/2f/2023_Toyota_Camry_XSE_AWD_in_Cavalry_Blue%2C_rear_left%2C_2026-06-14.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2023_Toyota_Camry_XSE_AWD_in_Cavalry_Blue,_rear_left,_2026-06-14.jpg",
+   "sha1": "dd0d0ebebb44a2d37ab8b6b19e1d4e289b8057d5",
+   "width": 5092,
+   "height": 2680,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "sedan",
+    "blue",
+    "rear-left",
+    "angle-set"
+   ]
+  },
+  {
+   "title": "2018 Hyundai Sonata GL in Phantom Black, front left, 2024-06-07.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/6/64/2018_Hyundai_Sonata_GL_in_Phantom_Black%2C_front_left%2C_2024-06-07.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Hyundai_Sonata_GL_in_Phantom_Black,_front_left,_2024-06-07.jpg",
+   "sha1": "d69518c4cd7700768dfeb2c2def68b0139692283",
+   "width": 3429,
+   "height": 1706,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "sedan",
+    "black",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2018 Hyundai Sonata GL in Phantom Black, rear left, 2024-06-07.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/a/a3/2018_Hyundai_Sonata_GL_in_Phantom_Black%2C_rear_left%2C_2024-06-07.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Hyundai_Sonata_GL_in_Phantom_Black,_rear_left,_2024-06-07.jpg",
+   "sha1": "7c8a144973d9d993279161cd0caf955036034337",
+   "width": 3430,
+   "height": 1749,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "sedan",
+    "black",
+    "rear-left"
+   ]
+  },
+  {
+   "title": "2021 Nissan Sentra SR in Electric Blue, front left, 2021-10-03.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/3/32/2021_Nissan_Sentra_SR_in_Electric_Blue%2C_front_left%2C_2021-10-03.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Nissan_Sentra_SR_in_Electric_Blue,_front_left,_2021-10-03.jpg",
+   "sha1": "a86bf8cfd2a0586cc6cdd0e6677bd750c9d3edb7",
+   "width": 4009,
+   "height": 2460,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "sedan",
+    "blue",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2022 Toyota Camry SE Standard Package in Celestial Silver Metallic, Front Left.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/8/8a/2022_Toyota_Camry_SE_Standard_Package_in_Celestial_Silver_Metallic%2C_Front_Left.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2022_Toyota_Camry_SE_Standard_Package_in_Celestial_Silver_Metallic,_Front_Left.jpg",
+   "sha1": "26c5c83e27239a8bcd32710ab7a4b0e3ca710acc",
+   "width": 3548,
+   "height": 1570,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "sedan",
+    "silver",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2022 Toyota Camry SE Standard Package in Celestial Silver Metallic, Rear Left.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/2/24/2022_Toyota_Camry_SE_Standard_Package_in_Celestial_Silver_Metallic%2C_Rear_Left.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2022_Toyota_Camry_SE_Standard_Package_in_Celestial_Silver_Metallic,_Rear_Left.jpg",
+   "sha1": "d5ba980e368c4c213c2578a1fc953399694ab943",
+   "width": 3598,
+   "height": 1510,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "sedan",
+    "silver",
+    "rear-left"
+   ]
+  },
+  {
+   "title": "2019 Subaru Legacy 2.5i in Crystal White Pearl, front right, 2024-10-06.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/7/79/2019_Subaru_Legacy_2.5i_in_Crystal_White_Pearl%2C_front_right%2C_2024-10-06.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Subaru_Legacy_2.5i_in_Crystal_White_Pearl,_front_right,_2024-10-06.jpg",
+   "sha1": "1d695d494dd857df6c6e29ef1b34a2a94cf4902b",
+   "width": 4944,
+   "height": 2743,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "sedan",
+    "white",
+    "front-right"
+   ]
+  },
+  {
+   "title": "2024 Honda Accord EX in Platinum White Pearl, front right, 2024-10-07.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/7/79/2024_Honda_Accord_EX_in_Platinum_White_Pearl%2C_front_right%2C_2024-10-07.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2024_Honda_Accord_EX_in_Platinum_White_Pearl,_front_right,_2024-10-07.jpg",
+   "sha1": "70b72ee4033952dab8789aab6bb2196b60fddb11",
+   "width": 4454,
+   "height": 2167,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "sedan",
+    "white",
+    "front-right"
+   ]
+  },
+  {
+   "title": "2016 BMW 320i xDrive Sedan in Melbourne Red Metallic, front right, 2021-11-21.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/f/fb/2016_BMW_320i_xDrive_Sedan_in_Melbourne_Red_Metallic%2C_front_right%2C_2021-11-21.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2016_BMW_320i_xDrive_Sedan_in_Melbourne_Red_Metallic,_front_right,_2021-11-21.jpg",
+   "sha1": "518b5c28734acb5fcfdaf2b14a48ed32d6750345",
+   "width": 3640,
+   "height": 2420,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "luxury",
+    "sedan",
+    "red",
+    "front-right"
+   ]
+  },
+  {
+   "title": "2016 BMW 320i xDrive Sedan in Melbourne Red Metallic, rear left, 2021-11-21.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/7/79/2016_BMW_320i_xDrive_Sedan_in_Melbourne_Red_Metallic%2C_rear_left%2C_2021-11-21.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2016_BMW_320i_xDrive_Sedan_in_Melbourne_Red_Metallic,_rear_left,_2021-11-21.jpg",
+   "sha1": "8ceec71b17d007a88fade5eff463a45b2e46bb35",
+   "width": 3872,
+   "height": 2591,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "luxury",
+    "sedan",
+    "red",
+    "rear-left"
+   ]
+  },
+  {
+   "title": "2020 Mercedes-Benz GLB250 4Matic, Front Left, 10-01-2021.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/d/d6/2020_Mercedes-Benz_GLB250_4Matic%2C_Front_Left%2C_10-01-2021.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Mercedes-Benz_GLB250_4Matic,_Front_Left,_10-01-2021.jpg",
+   "sha1": "ca09f48c068a283e92c85c973474a6515da63e4c",
+   "width": 3708,
+   "height": 2592,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "luxury",
+    "suv",
+    "grey",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2020 Lincoln Continental Reserve Luxury Package in Infinite Black, Front Left, 05-18-2023.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/8/81/2020_Lincoln_Continental_Reserve_Luxury_Package_in_Infinite_Black%2C_Front_Left%2C_05-18-2023.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Lincoln_Continental_Reserve_Luxury_Package_in_Infinite_Black,_Front_Left,_05-18-2023.jpg",
+   "sha1": "08c92ad90d308064f101fa83c0668356034b8c4d",
+   "width": 3645,
+   "height": 2074,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "luxury",
+    "sedan",
+    "black",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2019 Lexus GS350 AWD in Smoky Granite Mica, Front Left, 04-20-2022.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/4/47/2019_Lexus_GS350_AWD_in_Smoky_Granite_Mica%2C_Front_Left%2C_04-20-2022.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Lexus_GS350_AWD_in_Smoky_Granite_Mica,_Front_Left,_04-20-2022.jpg",
+   "sha1": "155567d5e855d3b1b4db5604f664d22db73d24ea",
+   "width": 3841,
+   "height": 2376,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "luxury",
+    "sedan",
+    "grey",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2019 Lexus GS350 AWD in Smoky Granite Mica, Rear Left, 04-20-2022.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/a/ac/2019_Lexus_GS350_AWD_in_Smoky_Granite_Mica%2C_Rear_Left%2C_04-20-2022.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Lexus_GS350_AWD_in_Smoky_Granite_Mica,_Rear_Left,_04-20-2022.jpg",
+   "sha1": "4ceeb802f429c9d963348cf7c5a52351b09efe08",
+   "width": 4136,
+   "height": 2369,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "luxury",
+    "sedan",
+    "grey",
+    "rear-left"
+   ]
+  },
+  {
+   "title": "2023 Lexus RX 350 Executive Package in Iridium, Front Left, 01-16-2023.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/6/6f/2023_Lexus_RX_350_Executive_Package_in_Iridium%2C_Front_Left%2C_01-16-2023.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2023_Lexus_RX_350_Executive_Package_in_Iridium,_Front_Left,_01-16-2023.jpg",
+   "sha1": "5f6ad09ac401216736f9865ced12befd73969a7f",
+   "width": 3687,
+   "height": 2132,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "luxury",
+    "suv",
+    "silver",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2021 BMW 430i xDrive Coupe in BMW Individual Dravit Grey metallic, Front Left, 08-02-2023.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/9/9e/2021_BMW_430i_xDrive_Coupe_in_BMW_Individual_Dravit_Grey_metallic%2C_Front_Left%2C_08-02-2023.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_BMW_430i_xDrive_Coupe_in_BMW_Individual_Dravit_Grey_metallic,_Front_Left,_08-02-2023.jpg",
+   "sha1": "51bf8bea77b7a14385f835a107cb19eaa666b45e",
+   "width": 3433,
+   "height": 2138,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "luxury",
+    "coupe",
+    "grey",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2021 BMW 430i xDrive Coupe in BMW Individual Dravit Grey metallic, Rear Left, 08-02-2023.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/7/7a/2021_BMW_430i_xDrive_Coupe_in_BMW_Individual_Dravit_Grey_metallic%2C_Rear_Left%2C_08-02-2023.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_BMW_430i_xDrive_Coupe_in_BMW_Individual_Dravit_Grey_metallic,_Rear_Left,_08-02-2023.jpg",
+   "sha1": "28ba493d0a5744d37b22fd3285f1b8364b6dd581",
+   "width": 3528,
+   "height": 2051,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "luxury",
+    "coupe",
+    "grey",
+    "rear-left"
+   ]
+  },
+  {
+   "title": "2018 Audi S6 4.0 TFSI Quattro in Misano Red Pearl Effect, front left, 2026-09-08.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/3/32/2018_Audi_S6_4.0_TFSI_Quattro_in_Misano_Red_Pearl_Effect%2C_front_left%2C_2026-09-08.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Audi_S6_4.0_TFSI_Quattro_in_Misano_Red_Pearl_Effect,_front_left,_2026-09-08.jpg",
+   "sha1": "b71d86a4ab067d63eaaebfec9edcb5aba8bed866",
+   "width": 4944,
+   "height": 2711,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "luxury",
+    "sedan",
+    "red",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2021 Audi SQ8 Premium Plus TFSI in Mythos Black Metallic, Front Left, 04-05-2022.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/b/b7/2021_Audi_SQ8_Premium_Plus_TFSI_in_Mythos_Black_Metallic%2C_Front_Left%2C_04-05-2022.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Audi_SQ8_Premium_Plus_TFSI_in_Mythos_Black_Metallic,_Front_Left,_04-05-2022.jpg",
+   "sha1": "7353027c766a83c556fd62fe7e2ca46c7f361d83",
+   "width": 3878,
+   "height": 2292,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "luxury",
+    "suv",
+    "black",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2017 BMW X3 XDrive28i in Jet Black, Front Right, 05-22-2022.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/c/c2/2017_BMW_X3_XDrive28i_in_Jet_Black%2C_Front_Right%2C_05-22-2022.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2017_BMW_X3_XDrive28i_in_Jet_Black,_Front_Right,_05-22-2022.jpg",
+   "sha1": "10be19a16f1f97c3436257e21aeb723048a257b3",
+   "width": 3506,
+   "height": 2702,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "luxury",
+    "suv",
+    "black",
+    "front-right"
+   ]
+  },
+  {
+   "title": "2020 Honda CR-V LX in Modern Steel Metallic, front left, 2026-07-03.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/9/94/2020_Honda_CR-V_LX_in_Modern_Steel_Metallic%2C_front_left%2C_2026-07-03.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Honda_CR-V_LX_in_Modern_Steel_Metallic,_front_left,_2026-07-03.jpg",
+   "sha1": "a57dbe51651dbcb99861738819ca4e8925d4197b",
+   "width": 5265,
+   "height": 3154,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "suv",
+    "grey",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2020 Nissan Rogue Sport S, Front Left, 09-30-2021.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/9/92/2020_Nissan_Rogue_Sport_S%2C_Front_Left%2C_09-30-2021.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Nissan_Rogue_Sport_S,_Front_Left,_09-30-2021.jpg",
+   "sha1": "7c312e5a90e7372784b932b5ecb543a0706f57cd",
+   "width": 3876,
+   "height": 2052,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "suv",
+    "grey",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2020 Subaru Outback Touring in Tungsten Metallic, Front Left, 05-21-2022.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/6/67/2020_Subaru_Outback_Touring_in_Tungsten_Metallic%2C_Front_Left%2C_05-21-2022.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Subaru_Outback_Touring_in_Tungsten_Metallic,_Front_Left,_05-21-2022.jpg",
+   "sha1": "daf0fc24757e8e0fa9852193cb822d2d3ae86d25",
+   "width": 4177,
+   "height": 2744,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "suv",
+    "silver",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2016 Nissan Rogue SV in Brilliant Silver, front left, 2021-04-13.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/0/0f/2016_Nissan_Rogue_SV_in_Brilliant_Silver%2C_front_left%2C_2021-04-13.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2016_Nissan_Rogue_SV_in_Brilliant_Silver,_front_left,_2021-04-13.jpg",
+   "sha1": "2cec087fc999a59f3f24affbb9f9caa82ad02280",
+   "width": 3117,
+   "height": 2185,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "suv",
+    "silver",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2017 Audi Q5 TFSI Quattro, Front Right, 11-21-2021.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/6/6a/2017_Audi_Q5_TFSI_Quattro%2C_Front_Right%2C_11-21-2021.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2017_Audi_Q5_TFSI_Quattro,_Front_Right,_11-21-2021.jpg",
+   "sha1": "afaafc6147ce510e2c75fc5ba1c2fd61200ea209",
+   "width": 3876,
+   "height": 2412,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "luxury",
+    "suv",
+    "grey",
+    "front-right"
+   ]
+  },
+  {
+   "title": "2017 Audi Q5 TFSI Quattro, Rear Left, 11-21-2021.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/5/5d/2017_Audi_Q5_TFSI_Quattro%2C_Rear_Left%2C_11-21-2021.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2017_Audi_Q5_TFSI_Quattro,_Rear_Left,_11-21-2021.jpg",
+   "sha1": "4bd5deb43727154a1954398e2feffeb62cdac772",
+   "width": 4140,
+   "height": 2592,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "luxury",
+    "suv",
+    "grey",
+    "rear-left"
+   ]
+  },
+  {
+   "title": "2021 Hyundai Venue Preferred, Front Left, 09-27-2021.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/2/2b/2021_Hyundai_Venue_Preferred%2C_Front_Left%2C_09-27-2021.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Hyundai_Venue_Preferred,_Front_Left,_09-27-2021.jpg",
+   "sha1": "ce844b1a5f64f15aee27446fa4c8ea843ab0465c",
+   "width": 4236,
+   "height": 2592,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "suv",
+    "white",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2021 Hyundai Venue Preferred, Rear Right, 09-27-2021.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/a/a7/2021_Hyundai_Venue_Preferred%2C_Rear_Right%2C_09-27-2021.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Hyundai_Venue_Preferred,_Rear_Right,_09-27-2021.jpg",
+   "sha1": "643aed8450f62e34075ad04de1f9d83bd2676284",
+   "width": 4236,
+   "height": 2592,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "suv",
+    "white",
+    "rear-right"
+   ]
+  },
+  {
+   "title": "2022 Toyota Tundra Limited in Celestial Silver Metallic, Front Left, 12-25-2021.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/7/76/2022_Toyota_Tundra_Limited_in_Celestial_Silver_Metallic%2C_Front_Left%2C_12-25-2021.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2022_Toyota_Tundra_Limited_in_Celestial_Silver_Metallic,_Front_Left,_12-25-2021.jpg",
+   "sha1": "b1f0bcaac4a412d97958aaf770baf1cbcf9baa42",
+   "width": 4104,
+   "height": 2520,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "pickup",
+    "silver",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2022 Chevrolet Silverado 1500 WT in Summit White, Front Left, 12-25-2021.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/7/78/2022_Chevrolet_Silverado_1500_WT_in_Summit_White%2C_Front_Left%2C_12-25-2021.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2022_Chevrolet_Silverado_1500_WT_in_Summit_White,_Front_Left,_12-25-2021.jpg",
+   "sha1": "5501585c6f4425b2532daddbe4f585ce2b75ef1b",
+   "width": 4212,
+   "height": 2700,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "pickup",
+    "white",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2022 Chevrolet Silverado 1500 WT in Summit White, Rear Right, 12-25-2021.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/7/7d/2022_Chevrolet_Silverado_1500_WT_in_Summit_White%2C_Rear_Right%2C_12-25-2021.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2022_Chevrolet_Silverado_1500_WT_in_Summit_White,_Rear_Right,_12-25-2021.jpg",
+   "sha1": "dae4713e510dffaf0bd16664e540d39401bdc2b4",
+   "width": 4056,
+   "height": 2772,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "pickup",
+    "white",
+    "rear-right"
+   ]
+  },
+  {
+   "title": "2024 Ford F-150 SuperCrew Tremor in Avalanche, front right, 2024-09-03.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/8/8b/2024_Ford_F-150_SuperCrew_Tremor_in_Avalanche%2C_front_right%2C_2024-09-03.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2024_Ford_F-150_SuperCrew_Tremor_in_Avalanche,_front_right,_2024-09-03.jpg",
+   "sha1": "e2af5d6981c9347e94d8e391de4b0d00d6369e0f",
+   "width": 3661,
+   "height": 1935,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "pickup",
+    "grey",
+    "front-right"
+   ]
+  },
+  {
+   "title": "2021 Chevrolet Colorado ZR2 in Black, Front Left, 03-06-2022.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/1/11/2021_Chevrolet_Colorado_ZR2_in_Black%2C_Front_Left%2C_03-06-2022.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Chevrolet_Colorado_ZR2_in_Black,_Front_Left,_03-06-2022.jpg",
+   "sha1": "34086ff6ec3be929c82f9d0ea533111c73e358e1",
+   "width": 3888,
+   "height": 2520,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "pickup",
+    "black",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2022 Ford Maverick XL in Shadow Black, Front Left, 06-26-2022.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/c/c8/2022_Ford_Maverick_XL_in_Shadow_Black%2C_Front_Left%2C_06-26-2022.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2022_Ford_Maverick_XL_in_Shadow_Black,_Front_Left,_06-26-2022.jpg",
+   "sha1": "78e3e18c16241d2de7fc12235be0cdbf8a397f63",
+   "width": 3782,
+   "height": 2510,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "pickup",
+    "black",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2016 Chevrolet Silverado 1500 WT in Silver Ice Metallic, front left, 2026-06-27.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/9/99/2016_Chevrolet_Silverado_1500_WT_in_Silver_Ice_Metallic%2C_front_left%2C_2026-06-27.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2016_Chevrolet_Silverado_1500_WT_in_Silver_Ice_Metallic,_front_left,_2026-06-27.jpg",
+   "sha1": "9eef4663d12a08346de3be52dca389b34b1ee522",
+   "width": 5209,
+   "height": 3006,
+   "license": "CC BY-SA 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "pickup",
+    "silver",
+    "front-left"
+   ]
+  },
+  {
+   "title": "2019 Ford F-150 XLT Sport Package & Special Edition Package 4x4 Supercrew 5.5' Box in Oxford White, Front Left, 2023-11-12.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/d/da/2019_Ford_F-150_XLT_Sport_Package_%26_Special_Edition_Package_4x4_Supercrew_5.5%27_Box_in_Oxford_White%2C_Front_Left%2C_2023-11-12.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Ford_F-150_XLT_Sport_Package_&_Special_Edition_Package_4x4_Supercrew_5.5'_Box_in_Oxford_White,_Front_Left,_2023-11-12.jpg",
+   "sha1": "0e13b13d965607593fde1e02f57977a4bd06ff98",
+   "width": 2976,
+   "height": 1670,
+   "license": "CC BY 4.0",
+   "author": "Elise240SX",
+   "tags": [
+    "pickup",
+    "white",
+    "front-left"
+   ]
+  }
+ ]
+}

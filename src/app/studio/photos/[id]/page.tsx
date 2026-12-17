@@ -6,6 +6,7 @@ import { FLAWS } from "@/lib/photo/flaws";
 import { rebuildWithoutCorrection, reviewVersion } from "../../actions";
 import { Compare } from "../../compare";
 import { Badge, Card, Empty, Page } from "../../../ui";
+import { SCREEN_TEXT, type Screening } from "@/lib/photo/screening";
 
 type Flag = { code: string; severity: string; label: string; detail?: string };
 type Report = { frame?: { ox: number; oy: number; W: number; H: number }; flags?: Flag[]; verdict?: string; ms?: number;
@@ -17,7 +18,7 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const d = await db();
   const p = (await d.query<{ id: string; original_name: string; original_path: string; width: number; height: number; tags: string[];
-    attribution: string | null; authorization_basis: string; status: string }>("SELECT * FROM photos WHERE id = $1", [id]))[0];
+    attribution: string | null; authorization_basis: string; status: string; screening: Screening | null }>("SELECT * FROM photos WHERE id = $1", [id]))[0];
   if (!p) notFound();
   const [masks, versions, reviews] = await Promise.all([
     d.query<{ provider: string; path: string; sandbox: boolean; uncertainty: string | null }>("SELECT provider, path, sandbox, uncertainty FROM masks WHERE photo_id = $1 ORDER BY created_at", [id]),
@@ -30,6 +31,10 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
   return (
     <Page title={p.original_name} sub={`${p.width}×${p.height} · ${p.tags.join(", ") || "no tags"}`}>
       <p className="small"><Link href="/studio">← Studio</Link>{p.attribution && <span className="muted"> · {p.attribution}</span>}</p>
+      <SimpleView p={p} best={pickBest(versions)} reviews={reviews} />
+
+      <details style={{ marginTop: 18 }}>
+        <summary className="small"><b>Technical details</b> (all results, outlines, automatic inspections, close-ups)</summary>
       <div className="grid two">
         <Card title="Original (never modified)">
           <img src={`/api/files/${p.original_path}?w=1200`} alt="Original" style={{ width: "100%", borderRadius: 8 }} />
@@ -107,6 +112,7 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
               })}</div></>)}
           </section>);
       })}
+      </details>
     </Page>
   );
 }
@@ -126,4 +132,50 @@ function versionTitle(v: { provider: string; params: { background?: string; back
   const bg = v.params.backgroundName ?? v.params.background;
   if (LIVE_TITLES[v.provider]) return LIVE_TITLES[v.provider] + (bg ? ` · ${bg}` : "");
   return `Studio: ${bg}`;
+}
+
+type V = { id: string; path: string; provider: string; sandbox: boolean; params: { background?: string; backgroundName?: string }; checks: Report; review: string; created_at: string };
+/** The result a customer would get: the newest deliverable (not sandbox) hybrid on showroom gray, else the newest deliverable result. */
+function pickBest(vs: V[]): V | null {
+  const real = vs.filter((v) => !v.sandbox);
+  return real.find((v) => v.provider === "hybrid-photoroom-shadow" && /gray/i.test(v.params.backgroundName ?? v.params.background ?? ""))
+    ?? real.find((v) => v.provider === "hybrid-photoroom-shadow") ?? real[0] ?? null;
+}
+
+function SimpleView({ p, best, reviews }: { p: { id: string; original_path: string; width: number; height: number; screening: Screening | null };
+  best: V | null; reviews: { version_id: string; verdict: string; created_at: string }[] }) {
+  const s = p.screening;
+  const photoIssues = s?.issues ?? [];
+  const all = [...(best?.checks.flags ?? []), ...((best?.checks as { analysis?: { flags?: Flag[] } } | undefined)?.analysis?.flags ?? [])];
+  // editing findings only: problems of the original photo are reported in the photo check, not here
+  const PHOTO_CODES = new Set(["vehicle_cut_off", "second_vehicle", "low_resolution", "vehicle_small", "sandbox_watermark", "edge_halo"]); // edge_halo: not calibrated yet, technical view only
+  const editIssues = all.filter((f, i) => !PHOTO_CODES.has(f.code) && all.findIndex((g) => g.label === f.label) === i);
+  const last = best ? reviews.find((r) => r.version_id === best.id) : undefined;
+  return (
+    <div className="grid two">
+      <Card title="Photo check (the original photo)">
+        {s ? <p><Badge tone={s.verdict === "suitable" ? "ok" : s.verdict === "review" ? "warn" : "bad"}>{SCREEN_TEXT[s.verdict]}</Badge></p>
+          : <p><Badge>Not checked yet</Badge> <span className="small muted">Select it in Studio and choose “Check selected photos (free)”.</span></p>}
+        {photoIssues.length > 0 && <ul className="small">{photoIssues.map((i, k) => <li key={k}><Badge tone={i.severity === "retake" ? "bad" : "warn"}>{i.severity === "retake" ? "retake" : "check"}</Badge> {i.label}</li>)}</ul>}
+        {s?.verdict === "retake" && <p className="small">This is a problem with the original photo, not with editing: it cannot be fixed without inventing parts of the vehicle. Please retake the photo.</p>}
+        <img src={`/api/files/${p.original_path}?w=1200`} alt="Original" style={{ width: "100%", borderRadius: 8, marginTop: 6 }} />
+      </Card>
+      <Card title="Studio result">
+        {best ? (<>
+          {best.checks.frame ? <Compare original={`/api/files/${p.original_path}?w=1600`} result={`/api/files/${best.path}?w=1600`} frame={best.checks.frame} ow={p.width} oh={p.height} />
+            : <img src={`/api/files/${best.path}?w=1600`} alt="result" style={{ width: "100%", borderRadius: 8 }} />}
+          <p className="small"><a href={`/api/files/${best.path}`} target="_blank">Full resolution</a> · <a href={`/api/files/${best.path}?download=1`}>Download</a></p>
+          {editIssues.length > 0 ? <><p className="small"><b>Editing check</b> (things to look at in the result):</p>
+            <ul className="small">{editIssues.map((f, k) => <li key={k}><Badge tone={f.severity === "critical" ? "bad" : "warn"}>{f.severity === "critical" ? "problem" : "check"}</Badge> {f.label}</li>)}</ul></>
+            : <p className="small">No automatic findings. Still look closely: automatic checks cannot see everything.</p>}
+          {last && <p className="small">Your last decision: <Badge tone={last.verdict === "acceptable" ? "ok" : last.verdict === "unacceptable" ? "bad" : "warn"}>{last.verdict === "acceptable" ? "approved" : last.verdict.replace("_", " ")}</Badge></p>}
+          <form action={reviewVersion} className="row" style={{ marginTop: 6 }}>
+            <input type="hidden" name="version" value={best.id} />
+            <button name="verdict" value="acceptable" className="primary">Approve for delivery</button>
+            <button name="verdict" value="needs_correction">Needs correction</button>
+            <button name="verdict" value="unacceptable">Reject</button>
+          </form>
+        </>) : <Empty>No finished studio photo yet.{s?.verdict === "retake" ? " This photo should be retaken first." : ""}</Empty>}
+      </Card>
+    </div>);
 }

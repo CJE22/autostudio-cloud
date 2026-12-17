@@ -939,11 +939,20 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
   }
   // ---- v4 corrections (each saved separately so it can be reverted) ----
   const vehV3 = Uint8Array.from(v);
+  const ref = refMaskPath && fs.existsSync(refMaskPath) ? (await loadMask(refMaskPath, w, h)).alpha : null;
+  // glass needs a second, independent opinion: a second live pass, else Photoroom's separate (sandbox) outline model
+  let secondSource = Palpha ? "second live pass" : null;
+  if (!Palpha && ref) { Palpha = ref; secondSource = "Photoroom outline (separate model)"; }
   const glassRes = corrections?.glass === false ? null : glassCorrection(A, Palpha, v, w, h);
   report.glass = glassRes?.stats ?? { disabled: true };
+  if (glassRes) report.glass.secondSource = secondSource;
   if (glassRes && glassRes.stats.glassPixels >= 200 && !glassRes.confident)
-    flag("glass_review", "warning", "See-through glass found, but a second Photoroom pass did not confirm it: original glass kept, please review");
+    flag("glass_review", "warning", secondSource
+      ? `See-through glass found, but the ${secondSource} did not agree closely enough: original glass kept, please review`
+      : "See-through glass found, but no second opinion was available to confirm it: original glass kept, please review");
   report.glass.applied = !!glassRes?.confident;
+  if (glassRes?.confident && glassRes.stats.glassPixels >= 200)
+    flag("glass_review", "warning", "See-through windows: whatever was behind the vehicle can still show through the glass; please check");
   if (glassRes?.stats.glassPixels >= 200) { // bright, solid pixels right next to see-through glass: possibly the old scene, kept by Photoroom
     // window openings = the glass with its small gaps closed (dilate, then erode); bright solid pixels INSIDE an opening
     const dil = dilate(glassRes.glass, w, h, 15), inv = new Uint8Array(w * h);
@@ -957,7 +966,6 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
   const geoV = analyzeMask(v, rgb, w, h);
   const groundShadow = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) if (A[i * 4 + 3] >= 200 && base.dark[i] > 0) groundShadow[i] = 1; // solid ground Photoroom turned into shadow
-  const ref = refMaskPath && fs.existsSync(refMaskPath) ? (await loadMask(refMaskPath, w, h)).alpha : null;
   if (ref) report.maskCheck = maskAgreement(v, ref, w, h);
   const fr = corrections?.fringe === false || geoV.empty ? null : fringeCorrection({ v, rgb, w, h, groundShadow, feet: geoV.feet, bbox: geoV.bbox, ref });
   if (!ref && corrections?.fringe !== false) flag("ground_check_unavailable", "warning", "No independent second segmentation: ground under the car was not checked");
@@ -1036,4 +1044,135 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
   }
   fs.writeFileSync(path.join(outDir, "analysis.json"), JSON.stringify(report, null, 1));
   return report;
+}
+
+// ----------------------------------------------------------------------------------------------- source screening
+/**
+ * Source-photo screening, run on the free (sandbox) outline BEFORE any paid credit is used.
+ * It only looks for problems that editing cannot fix without inventing parts of the vehicle, so that a bad
+ * ORIGINAL is reported as a photo problem ("retake"), never as an editing failure.
+ *   retake  = cannot be delivered honestly from this photo (cut off, second vehicle, something in front, too small)
+ *   warning = may work, a person should look (blur, exposure, odd angle, possible obstruction)
+ * Thresholds are deliberately conservative; every finding says which measurement triggered it.
+ */
+export const SCREEN_LIMITS = {
+  minVehicleWidth: 1000,   // px across the vehicle; below this a 4:3 listing photo would be upscaled
+  warnVehicleWidth: 1600,
+  secondVehicleShare: 0.2, // a separate masked region at least this size (vs the main one) and tall enough
+  belowGroundShare: 0.004, // masked pixels clearly below the tyre line (stands, signs, people's legs, kerbs)
+  minFillWidth: 0.22,      // vehicle narrower than this share of the photo: shot from too far away
+};
+export function screenPhoto({ alpha, rgb, w, h }, limits = SCREEN_LIMITS) {
+  const geo = analyzeMask(alpha, rgb, w, h);
+  const issues = [];
+  const add = (code, severity, label, detail) => issues.push({ code, severity, source: "photo", label, detail });
+  if (geo.empty) {
+    add("no_vehicle", "retake", "No vehicle found in the photo", "the outline is empty");
+    return { verdict: "retake", issues, metrics: {} };
+  }
+  const { bbox, feet, cutOff, fragments } = geo;
+  const m = { vehicleWidth: bbox.bw, vehicleHeight: bbox.bh, fillWidth: +(bbox.bw / w).toFixed(3), cutOff, feet: feet.length };
+
+  // 1. vehicle cut off by the photo edge (a missing bumper/roof/wheel can only be invented)
+  for (const side of cutOff) add(`cut_off_${side}`, "retake",
+    side === "bottom" ? "Wheels or bumper cut off at the bottom of the photo" : `Vehicle (or something joined to it) cut off at the ${side} edge of the photo`,
+    `the outline touches the ${side} edge`);
+
+  // 2. a second vehicle (or large object) kept as a separate region
+  const big = fragments.filter((f) => f.share >= limits.secondVehicleShare && (f.box[3] - f.box[1]) >= bbox.bh * 0.35);
+  m.separateRegions = big.length;
+  if (big.length) add("multiple_vehicles", "retake", "More than one vehicle (or a large object) in the photo",
+    `${big.length} separate region(s), largest ${Math.round(big[0].share * 100)}% of the main vehicle`);
+
+  // 3. something attached in front of / below the vehicle: masked pixels clearly below the tyre contact line
+  //    (display stands, signs, cones, people's legs). Tyres themselves sit on the line and are not counted.
+  // 3a. a "foot" that is not a tyre: a flat base with a thin post rising from it (display stand, sign, cone, leg).
+  //     A tyre gets wider going up from where it touches the ground; a stand base gets narrower.
+  const runSpan = (x, y) => { // [left, right] of the masked run through (x, y), or null
+    if (y < 0 || y >= h || x < 0 || x >= w || alpha[y * w + x] <= 128) return null;
+    let l = x, r = x;
+    while (l > 0 && alpha[y * w + l - 1] > 128) l--;
+    while (r < w - 1 && alpha[y * w + r + 1] > 128) r++;
+    return [l, r];
+  };
+  const widestIn = (l, r, y) => { // widest masked run overlapping columns l..r on row y
+    let best = 0;
+    for (let x = l; x <= r; x++) { const sp = runSpan(x, y); if (sp) { best = Math.max(best, sp[1] - sp[0] + 1); x = sp[1]; } }
+    return best;
+  };
+  for (const f of feet) {
+    const base0 = runSpan(f.x, f.y - Math.round(bbox.bh * 0.005));
+    if (!base0) continue;
+    let base = base0[1] - base0[0] + 1, bl = base0[0], br = base0[1];
+    for (let k = 1; k <= 3; k++) { const sp = runSpan(f.x, f.y - Math.round(bbox.bh * 0.01 * k)); if (sp && sp[1] - sp[0] + 1 > base) { base = sp[1] - sp[0] + 1; bl = sp[0]; br = sp[1]; } }
+    let neck = Infinity;
+    for (let k = 5; k <= 12; k++) neck = Math.min(neck, widestIn(bl, br, f.y - Math.round(bbox.bh * 0.01 * k)));
+    if (base > bbox.bw * 0.03 && base < bbox.bw * 0.22 && neck > 0 && neck < base * 0.35 && neck < bbox.bw * 0.03) {
+      add("object_in_front", "retake", "Something stands in front of the vehicle (stand, sign, post or person) and is part of the outline",
+        `at x=${f.x}: ${base}px wide base narrowing to ${neck}px`);
+      m.standLike = true; break;
+    }
+  }
+  // 3b. outline clearly below the line through two tyres (only when both contacts really look like tyres)
+  let below = 0, vehicleArea = 0;
+  if (feet.length >= 2 && feet.every((f) => f.tyreLike) && !m.standLike) {
+    const [a, b] = feet[0].x < feet[1].x ? feet : [feet[1], feet[0]];
+    const k = (b.y - a.y) / Math.max(1, b.x - a.x), margin = Math.max(4, bbox.bh * 0.03);
+    for (let y = bbox.y0; y <= bbox.y1; y++) for (let x = bbox.x0; x <= bbox.x1; x++) {
+      if (alpha[y * w + x] <= 128) continue;
+      vehicleArea++;
+      if (y > a.y + k * (x - a.x) + margin) below++;
+    }
+    const share = vehicleArea ? below / vehicleArea : 0;
+    m.belowGroundShare = +share.toFixed(4);
+    if (share >= limits.belowGroundShare) add("object_in_front", "retake",
+      "Something in front of or below the vehicle is part of the outline (stand, sign, person, kerb)",
+      `${(share * 100).toFixed(2)}% of the outline lies below the tyre line`);
+    const tilt = Math.abs(Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI);
+    m.tiltDeg = +tilt.toFixed(1);
+  } else if (feet.length < 2) {
+    add("no_ground_contact", "warning", "Could not find two wheels on the ground (unusual angle or wheels hidden)", `${feet.length} contact(s) found`);
+  }
+  if (geo.holeShare > 0.06) add("possible_obstruction", "warning",
+    "Gaps inside the vehicle outline: something may be in front of it, or windows are see-through",
+    `${(geo.holeShare * 100).toFixed(1)}% of the silhouette is not vehicle`);
+
+  // 4. resolution and distance
+  if (bbox.bw < limits.minVehicleWidth) add("low_resolution", "retake", "Vehicle too small in the photo for a listing image",
+    `${bbox.bw}px across (needs ${limits.minVehicleWidth}+)`);
+  else if (bbox.bw < limits.warnVehicleWidth) add("low_resolution", "warning", "Vehicle resolution is on the low side", `${bbox.bw}px across`);
+  if (bbox.bw / w < limits.minFillWidth) add("too_far", "warning", "Vehicle photographed from far away", `fills ${Math.round(bbox.bw / w * 100)}% of the width`);
+
+  // 5. image quality on the vehicle itself: blur and exposure (measured on a ~1000px copy)
+  const s = Math.min(1, 1000 / bbox.bw), sw = Math.max(3, Math.round(bbox.bw * s)), sh = Math.max(3, Math.round(bbox.bh * s));
+  const L = new Float32Array(sw * sh), V = new Uint8Array(sw * sh);
+  let clipped = 0, n = 0; const lum = [];
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+    const ox = Math.min(w - 1, bbox.x0 + Math.floor(x / s)), oy = Math.min(h - 1, bbox.y0 + Math.floor(y / s)), i = oy * w + ox;
+    const l = luma(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]);
+    L[y * sw + x] = l;
+    if (alpha[i] >= PROTECT) { V[y * sw + x] = 1; n++; lum.push(l); if (rgb[i * 3] > 250 && rgb[i * 3 + 1] > 250 && rgb[i * 3 + 2] > 250) clipped++; }
+  }
+  let sum = 0, sum2 = 0, cnt = 0;
+  for (let y = 1; y < sh - 1; y++) for (let x = 1; x < sw - 1; x++) {
+    const i = y * sw + x;
+    if (!V[i] || !V[i - 1] || !V[i + 1] || !V[i - sw] || !V[i + sw]) continue;
+    const lap = 4 * L[i] - L[i - 1] - L[i + 1] - L[i - sw] - L[i + sw];
+    sum += lap; sum2 += lap * lap; cnt++;
+  }
+  const sharp = cnt ? sum2 / cnt - (sum / cnt) ** 2 : 0;
+  lum.sort((p, q) => p - q);
+  m.sharpness = Math.round(sharp); m.clippedPct = n ? +(clipped / n * 100).toFixed(2) : 0; m.medianLuma = lum.length ? Math.round(lum[lum.length >> 1]) : 0;
+  if (cnt && sharp < 25) add("blurry", "warning", "Vehicle looks blurred or out of focus", `sharpness ${Math.round(sharp)}`);
+  if (m.clippedPct > 8) add("overexposed", "warning", "Large burnt-out (pure white) areas on the vehicle", `${m.clippedPct}% clipped`);
+  if (m.medianLuma < 12) add("underexposed", "warning", "Vehicle is very dark; details may be lost", `median brightness ${m.medianLuma}`);
+
+  const verdict = issues.some((i) => i.severity === "retake") ? "retake" : issues.length ? "review" : "suitable";
+  return { verdict, issues, metrics: m };
+}
+
+export async function screenFiles({ originalPath, maskPath }) {
+  const { rgb, w, h } = await loadRgb(originalPath);
+  const { alpha } = await loadMask(maskPath, w, h);
+  return screenPhoto({ alpha, rgb, w, h });
 }

@@ -329,3 +329,18 @@ describe("padded-only photos", () => {
     expect(a[0].checks.glass!.applied).toBe(false);
   }, 60_000);
 });
+
+describe("Photoroom shadow styles (documented settings only)", () => {
+  it("adds only validated shadow overrides and keeps the request whitelist strict", async () => {
+    const { stepRequest, assertAllowedRequest } = await import("@/lib/providers/photoroom-live");
+    const { shadowFields } = await import("@/lib/providers/photoroom");
+    const r = stepRequest("hd_shadow_padded", { width: 1920, height: 1280 }, "soft_studio");
+    expect(r.fields["shadow.mode"]).toBe("ai.auto-with-overrides");
+    expect(r.fields["shadow.softnessOverride"]).toBe("0.85");
+    expect(() => assertAllowedRequest(r)).not.toThrow();
+    expect(() => assertAllowedRequest({ ...r, fields: { ...r.fields, "shadow.intensityOverride": "7" } })).toThrow();
+    expect(() => assertAllowedRequest({ ...r, fields: { ...r.fields, "lighting.mode": "ai.auto" } })).toThrow();
+    expect(() => shadowFields("nope")).toThrow();
+    expect(stepRequest("hd_shadow_padded", { width: 1920, height: 1280 }).fields["shadow.softnessOverride"]).toBeUndefined();
+  });
+});

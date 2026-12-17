@@ -25,10 +25,10 @@ function key(): string {
   return k;
 }
 
-async function post(f: typeof fetch, url: string, form: FormData): Promise<Response> {
+async function post(f: typeof fetch, url: string, form: FormData, headers: Record<string, string> = {}): Promise<Response> {
   let res: Response;
   try {
-    res = await f(url, { method: "POST", headers: { "x-api-key": key() }, body: form, signal: AbortSignal.timeout(180_000) });
+    res = await f(url, { method: "POST", headers: { "x-api-key": key(), ...headers }, body: form, signal: AbortSignal.timeout(180_000) });
   } catch (e) {
     throw new PhotoroomError(`Could not reach Photoroom: ${e instanceof Error ? e.message : String(e)}`, undefined, true);
   }
@@ -66,5 +66,47 @@ export async function editWithAiShadow(f: typeof fetch, image: Buffer, filename:
   form.append("shadow.mode", "ai.soft");
   form.append("export.format", "png");
   const res = await post(f, editUrl(), form);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+// ------------------------------------------------------------------------------------------- shadow styles
+/** Photoroom's documented AI-shadow controls (new model, header pr-ai-shadows-model-version: 2026-04-15):
+ *  softnessOverride 0-1, intensityOverride 0-1, spreadOverride short|medium|long|0-90, directionOverride
+ *  behind|...|0-360, subjectPoseOverride flatlay|upright|0-90. Unset values are chosen by Photoroom.
+ *  We use Photoroom's shadow as is; these presets only choose its documented settings. */
+export const SHADOW_STYLES: Record<string, { label: string; fields: Record<string, string> }> = {
+  auto: { label: "Photoroom automatic (no overrides)", fields: {} },
+  soft_studio: { label: "Soft studio: soft edges, medium strength, short, light from above-front", fields: {
+    "shadow.softnessOverride": "0.85", "shadow.intensityOverride": "0.45", "shadow.spreadOverride": "short",
+    "shadow.directionOverride": "behind", "shadow.subjectPoseOverride": "upright" } },
+  contact: { label: "Contact: tight, darker shadow under the vehicle only", fields: {
+    "shadow.softnessOverride": "0.55", "shadow.intensityOverride": "0.7", "shadow.spreadOverride": "5",
+    "shadow.directionOverride": "behind", "shadow.subjectPoseOverride": "upright" } },
+};
+const SHADOW_FIELD_RULES: Record<string, RegExp> = {
+  "shadow.softnessOverride": /^(0(\.\d+)?|1(\.0+)?)$/, "shadow.intensityOverride": /^(0(\.\d+)?|1(\.0+)?)$/,
+  "shadow.spreadOverride": /^(short|medium|long|[0-9]|[1-8][0-9]|90)$/,
+  "shadow.directionOverride": /^(behind|behindLeft|left|frontLeft|front|frontRight|right|behindRight|[0-9]{1,3})$/,
+  "shadow.subjectPoseOverride": /^(flatlay|upright|[0-9]|[1-8][0-9]|90)$/,
+};
+export function shadowFields(style: string): Record<string, string> {
+  const s = SHADOW_STYLES[style];
+  if (!s) throw new PhotoroomError(`Unknown shadow style "${style}".`);
+  for (const [k, v] of Object.entries(s.fields)) if (!SHADOW_FIELD_RULES[k]?.test(v)) throw new PhotoroomError(`Invalid shadow setting ${k}=${v}.`);
+  return { "shadow.mode": "ai.auto-with-overrides", ...s.fields };
+}
+export function shadowFieldValid(k: string, v: string): boolean { return !!SHADOW_FIELD_RULES[k]?.test(v); }
+
+/** SANDBOX shadow-style test: background removal + Photoroom AI shadow (new model with the style's settings) on a flat
+ *  studio gray, the photo at 1:1 on a padded canvas so the shadow is not cut off. Watermarked, free, comparison only. */
+export async function editShadowStyle(f: typeof fetch, image: Buffer, filename: string, style: string, dims: { width: number; height: number }): Promise<Buffer> {
+  const p = Math.min(0.12, Math.max(0, (5000 / Math.max(dims.width, dims.height) - 1) / 2));
+  const form = new FormData();
+  form.append("imageFile", new Blob([new Uint8Array(image)]), filename);
+  const fields: Record<string, string> = { removeBackground: "true", referenceBox: "originalImage", padding: p.toFixed(3),
+    outputSize: `${Math.round(dims.width / (1 - 2 * p))}x${Math.round(dims.height / (1 - 2 * p))}`, "background.color": "EEEEEE",
+    "export.format": "png", ...shadowFields(style) };
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  const res = await post(f, editUrl(), form, { "pr-ai-shadows-model-version": "2026-04-15", "pr-hd-background-removal": "auto" });
   return Buffer.from(await res.arrayBuffer());
 }

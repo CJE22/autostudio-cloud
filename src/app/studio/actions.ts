@@ -42,6 +42,35 @@ export async function prepareBatch(form: FormData) {
   redirect(`/studio/batches/${r[0].id}`);
 }
 
+/** Free sandbox comparison of Photoroom's documented shadow styles (3 watermarked results per photo). Nothing is sent here. */
+export async function prepareShadowStyleBatch(form: FormData) {
+  const { SHADOW_STYLES } = await import("@/lib/providers/photoroom");
+  const ids = form.getAll("photo").map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x));
+  if (!ids.length) throw new Error("Select at least one photo.");
+  if (ids.length > 8) throw new Error("Select at most 8 photos for a shadow-style comparison.");
+  const d = await db();
+  const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
+  const ok: string[] = [];
+  for (const p of photos) if ((await externalAllowed(d, p)).ok && (p as PhotoRow & { screening?: { verdict?: string } }).screening?.verdict !== "retake") ok.push(p.id);
+  if (!ok.length) throw new Error("None of the selected photos can be used (not authorized for outside services, or marked Retake).");
+  const styles = Object.keys(SHADOW_STYLES).map((k) => `shadow_style:${k}`);
+  const masked = await d.query<{ photo_id: string }>("SELECT photo_id FROM masks WHERE provider = 'photoroom' AND photo_id = ANY($1::uuid[])", [ok]);
+  const calls = ok.length - masked.length + ok.length * styles.length;
+  const r = await d.query<{ id: string }>(
+    `INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id`,
+    [ok, ["segment", ...styles], calls, photoroomIsSandbox()]);
+  await audit("batch.prepared", r[0].id, { photos: ok.length, calls, kind: "shadow_styles" });
+  redirect(`/studio/batches/${r[0].id}`);
+}
+
+/** Re-runs the free local photo check on every photo that has an outline ($0, nothing is sent). */
+export async function rescreenAll() {
+  const d = await db();
+  const rows = await d.query<{ id: string }>("SELECT DISTINCT photo_id id FROM masks");
+  for (const r of rows) await enqueue(d, "photo.screen", { photoId: r.id }, { key: `screen:manual:${r.id}:${Date.now()}`, maxAttempts: 1 });
+  revalidatePath("/studio");
+}
+
 /** Step 2: your explicit approval. Only now are jobs queued that send the listed photos. */
 export async function approveBatch(form: FormData) {
   const id = String(form.get("id"));
@@ -101,14 +130,19 @@ export async function prepareLiveTrialBatch(form: FormData) {
   const d = await db();
   const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
   for (const p of photos) if (!(await externalAllowed(d, p)).ok) throw new Error(`${p.original_name} may not be sent to an outside service.`);
+  // paid/free-trial credits only for photos that passed the free photo check
+  for (const p of photos as (PhotoRow & { screening?: { verdict?: string; issues?: { label: string; severity: string }[] } | null })[]) {
+    if (!p.screening) throw new Error(`${p.original_name} has not had the free photo check yet (it needs a free sandbox outline first).`);
+    if (p.screening.verdict === "retake") throw new Error(`${p.original_name} is marked "Retake photo": ${(p.screening.issues ?? []).filter((i) => i.severity === "retake").map((i) => i.label).join("; ")}. No credits are used on it.`);
+  }
   const ordered = ids.filter((x) => photos.some((p) => p.id === x));
   const calls = plannedCalls({ photo_ids: ordered, operations: ops }).length;
   // the padded-shadow test uses one fixed batch id (it is the only batch the one-off plan exception may cover, if you tick it)
   const exists = async (id: string) => (await d.query("SELECT 1 FROM photo_batches WHERE id = $1", [id])).length > 0;
   const fixedId = type !== "padded" ? null : !(await exists(PADDED_TEST_BATCH_ID)) ? PADDED_TEST_BATCH_ID : !(await exists(VALIDATION_BATCH_ID)) ? VALIDATION_BATCH_ID : null;
   const r = await d.query<{ id: string }>(
-    `INSERT INTO photo_batches (id, provider, photo_ids, operations, calls_planned, sandbox, mode) VALUES (COALESCE($4::uuid, gen_random_uuid()), 'photoroom', $1, $2, $3, false, 'live_trial') RETURNING id`,
-    [ordered, ops, calls, fixedId]);
+    `INSERT INTO photo_batches (id, provider, photo_ids, operations, calls_planned, sandbox, mode, shadow_style) VALUES (COALESCE($4::uuid, gen_random_uuid()), 'photoroom', $1, $2, $3, false, 'live_trial', $5) RETURNING id`,
+    [ordered, ops, calls, fixedId, await currentShadowStyle(d)]);
   await audit("live_trial.prepared", r[0].id, { photos: ordered.length, calls });
   redirect(`/studio/batches/${r[0].id}`);
 }
@@ -169,4 +203,33 @@ export async function rebuildWithoutCorrection(form: FormData) {
   await enqueue(d, "photo.live_analysis", { batchId, photoId, run, corrections }, { key: `live_analysis:${batchId}:${photoId}:${run}`, maxAttempts: 1 });
   await audit("hybrid.correction_reverted", photoId, { which, batchId });
   redirect(`/studio/photos/${photoId}`);
+}
+
+async function currentShadowStyle(d: Awaited<ReturnType<typeof db>>): Promise<string> {
+  const { SHADOW_STYLES } = await import("@/lib/providers/photoroom");
+  const r = await d.query<{ value: string }>("SELECT value FROM app_settings WHERE key = 'shadow_style'");
+  const v = r[0]?.value;
+  return typeof v === "string" && SHADOW_STYLES[v] ? v : "auto";
+}
+
+/** Chooses which of Photoroom's documented shadow styles future batches use. Changes nothing already prepared. */
+export async function setShadowStyle(form: FormData) {
+  const { SHADOW_STYLES } = await import("@/lib/providers/photoroom");
+  const v = String(form.get("style"));
+  if (!SHADOW_STYLES[v]) throw new Error("Unknown shadow style.");
+  await (await db()).query("INSERT INTO app_settings (key, value) VALUES ('shadow_style', $1) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()", [JSON.stringify(v)]);
+  await audit("settings.shadow_style", "shadow_style", { style: v });
+  revalidatePath("/studio"); revalidatePath("/settings");
+}
+
+/** Downloads the dealer-lot validation library from Wikimedia Commons (openly licensed, attribution kept, each file
+ *  checked against its published SHA-1). Only when you click it. Nothing is sent anywhere. */
+export async function importDealerLotLibrary() {
+  const { importDealerLotSet } = await import("@/lib/photo/library");
+  const d = await db();
+  const r = await importDealerLotSet(d, fetch);
+  await audit("photos.import_dealer_lot_set", "library", r);
+  await d.query("INSERT INTO notifications (level, title, body, link) VALUES ($1, $2, $3, '/studio')",
+    [r.failed.length ? "attention" : "info", `Dealer-lot library: ${r.added} added, ${r.existing} already here`, r.failed.length ? `${r.failed.length} could not be downloaded or did not match: ${r.failed.slice(0, 5).join("; ")}` : null]);
+  revalidatePath("/studio");
 }

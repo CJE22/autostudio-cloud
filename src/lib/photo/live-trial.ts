@@ -106,7 +106,7 @@ export async function runLiveTrial({ db, job, fetch: f }: Ctx): Promise<unknown>
       if (!r.length) { await stop(db, batchId, "Call reservation failed (approved number reached).", "stopped"); return { stopped: true }; }
       let png: Buffer, headers: Record<string, string>;
       try {
-        const rq = stepRequest(c.step, { width: Number(p.width), height: Number(p.height) });
+        const rq = stepRequest(c.step, { width: Number(p.width), height: Number(p.height) }, (b as { shadow_style?: string }).shadow_style ?? "auto");
         c.fields = rq.fields; c.headers = rq.headers;
         ({ png, headers } = await liveEdit(f, { fields: rq.fields, headers: rq.headers, image: fs.readFileSync(abs(p.original_path)), filename: p.original_name }));
       } catch (e) {
@@ -210,5 +210,7 @@ export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
       engine: "v4", corrections: applied, correctionsRequested: corrections ?? {}, shadow: pad ? "photoroom-isolated-padded" : "photoroom-isolated" }, { ...r, analysis: rep });
   }
   await db.query("UPDATE photos SET status = 'needs_review' WHERE id = $1", [photoId]);
+  // free photo check, if it has not run yet (uses the sandbox outline when there is one, else this result's outline)
+  if (!p.screening) { const { screenPhotoById } = await import("@/lib/photo/screening"); await screenPhotoById(db, photoId); }
   return { analysis: rep };
 }

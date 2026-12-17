@@ -245,3 +245,40 @@ describe("v4 corrections", () => {
     expect(m.extraInLowerHalfPct).toBe(m.extraInMaskPct);
   });
 });
+
+describe("source-photo screening (before any paid credit)", () => {
+  function scene(o: { touchLeft?: boolean; second?: boolean; stand?: boolean; small?: boolean } = {}) {
+    const w = o.small ? 900 : 3200, h = Math.round(w * 0.62), s = w / 2400;
+    const rgb = new Uint8Array(w * h * 3).fill(150), alpha = new Uint8Array(w * h);
+    const put = (x: number, y: number, c: number) => { const i = y * w + x; alpha[i] = 255; rgb[i * 3] = c; rgb[i * 3 + 1] = c; rgb[i * 3 + 2] = c + 5; };
+    const x0 = o.touchLeft ? 0 : Math.round(300 * s), x1 = Math.round(1700 * s);
+    for (let y = Math.round(450 * s); y <= Math.round(950 * s); y++) for (let x = x0; x <= x1; x++) put(x, y, 200 + ((x * 7 + y * 3) % 40));
+    for (const cx of [650, 1450]) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+      if ((x - cx * s) ** 2 + (y - 1000 * s) ** 2 < (130 * s) ** 2) put(x, y, 25 + ((x + y) % 9));
+    if (o.second) for (let y = Math.round(500 * s); y <= Math.round(1050 * s); y++) for (let x = Math.round(1900 * s); x < Math.round(2350 * s); x++) put(x, y, 120 + (x % 30));
+    if (o.stand) { // display stand in front of the front wheel: base plate below the tyres, thin post up into the body
+      for (let y = Math.round(1150 * s); y <= Math.round(1175 * s); y++) for (let x = Math.round(1000 * s); x <= Math.round(1200 * s); x++) put(x, y, 20);
+      for (let y = Math.round(800 * s); y < Math.round(1150 * s); y++) for (let x = Math.round(1092 * s); x <= Math.round(1106 * s); x++) put(x, y, 30);
+    }
+    return { rgb, alpha, w, h };
+  }
+  it("passes a clean, complete, sharp single vehicle", () => {
+    const r = engine.screenPhoto(scene());
+    expect(r.verdict).toBe("suitable");
+  });
+  it("marks a vehicle cut off by the photo edge as retake (a photo problem, not an editing one)", () => {
+    const r = engine.screenPhoto(scene({ touchLeft: true }));
+    expect(r.verdict).toBe("retake");
+    expect(r.issues.map((i: { code: string }) => i.code)).toContain("cut_off_left");
+    expect(r.issues.every((i: { source: string }) => i.source === "photo")).toBe(true);
+  });
+  it("marks a second vehicle as retake", () => {
+    expect(engine.screenPhoto(scene({ second: true })).issues.map((i: { code: string }) => i.code)).toContain("multiple_vehicles");
+  });
+  it("marks a stand in front of the vehicle as retake", () => {
+    expect(engine.screenPhoto(scene({ stand: true })).issues.map((i: { code: string }) => i.code)).toContain("object_in_front");
+  });
+  it("marks a vehicle that is too small as retake", () => {
+    expect(engine.screenPhoto(scene({ small: true })).issues.map((i: { code: string }) => i.code)).toContain("low_resolution");
+  });
+});

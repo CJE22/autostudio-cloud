@@ -4,7 +4,7 @@ import type { Db } from "@/lib/db";
 
 export interface PhotoRow {
   id: string; client_id: string | null; authorization_basis: string; original_path: string; original_name: string;
-  sha256: string; tags: string[]; attribution: string | null; width: number | null; height: number | null; status: string;
+  sha256: string; tags: string[]; attribution: string | null; width: number | null; height: number | null; status: string; screening?: { verdict?: string; issues?: { label: string; severity: string }[] } | null;
 }
 
 export async function externalAllowed(db: Db, photo: PhotoRow): Promise<{ ok: boolean; reason: string }> {

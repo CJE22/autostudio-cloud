@@ -8,7 +8,7 @@ import { enqueue } from "@/lib/jobs/queue";
 import { engineCall } from "@/lib/photo/pool";
 import { abs, DIRS, rel, resultDir } from "@/lib/photo/storage";
 import { batchCovers, externalAllowed, type PhotoRow } from "@/lib/photo/policy";
-import { editWithAiShadow, PhotoroomError, segmentMask } from "@/lib/providers/photoroom";
+import { editShadowStyle, editWithAiShadow, PhotoroomError, SHADOW_STYLES, segmentMask } from "@/lib/providers/photoroom";
 import { assertAllowed, recordUsage } from "@/lib/spend";
 
 import { PermanentError as PermanentPhotoError } from "@/lib/jobs/errors";
@@ -36,6 +36,14 @@ function wrapPhotoroom(e: unknown): never {
 export const PHOTO_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.live_trial": (ctx) => runLiveTrial(ctx),
   "photo.live_analysis": (ctx) => runLiveAnalysis(ctx),
+  "photo.shadow_style": (ctx) => runShadowStyle(ctx),
+
+  async "photo.screen"({ db, job }) {
+    const { photoId } = job.payload as { photoId: string };
+    const { screenPhotoById } = await import("@/lib/photo/screening");
+    const s = await screenPhotoById(db, photoId);
+    return { verdict: s?.verdict ?? "no outline" };
+  },
 
   async "photo.segment"({ db, job, fetch: f }) {
     const { batchId, photoId } = job.payload as { batchId: string; photoId: string };
@@ -63,8 +71,11 @@ export const PHOTO_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
         [photoId, rel(file), out.uncertainty]);
       maskId = r[0].id;
     }
+    await enqueue(db, "photo.screen", { photoId }, { key: `screen:${maskId}`, maxAttempts: 2 });
     await queueComposites(db, photoId, maskId);
     const b = await db.query<{ operations: string[] }>("SELECT operations FROM photo_batches WHERE id = $1", [batchId]);
+    for (const op of b[0]?.operations ?? []) if (op.startsWith("shadow_style:"))
+      await enqueue(db, "photo.shadow_style", { batchId, photoId, style: op.slice(13) }, { key: `shadow_style:${batchId}:${photoId}:${op}`, maxAttempts: 2 });
     if (b[0]?.operations.includes("edit_ai_shadow")) {
       const bg = await db.query<{ id: string }>("SELECT id FROM backgrounds WHERE slug = 'showroom-gray'");
       await enqueue(db, "photo.pr_edit", { batchId, photoId, backgroundId: bg[0].id }, { key: `pr_edit:${batchId}:${photoId}`, maxAttempts: 3 });
@@ -138,4 +149,35 @@ export const PHOTO_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
 export async function queueComposites(db: Db, photoId: string, maskId: string) {
   const bgs = await db.query<{ id: string }>("SELECT id FROM backgrounds WHERE active AND kind = 'studio' ORDER BY name");
   for (const b of bgs) await enqueue(db, "photo.composite", { photoId, maskId, backgroundId: b.id }, { key: `composite:${maskId}:${b.id}`, maxAttempts: 2 });
+}
+
+/** SANDBOX shadow-style comparison: Photoroom's own AI shadow with one documented style preset (watermarked, free). */
+async function runShadowStyle({ db, job, fetch: f }: Ctx) {
+  const { batchId, photoId, style } = job.payload as { batchId: string; photoId: string; style: string };
+  if (!SHADOW_STYLES[style]) throw new PermanentPhotoError(`Unknown shadow style ${style}`);
+  const p = await photo(db, photoId);
+  await requireApproval(db, batchId, p, `shadow_style:${style}`);
+  await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
+  const t0 = Date.now();
+  let png: Buffer;
+  try {
+    png = await editShadowStyle(f, fs.readFileSync(abs(p.original_path)), p.original_name, style, { width: Number(p.width), height: Number(p.height) });
+    await recordUsage(db, { provider: "photoroom", operation: `shadow_style.${style}`, ok: true, sandbox: true, jobId: job.id });
+  } catch (e) {
+    await recordUsage(db, { provider: "photoroom", operation: `shadow_style.${style}`, ok: false, sandbox: true, units: 0, jobId: job.id,
+      detail: e instanceof Error ? e.message : String(e) });
+    wrapPhotoroom(e);
+  }
+  const versionId = crypto.randomUUID();
+  const outDir = resultDir(photoId, versionId);
+  fs.mkdirSync(outDir, { recursive: true });
+  const file = path.join(outDir, `photoroom-shadow-${style}.png`);
+  fs.writeFileSync(file, png);
+  const flags = [{ code: "sandbox_watermark", severity: "warning", label: "Photoroom sandbox output (watermarked): shadow-style comparison only, never deliverable" }];
+  await db.query(
+    `INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
+     VALUES ($1, $2, 'composite', $3, 'photoroom-shadow-style', true, $4, $5, 'flagged')`,
+    [versionId, photoId, rel(file), JSON.stringify({ shadowStyle: style, backgroundName: SHADOW_STYLES[style].label, batchId }),
+      JSON.stringify({ flags, verdict: "flagged", ms: Date.now() - t0 })]);
+  return { versionId };
 }

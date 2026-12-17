@@ -23,10 +23,28 @@ with sync_playwright() as p:
     check("balance check used no image (account call only)", [c["url"] for c in calls()] == ["/v2/account"])
     # upload the synthetic black car as own photo, then prepare a live batch
     pg.goto(BASE + "/studio")
-    pg.set_input_files("input[name=files]", "/tmp/blackcar.jpg")
+    pg.set_input_files("input[name=files]", "/tmp/blackcar2.jpg")
     pg.select_option("select[name=basis]", "own_photos")
     pg.get_by_role("button", name="Upload").click(); pg.wait_for_load_state("networkidle")
+    # live credits are refused before the free photo check
     pg.goto(BASE + "/studio"); pg.locator("input[name=photo]").first.check()
+    pg.locator("summary", has_text="Testing tools").click(); pg.select_option("select[name=live_test]", "compare")
+    pg.get_by_role("button", name="Prepare LIVE free-trial test").click(); pg.wait_for_load_state("networkidle")
+    check("live batch refused before the free photo check", "/studio/batches/" not in pg.url and len([c for c in calls() if c["url"] == "/v2/edit"]) == 0)
+    # free photo check (sandbox outline) with approval
+    pg.goto(BASE + "/settings"); pg.locator("#prkey").fill("sandbox_E2EsandboxKeyABCDEFGH"); pg.locator("#prkey").locator("xpath=ancestor::form").get_by_role("button", name="Save key").click(); pg.wait_for_load_state("networkidle")
+    pg.goto(BASE + "/studio"); pg.locator("input[name=photo]").first.check()
+    pg.get_by_role("button", name="Check selected photos (free)…").click(); pg.wait_for_url("**/studio/batches/**")
+    pg.locator("input[name=confirm]").check(); pg.get_by_role("button", name="Approve and send").click(); pg.wait_for_load_state("networkidle")
+    for _ in range(60):
+        pg.goto(BASE + "/studio"); h = pg.content()
+        if "Photo suitable" in h or "Photo OK, please check" in h or "Retake photo" in h: break
+        time.sleep(1)
+    h = pg.content()
+    check("free photo check ran on the sandbox outline", "Photo suitable" in h or "Photo OK, please check" in h, "retake" if "Retake photo" in h else "")
+    check("photo check used no live image", len([c for c in calls() if c["url"] == "/v2/edit"]) == 0)
+    pg.goto(BASE + "/studio"); pg.locator("input[name=photo]").first.check()
+    pg.locator("summary", has_text="Testing tools").click(); pg.select_option("select[name=live_test]", "compare")
     pg.get_by_role("button", name="Prepare LIVE free-trial test").click(); pg.wait_for_url("**/studio/batches/**")
     html = pg.content()
     check("approval page lists exactly 2 calls", "Exactly 2 call(s)" in html.replace("<b>", "").replace("</b>", ""))
@@ -42,13 +60,14 @@ with sync_playwright() as p:
     check("live processing switched OFF automatically", "live processing OFF" in html)
     edits = [c for c in calls() if c["url"] == "/v2/edit"]
     check("exactly 2 live calls", len(edits) == 2)
-    check("live key used, not sandbox", all(c["key"] == LIVE for c in calls()))
+    check("live key used for live calls", all(c["key"] == LIVE for c in calls() if c["url"] in ("/v2/edit", "/v2/account")))
     bad = {"lighting.mode", "beautify.mode", "background.prompt", "expand.mode", "upscale.mode", "editWithAI.prompt"}
     check("no generative fields sent", all(not (set(c["fields"]) & bad) for c in edits))
     check("HD + new shadow model headers sent", all("pr-hd-background-removal" in c["headers"] and "pr-ai-shadows-model-version" in c["headers"] for c in edits))
     time.sleep(8)
     pg.goto(BASE + "/studio"); pg.locator(".thumb a").first.click(); pg.wait_for_load_state("networkidle")
     html = pg.content()
+    check("simple view shows photo check and studio result", "Photo check (the original photo)" in html and "Approve for delivery" in html)
     for prov in ["hybrid-photoroom-shadow", "photoroom-live-native-studio-4x3"]:
         check(f"result version present: {prov}", f'data-provider="{prov}"' in html)
     pg.goto(BASE + "/settings"); check("settings shows OFF after batch", "Live processing OFF" in pg.content())
