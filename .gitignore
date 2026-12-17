@@ -1,0 +1,17 @@
+# secrets — never commit
+.env
+.env.*
+!.env.example
+# deps / build
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+# local data (photos, databases, backups) — never commit
+data/
+*.db
+*.sqlite
+.DS_Store
+Thumbs.db
