@@ -67,11 +67,25 @@ export async function importDealerLotSet(db: Db, f: typeof fetch, fixtureFile = 
   const fx = JSON.parse(fs.readFileSync(fixtureFile, "utf8")) as { photos: LotPhoto[] };
   const out = { added: 0, existing: 0, failed: [] as string[] };
   const crypto = await import("node:crypto");
+  const have = new Set((await db.query<{ sha1: string }>("SELECT source->>'sha1' sha1 FROM photos WHERE source ? 'sha1'")).map((r) => r.sha1));
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  let first = true;
   for (const ph of fx.photos) {
     if (!/^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\//.test(ph.url)) { out.failed.push(`${ph.title}: not a Commons URL`); continue; }
+    if (have.has(ph.sha1)) { out.existing++; continue; } // already imported: not downloaded again
     try {
-      const res = await f(ph.url, { headers: { "user-agent": "AutoStudioCloud/1.0 (validation library import)" }, signal: AbortSignal.timeout(120_000) });
-      if (!res.ok) { out.failed.push(`${ph.title}: HTTP ${res.status}`); continue; }
+      // Wikimedia asks automated clients to go slowly and identify themselves; on "too many requests" wait and retry
+      let res: Response | null = null;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        if (!first) await sleep(attempt ? Math.min(60_000, 5_000 * 2 ** attempt) : 2_500);
+        first = false;
+        res = await f(ph.url, { headers: { "user-agent": "AutoStudioCloud/1.0 (one-time import of a small validation library; contact via github.com/CJE22)" },
+          signal: AbortSignal.timeout(120_000) });
+        if (res.status !== 429 && res.status < 500) break;
+        const ra = Number(res.headers.get("retry-after"));
+        if (ra > 0) await sleep(Math.min(120, ra) * 1000);
+      }
+      if (!res || !res.ok) { out.failed.push(`${ph.title}: HTTP ${res?.status}`); continue; }
       const buf = Buffer.from(await res.arrayBuffer());
       if (crypto.createHash("sha1").update(buf).digest("hex") !== ph.sha1) { out.failed.push(`${ph.title}: fingerprint mismatch`); continue; }
       const r = await addPhoto(db, { buf, name: ph.title, basis: "test_image", tags: ["dealer lot", ...ph.tags],
