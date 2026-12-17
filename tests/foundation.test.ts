@@ -146,18 +146,22 @@ describe("integrations and secrets", () => {
     expect(redact("bad key sk-proj-SECRETSECRETSECRET123 here")).not.toContain("SECRETSECRET");
     expect(redact("sk_live_ABCDEFGHIJ and sandbox_ABCDEFGHIJKL")).toBe("[stripe-key] and [photoroom-key]");
   });
-  it("connection check stores the result and never leaks the key (mocked network)", async () => {
+  it("OpenAI is never called in this phase, even by the connection test", async () => {
     process.env.OPENAI_API_KEY = "sk-proj-SECRETSECRETSECRET123";
     const seen: string[] = [];
-    const fake = (async (url: string) => { seen.push(String(url)); return new Response(JSON.stringify({ error: "bad sk-proj-SECRETSECRETSECRET123" }), { status: 401 }); }) as unknown as typeof fetch;
+    const fake = (async (url: string) => { seen.push(String(url)); return new Response("{}"); }) as unknown as typeof fetch;
     await enqueue(db, "provider.check", { provider: "openai" });
     await runOnce(db, "t", fake);
+    expect(seen).toEqual([]);
     const r = await db.query<{ status: string; message: string }>("SELECT * FROM provider_checks WHERE provider = 'openai'");
-    expect(seen).toEqual(["https://api.openai.com/v1/models"]);
     expect(r[0].status).toBe("error");
     expect(JSON.stringify(r)).not.toContain("SECRETSECRET");
-    const u = await db.query<{ cost_usd: string }>("SELECT cost_usd FROM usage_events WHERE provider = 'openai'");
-    expect(Number(u[0].cost_usd)).toBe(0);
+  });
+  it("accepts only OpenAI-shaped keys in the OpenAI field", async () => {
+    const { checkOpenAIKey } = await import("@/lib/secrets-store");
+    expect(checkOpenAIKey("sk-proj-abcdefghijklmnopqrstuvwxyz").ok).toBe(true);
+    expect(checkOpenAIKey("sandbox_abcdefghijklmnopqrstuvwxyz").ok).toBe(false);
+    expect(checkOpenAIKey("abcdefghijklmnopqrstuvwxyz").ok).toBe(false);
   });
   it("a Stripe check refuses livemode responses", async () => {
     process.env.STRIPE_SECRET_KEY = "sk_test_abcdefghijklmnop";

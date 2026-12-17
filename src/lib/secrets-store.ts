@@ -20,6 +20,17 @@ export function checkPhotoroomKey(raw: string): KeyCheck {
   return { ok: true };
 }
 
+/** OpenAI: stored for later phases only; no OpenAI call is made in Phase 2. The reason never contains the value. */
+export function checkOpenAIKey(raw: string): KeyCheck {
+  const v = raw.trim();
+  if (!v) return { ok: false, reason: "The field was empty." };
+  if (/\s/.test(v)) return { ok: false, reason: "The key contains spaces or line breaks. Paste only the key itself." };
+  if (v.startsWith("sandbox_")) return { ok: false, reason: "This looks like a Photoroom sandbox key, not an OpenAI key. It was not saved." };
+  if (!v.startsWith("sk-")) return { ok: false, reason: "An OpenAI API key starts with sk-. It was not saved." };
+  if (v.length < 20 || v.length > 400 || !/^[A-Za-z0-9_\-]+$/.test(v)) return { ok: false, reason: "The key looks incomplete or contains unexpected characters. Copy the whole key again." };
+  return { ok: true };
+}
+
 /** Replace (or add) NAME=value in .env.local, atomically, keeping every other line exactly as it was. */
 export function writeEnvValue(name: string, value: string, file = envFile()): void {
   if (!/^[A-Z][A-Z0-9_]*$/.test(name)) throw new Error("Invalid setting name");

@@ -1,5 +1,5 @@
 import { settingsData } from "@/lib/data";
-import { backupNow, removePhotoroomKey, runSelfTest, savePhotoroomKey, testConnection, updateAutomation, updateLimit } from "../actions";
+import { backupNow, removeOpenAIKey, removePhotoroomKey, runSelfTest, saveOpenAIKey, savePhotoroomKey, testConnection, updateAutomation, updateLimit } from "../actions";
 import { Badge, Card, Empty, Page } from "../ui";
 import { AUTOMATIONS, BUILT_PHASE } from "@/lib/automation";
 
@@ -12,10 +12,12 @@ const STATE: Record<string, { tone: "" | "ok" | "warn" | "bad" | "info"; label: 
 };
 const AUTOMATION = AUTOMATIONS.map((a) => [a.key, a.label, a.phase] as const);
 
-export default async function Settings({ searchParams }: { searchParams: Promise<{ photoroom?: string }> }) {
+export default async function Settings({ searchParams }: { searchParams: Promise<{ photoroom?: string; openai?: string }> }) {
   const { reloadEnvValue } = await import("@/lib/secrets-store");
   reloadEnvValue("PHOTOROOM_API_KEY"); // picks up a key added to .env.local by hand, without a restart
-  const prMsg = (await searchParams).photoroom;
+  reloadEnvValue("OPENAI_API_KEY");
+  const sp = await searchParams;
+  const prMsg = sp.photoroom, oaMsg = sp.openai;
   const s = await settingsData();
   const auto = s.settings.automation ?? {};
   return (
@@ -49,8 +51,25 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                   <form action={removePhotoroomKey} className="row"><span className="small">Sandbox key stored on this computer (hidden).</span><button>Remove key</button></form>
                 )}
               </div>)}
+              {i.id === "openai" && (<div style={{ margin: "8px 0" }}>
+                {oaMsg === "saved" && <p className="small"><Badge tone="ok">Saved</Badge> OpenAI key saved on this computer. OpenAI usage stays disabled until a later phase.</p>}
+                {oaMsg === "removed" && <p className="small"><Badge>Removed</Badge> The OpenAI key was removed.</p>}
+                {oaMsg && oaMsg !== "saved" && oaMsg !== "removed" && <p className="small"><Badge tone="bad">Not saved</Badge> {oaMsg}</p>}
+                {i.readiness.state === "not_configured" ? (
+                  <form action={saveOpenAIKey} autoComplete="off">
+                    <label className="small" htmlFor="oakey">Paste your OpenAI API key (starts with sk-)</label>
+                    <div className="row" style={{ marginTop: 4 }}>
+                      <input id="oakey" type="password" name="key" required autoComplete="new-password" spellCheck={false} placeholder="sk-…" style={{ width: 280 }} />
+                      <button className="primary">Save key</button>
+                    </div>
+                    <p className="small muted">Saved only in .env.local on this computer, never shown again or logged. No OpenAI call is made in this phase.</p>
+                  </form>
+                ) : (
+                  <form action={removeOpenAIKey} className="row"><span className="small">OpenAI key stored on this computer (hidden).</span><button>Remove key</button></form>
+                )}
+              </div>)}
               {i.id === "canva" && i.readiness.state !== "not_configured" && <p><a className="btn" href="/api/canva/connect">{i.readiness.state === "needs_authorization" ? "Connect Canva" : "Reconnect Canva"}</a></p>}
-              {i.canTest && (
+              {i.canTest && i.id !== "openai" && (
                 <form action={testConnection}><input type="hidden" name="provider" value={i.id} />
                   <button disabled={i.readiness.state !== "configured"} title="Makes one free, read-only request">Test connection</button></form>)}
             </Card>);

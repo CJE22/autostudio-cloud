@@ -81,15 +81,11 @@ const openai: ProviderModule = {
   role: "Research, photo analysis, quality inspection, sales materials",
   readiness(): Readiness {
     if (!isSet("OPENAI_API_KEY")) return { state: "not_configured", missing: ["OPENAI_API_KEY"], note: "API access is billed separately from ChatGPT. It needs an API key from platform.openai.com and prepaid API credit." };
-    return { state: "configured", missing: [], note: "Key present. Model calls are blocked by the $0 spending limit until you raise it." };
+    return { state: "configured", missing: [], note: "Key stored. OpenAI usage is disabled in this phase: no call is made (not even a connection test) until you enable it in a later phase." };
   },
-  async check({ db, fetch: f }) {
-    // Listing models is free and proves the key works; it does not prove the account has credit.
-    const r = await getJson(f, "https://api.openai.com/v1/models", { Authorization: `Bearer ${secret("OPENAI_API_KEY")}` });
-    await recordUsage(db, { provider: "openai", operation: "models.list", ok: r.status === 200, units: 0, detail: `HTTP ${r.status}` });
-    if (r.status !== 200) return { ok: false, message: `OpenAI answered HTTP ${r.status}. Check the key.` };
-    const n = Array.isArray((r.body as { data?: unknown[] })?.data) ? (r.body as { data: unknown[] }).data.length : 0;
-    return { ok: true, message: `OpenAI key accepted (${n} models visible). Billing/credit is not verified by this check.` };
+  async check() {
+    // Phase 2: OpenAI usage is disabled. Not even the free connection test calls OpenAI.
+    return { ok: false, message: "OpenAI usage is disabled in this phase. No request was made." };
   },
 };
 

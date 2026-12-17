@@ -105,3 +105,27 @@ export async function removePhotoroomKey() {
   revalidatePath("/settings"); revalidatePath("/studio");
   redirect("/settings?photoroom=removed#photoroom");
 }
+
+/** Secure key entry for OpenAI. Stored only; OpenAI usage stays disabled in this phase. */
+export async function saveOpenAIKey(form: FormData) {
+  const { checkOpenAIKey, writeEnvValue } = await import("@/lib/secrets-store");
+  const raw = String(form.get("key") ?? "");
+  const c = checkOpenAIKey(raw);
+  if (!c.ok) {
+    await audit("openai.key.rejected", "openai", { reason: c.reason });
+    redirect(`/settings?openai=${encodeURIComponent(c.reason)}#openai`);
+  }
+  writeEnvValue("OPENAI_API_KEY", raw.trim());
+  await audit("openai.key.saved", "openai");
+  revalidatePath("/settings");
+  redirect("/settings?openai=saved#openai");
+}
+
+export async function removeOpenAIKey() {
+  const { writeEnvValue } = await import("@/lib/secrets-store");
+  writeEnvValue("OPENAI_API_KEY", "");
+  await (await db()).query("DELETE FROM provider_checks WHERE provider = 'openai'");
+  await audit("openai.key.removed", "openai");
+  revalidatePath("/settings");
+  redirect("/settings?openai=removed#openai");
+}
