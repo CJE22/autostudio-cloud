@@ -172,8 +172,8 @@ describe("Photoroom gates and pipeline (network mocked)", () => {
   });
 });
 
-describe("framing never crops the vehicle", async () => {
-  const { planFrame, croppedByFrame } = await import("../src/photo-engine/engine.mjs");
+describe("framing never crops the vehicle", () => {
+  const { planFrame, croppedByFrame } = engine;
   it("keeps a margin around a tall vehicle with a roof box detached from the body", () => {
     const w = 1920, h = 1280;
     const geo = { bbox: { x0: 400, y0: 380, x1: 1500, y1: 1200, bw: 1100, bh: 820 }, feet: [{ x: 600, y: 1150 }, { x: 1150, y: 1190 }],
