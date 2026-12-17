@@ -156,7 +156,7 @@ export async function runLiveTrial({ db, job, fetch: f }: Ctx): Promise<unknown>
  *   - Photoroom native studio (benchmark), framed 4:3 by extending its own flat colour
  *   - Hybrid: the ORIGINAL vehicle pixels + Photoroom's isolated shadow, on each AutoStudio studio background */
 export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
-  const { batchId, photoId, run } = job.payload as { batchId: string; photoId: string; run?: number };
+  const { batchId, photoId, run, corrections } = job.payload as { batchId: string; photoId: string; run?: number; corrections?: { glass?: boolean; fringe?: boolean } };
   const { engineCall } = await import("@/lib/photo/pool");
   const p = (await db.query<PhotoRow>("SELECT * FROM photos WHERE id = $1", [photoId]))[0];
   if (!p) throw new PermanentError("Photo missing.");
@@ -169,9 +169,14 @@ export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
     ?? all.find((x) => x.provider === "photoroom-live-hd-shadow-padded");
   if (!cut) throw new PermanentError("No Photoroom cutout for this photo yet.");
   const aDir = resultDir(photoId, `analysis-${batchId.slice(0, 8)}${run ? `-${run}` : ""}`);
+  // independent second opinion for the ground check: Photoroom's basic segmentation (free sandbox call, already
+  // approved earlier) - used only as a "not vehicle" vote, never for pixels
+  const sb = (await db.query<{ path: string }>("SELECT path FROM masks WHERE photo_id = $1 AND provider = 'photoroom' AND sandbox", [photoId]))[0];
   const rep = await engineCall<Record<string, unknown> & { flags: { severity: string }[] }>("analyzeLive", {
     originalPath: abs(p.original_path), cutoutPath: abs(cut.path), nativePath: nat ? abs(nat.path) : undefined,
-    paddedPath: pad ? abs(pad.path) : undefined, padding: pad ? Number(pad.params.fields?.padding ?? 0) : undefined, outDir: aDir });
+    paddedPath: pad ? abs(pad.path) : undefined, padding: pad ? Number(pad.params.fields?.padding ?? 0) : undefined, outDir: aDir,
+    corrections: corrections ?? {}, refMaskPath: sb ? abs(sb.path) : undefined });
+  const applied = { glass: !!(rep as { glass?: { applied?: boolean } }).glass?.applied, ground: !!(rep as { fringe?: { applied?: boolean } }).fringe?.applied };
   await db.query("UPDATE photo_versions SET checks = $2, review = 'flagged' WHERE id = ANY($1::uuid[])", [[cut.id, nat?.id, pad?.id].filter(Boolean), JSON.stringify(rep)]);
   const maskFile = path.join(aDir, "vehicle-mask.png");
   if (!fs.existsSync(maskFile)) return rep;
@@ -189,9 +194,9 @@ export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
   for (const bg of bgs) {
     const dir = resultDir(photoId, crypto.randomUUID());
     const r = await engineCall<Record<string, unknown>>("runComposite", { originalPath: abs(p.original_path), maskPath: maskFile, params: { ...bg.params, gloss: 0 }, outDir: dir, maskInfo: {},
-      opts: { shadowDarkPath: path.join(aDir, "shadow-dark.png") } });
+      opts: { shadowDarkPath: path.join(aDir, "shadow-dark.png"), ...(applied.glass ? { edgeRgbPath: path.join(aDir, "edge-rgb.png") } : {}) } });
     await add("hybrid-photoroom-shadow", path.join(dir, "result.jpg"), { background: bg.slug, backgroundName: bg.name, maskProvider: "photoroom-live", maskId: m[0].id,
-      shadow: pad ? "photoroom-isolated-padded" : "photoroom-isolated", edges: "original" }, r);
+      engine: "v4", corrections: applied, correctionsRequested: corrections ?? {}, shadow: pad ? "photoroom-isolated-padded" : "photoroom-isolated" }, { ...r, analysis: rep });
   }
   await db.query("UPDATE photos SET status = 'needs_review' WHERE id = $1", [photoId]);
   return { analysis: rep };

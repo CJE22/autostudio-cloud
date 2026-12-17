@@ -3,7 +3,7 @@ import path from "node:path";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { FLAWS } from "@/lib/photo/flaws";
-import { reviewVersion } from "../../actions";
+import { rebuildWithoutCorrection, reviewVersion } from "../../actions";
 import { Compare } from "../../compare";
 import { Badge, Card, Empty, Page } from "../../../ui";
 
@@ -21,7 +21,7 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
   if (!p) notFound();
   const [masks, versions, reviews] = await Promise.all([
     d.query<{ provider: string; path: string; sandbox: boolean; uncertainty: string | null }>("SELECT provider, path, sandbox, uncertainty FROM masks WHERE photo_id = $1 ORDER BY created_at", [id]),
-    d.query<{ id: string; path: string; provider: string; sandbox: boolean; params: { background?: string; backgroundName?: string; maskProvider?: string }; checks: Report; review: string; created_at: string }>(
+    d.query<{ id: string; path: string; provider: string; sandbox: boolean; params: { background?: string; backgroundName?: string; maskProvider?: string; engine?: string; batchId?: string; corrections?: { glass?: boolean; ground?: boolean } }; checks: Report; review: string; created_at: string }>(
       "SELECT id, path, provider, sandbox, params, checks, review, created_at FROM photo_versions WHERE photo_id = $1 ORDER BY created_at DESC", [id]),
     d.query<{ version_id: string; reviewer: string; verdict: string; flaws: string[]; note: string | null; created_at: string }>(
       "SELECT r.* FROM version_reviews r JOIN photo_versions v ON v.id = r.version_id WHERE v.photo_id = $1 ORDER BY r.created_at DESC", [id]),
@@ -62,6 +62,12 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
             <div className="spread">
               <h2 data-provider={v.provider}>{versionTitle(v)}
                 <span className="muted small"> · mask: {v.params.maskProvider ?? "photoroom"}</span></h2>
+              {v.provider === "hybrid-photoroom-shadow" && v.params.engine === "v4" && (
+                <div className="row small">
+                  <span>Glass fix: <b>{v.params.corrections?.glass ? "applied" : "not applied"}</b> · Ground fix: <b>{v.params.corrections?.ground ? "applied" : "not applied"}</b></span>
+                  {v.params.corrections?.glass && <form action={rebuildWithoutCorrection}><input type="hidden" name="photo" value={id} /><input type="hidden" name="batch" value={v.params.batchId} /><input type="hidden" name="which" value="glass" /><button>Rebuild without glass fix</button></form>}
+                  {v.params.corrections?.ground && <form action={rebuildWithoutCorrection}><input type="hidden" name="photo" value={id} /><input type="hidden" name="batch" value={v.params.batchId} /><input type="hidden" name="which" value="fringe" /><button>Rebuild without ground fix</button></form>}
+                </div>)}
               <div className="row">{v.sandbox && <Badge tone="warn">sandbox · not deliverable</Badge>}
                 <Badge tone={r.verdict === "flagged_critical" ? "bad" : flags.length ? "warn" : "ok"}>{r.verdict === "flagged_critical" ? "critical findings" : flags.length ? "findings" : "no automatic findings"}</Badge></div>
             </div>

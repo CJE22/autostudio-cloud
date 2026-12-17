@@ -243,7 +243,8 @@ export function planFrame(geo, w, h, opts = {}) {
     const okL = cutOff.includes("left") || keep.x0 - ox >= mx, okR = cutOff.includes("right") || ox + W - keep.x1 >= mx;
     const okT = cutOff.includes("top") || keep.y0 - oy >= my, okB = cutOff.includes("bottom") || oy + H - keep.y1 >= my;
     const am = Math.round(W * 0.02);
-    const okAlso = !also || (also.x0 - ox >= am && ox + W - also.x1 >= am && oy + H - also.y1 >= am);
+    // the shadow's dark core is kept inside the frame, but never at the price of a small vehicle (>= 62% of the width)
+    const okAlso = !also || (also.x0 - ox >= am && ox + W - also.x1 >= am && oy + H - also.y1 >= am) || kw / W < 0.62;
     if (okL && okR && okT && okB && okAlso) break;
     W = Math.round(W * 1.05); H = Math.round(W / aspect);
     ox = Math.round((keep.x0 + keep.x1) / 2 - W / 2);
@@ -268,6 +269,12 @@ function externalShadow(frame, dark, w, h, ext) {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const sx = x + ox + cx, sy = y + oy + cy;
     if (sx >= 0 && sy >= 0 && sx < cw && sy < ch) sh[y * W + x] = dark[sy * cw + sx] / 255;
+  }
+  // a shadow tail that runs past the frame fades out softly instead of ending in a straight line
+  const f = Math.max(6, Math.min(W, H) * 0.04);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x; if (!sh[i]) continue;
+    const e = Math.min(x, y, W - 1 - x, H - 1 - y); if (e < f) sh[i] *= smooth(0, f, e);
   }
   return sh;
 }
@@ -556,7 +563,7 @@ export async function runComposite({ originalPath, maskPath, params, outDir, mas
       const b = await sharp(opts.shadowDarkPath).extractChannel(0).raw().toBuffer();
       o2.shadowDark = new Uint8Array(b.buffer, b.byteOffset, b.length); o2.shadowCanvas = ext;
     } else o2.shadowDark = (await loadMask(opts.shadowDarkPath, img.w, img.h)).alpha;
-    if (opts.showShadow !== false) o2.alsoShow = shadowBox(o2.shadowDark, ext?.w ?? img.w, ext?.h ?? img.h, ext?.ox ?? 0, ext?.oy ?? 0);
+    if (opts.showShadow !== false) o2.alsoShow = shadowBox(o2.shadowDark, ext?.w ?? img.w, ext?.h ?? img.h, ext?.ox ?? 0, ext?.oy ?? 0, 90);
   }
   if (opts.edgeRgbPath) o2.edgeRgb = (await loadRgb(opts.edgeRgbPath)).rgb;
   delete o2.shadowDarkPath; delete o2.edgeRgbPath;
@@ -625,6 +632,133 @@ export async function measurePreservation({ originalPath, maskPath, resultPath }
     sumDiff += d; if (d > maxDiff) maxDiff = d; if (d > 3) changed++;
   }
   return { comparable: true, vehiclePixels: n, changedOver3: changed, changedShare: n ? changed / n : 0, meanDiff: n ? sumDiff / n : 0, maxDiff };
+}
+
+
+// ----------------------------------------------------------------------------------------------- v4 corrections
+const srgbLin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+function lab(r, g, b) {
+  const R = srgbLin(r), G = srgbLin(g), B = srgbLin(b);
+  const X = (0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047, Y = 0.2126 * R + 0.7152 * G + 0.0722 * B, Z = (0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883;
+  const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  return [116 * f(Y) - 16, 500 * (f(X) - f(Y)), 200 * (f(Y) - f(Z))];
+}
+/** Square max-filter (dilation) of a 0/1 map, radius r, separable. */
+function dilate(m, w, h, r) {
+  const t = new Uint8Array(w * h), o = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) { let last = -1e9; for (let x = 0; x < w; x++) { if (m[y * w + x]) last = x; t[y * w + x] = x - last <= r ? 1 : 0; }
+    last = 1e9; for (let x = w - 1; x >= 0; x--) { if (m[y * w + x]) last = x; if (last - x <= r) t[y * w + x] = 1; } }
+  for (let x = 0; x < w; x++) { let last = -1e9; for (let y = 0; y < h; y++) { if (t[y * w + x]) last = y; o[y * w + x] = y - last <= r ? 1 : 0; }
+    last = 1e9; for (let y = h - 1; y >= 0; y--) { if (t[y * w + x]) last = y; if (last - y <= r) o[y * w + x] = 1; } }
+  return o;
+}
+/** Pixels enclosed by the vehicle outline (glass, holes), not reachable from the photo border through non-vehicle pixels. */
+function enclosed(v, w, h) {
+  const out = new Uint8Array(w * h), q = [];
+  for (let x = 0; x < w; x++) q.push(x, (h - 1) * w + x);
+  for (let y = 0; y < h; y++) q.push(y * w, y * w + w - 1);
+  while (q.length) {
+    const j = q.pop(); if (out[j] || v[j] >= 40) continue; out[j] = 1;
+    const x = j % w; if (x > 0) q.push(j - 1); if (x < w - 1) q.push(j + 1); if (j >= w) q.push(j - w); if (j < w * (h - 1)) q.push(j + w);
+  }
+  return out; // 1 = reachable from outside
+}
+
+/** GLASS: where Photoroom marked a pixel INSIDE the vehicle outline as partly transparent (see-through glass), use
+ *  Photoroom's own foreground colour for it (its estimate of the glass without the scene behind), so the studio shows
+ *  through instead of the old street. Opaque pixels (tint, stickers, seals, interior, reflections Photoroom kept)
+ *  are never touched. Applied only when a second, independent Photoroom pass agrees on the glass; otherwise the
+ *  original is kept and the photo is flagged for review. */
+export function glassCorrection(A, Palpha, v, w, h) {
+  const outside = enclosed(v, w, h);
+  const glass = new Uint8Array(w * h);
+  let n = 0, agree = 0, diffSum = 0;
+  for (let i = 0; i < w * h; i++) {
+    const a = A[i * 4 + 3];
+    if (outside[i] || a >= 250 || a < 8) continue;
+    glass[i] = 1; n++;
+    if (Palpha) { const d = Math.abs(a - Palpha[i]); diffSum += d; if (d <= 40) agree++; }
+  }
+  const stats = { glassPixels: n, secondPass: !!Palpha, agreement: Palpha && n ? +(agree / n).toFixed(3) : null, meanAlphaDiff: Palpha && n ? +(diffSum / n).toFixed(1) : null };
+  const confident = n >= 200 && !!Palpha && stats.agreement >= 0.8 && stats.meanAlphaDiff <= 30;
+  return { glass, confident, stats };
+}
+
+/** UNDER-CAR GROUND: ground the segmentation kept with the vehicle (typically the dark, shaded ground between the
+ *  sills and the road). Nothing is removed by position alone. A pixel is removed only if ALL hold:
+ *   - an INDEPENDENT second segmentation (another AI model, `ref`) says it is not vehicle;
+ *   - it is in the lower half of the vehicle, outside the tyre zones;
+ *   - it has the colour of the real ground under this car (learned from ground Photoroom replaced with shadow, or
+ *     from the ground just below the vehicle);
+ *   - it belongs to a piece that touches that ground and is not too large.
+ *  Without an independent segmentation nothing is removed (the photo is flagged when ground is suspected).
+ *  Vehicle parts the second model keeps (mudflaps, exhausts, tyres, running boards, underbody) are never removed. */
+export function fringeCorrection({ v, rgb, w, h, groundShadow, feet, bbox, ref }, opts = {}) {
+  const bh = bbox.bh;
+  const stats = { removed: 0, components: 0, applied: false, reason: "", independentCheck: !!ref };
+  if (!ref) { stats.reason = "no independent segmentation: nothing removed"; return { removed: new Uint8Array(w * h), stats }; }
+  // seeds: ground next to the vehicle's lower edge (Photoroom's solid shadow, or the ground just below the vehicle)
+  let seeds = groundShadow;
+  if (!seeds) {
+    seeds = new Uint8Array(w * h);
+    for (let x = 0; x < w; x++) { let last = -1; for (let y = 0; y < h; y++) if (v[y * w + x] >= 128) last = y;
+      if (last >= 0) for (let y = last + 1; y < Math.min(h, last + Math.round(bh * 0.04)); y++) seeds[y * w + x] = 1; }
+  }
+  const L = [], a1 = [], b1 = [];
+  for (let i = 0; i < w * h; i += 2) if (seeds[i]) { const o = i * 3, c = lab(rgb[o], rgb[o + 1], rgb[o + 2]); L.push(c[0]); a1.push(c[1]); b1.push(c[2]); }
+  stats.groundSamples = L.length;
+  if (L.length < 150) { stats.reason = "not enough ground next to the vehicle to learn its colour"; return { removed: new Uint8Array(w * h), stats }; }
+  const q = (arr, f) => { const s = [...arr].sort((p, r) => p - r); return s[Math.floor(s.length * f)]; };
+  const mL = q(L, 0.5), ma = q(a1, 0.5), mb = q(b1, 0.5), Llo = q(L, 0.02);
+  const tol = opts.maxTol ?? 22;
+  const tyre = new Uint8Array(w * h);
+  for (const f of feet ?? []) { const r = bh * 0.2, cy = f.y - bh * 0.1; for (let y = Math.max(0, Math.round(cy - r)); y < Math.min(h, cy + r); y++) for (let x = Math.max(0, Math.round(f.x - r)); x < Math.min(w, f.x + r); x++) if ((x - f.x) ** 2 + (y - cy) ** 2 < r * r) tyre[y * w + x] = 1; }
+  const cand = new Uint8Array(w * h);
+  const yMin = bbox.y0 + bh * 0.5;
+  for (let y = Math.max(0, Math.round(yMin)); y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (v[i] < 128 || ref[i] >= 64 || tyre[i]) continue;
+    const o = i * 3, c = lab(rgb[o], rgb[o + 1], rgb[o + 2]);
+    // ground colour, or the same ground in deeper shade (darker, same hue)
+    const dHue = Math.hypot(c[1] - ma, c[2] - mb);
+    if (Math.hypot(c[0] - mL, c[1] - ma, c[2] - mb) <= tol || (c[0] >= Llo - 6 && c[0] <= mL + 6 && dHue <= tol * 0.6)) cand[i] = 1;
+  }
+  const removed = new Uint8Array(w * h), seen = new Uint8Array(w * h);
+  let vehArea = 0; for (let i = 0; i < w * h; i++) if (v[i] >= 128) vehArea++;
+  for (let i = 0; i < w * h; i++) {
+    if (!cand[i] || seen[i]) continue;
+    const comp = [], st = [i]; seen[i] = 1; let touches = false;
+    while (st.length) {
+      const j = st.pop(); comp.push(j); const x = j % w;
+      for (const k of [j - 1, j + 1, j - w, j + w]) {
+        if (k < 0 || k >= w * h || Math.abs((k % w) - x) > 1) continue;
+        if (seeds[k] || v[k] < 16) touches = true;
+        if (cand[k] && !seen[k]) { seen[k] = 1; st.push(k); }
+      }
+    }
+    if (!touches || comp.length < 20 || comp.length > vehArea * 0.08) continue;
+    stats.components++; for (const j of comp) { removed[j] = 1; stats.removed++; }
+  }
+  stats.removedShareOfVehicle = vehArea ? +(stats.removed / vehArea).toFixed(5) : 0;
+  if (stats.removed > vehArea * 0.1) { stats.reason = "too much would be removed: not applied, flagged for review"; return { removed: new Uint8Array(w * h), stats }; }
+  stats.applied = stats.removed > 0;
+  return { removed, stats };
+}
+
+/** Independent check of a vehicle mask against a second segmentation (another AI model): agreement and where they differ. */
+export function maskAgreement(v, ref, w, h) {
+  let inter = 0, uni = 0, onlyA = 0, onlyB = 0, lowerOnlyA = 0;
+  let y0 = h, y1 = 0; for (let i = 0; i < w * h; i++) if (v[i] >= 128) { const y = (i / w) | 0; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const mid = (y0 + y1) / 2;
+  for (let i = 0; i < w * h; i++) {
+    const a = v[i] >= 128, b = ref[i] >= 128;
+    if (a && b) inter++; if (a || b) uni++;
+    if (a && !b) { onlyA++; if (((i / w) | 0) > mid) lowerOnlyA++; }
+    if (b && !a) onlyB++;
+  }
+  const area = inter + onlyA;
+  return { iou: uni ? +(inter / uni).toFixed(4) : 0, extraInMaskPct: area ? +((onlyA / area) * 100).toFixed(2) : 0,
+    extraInLowerHalfPct: area ? +((lowerOnlyA / area) * 100).toFixed(2) : 0, missingFromMaskPct: area ? +((onlyB / area) * 100).toFixed(2) : 0 };
 }
 
 // ----------------------------------------------------------------------------------------------- live-trial analysis
@@ -748,7 +882,7 @@ export function paddedPlacement(w, h, outW, outH, p) {
 /** Live-trial analysis: vehicle/shadow split, change report for Photoroom's results, previews.
  *  Files: vehicle-mask.png, shadow-dark.png (+ .json when the shadow canvas is larger than the photo), edge-rgb.png,
  *  photoroom-hd-shadow-on-white.jpg, photoroom-native-studio-4x3.jpg, analysis.json. Nothing is generated. */
-export async function analyzeLive({ originalPath, cutoutPath, nativePath, paddedPath, padding, outDir, studioGray = [238, 238, 238] }) {
+export async function analyzeLive({ originalPath, cutoutPath, nativePath, paddedPath, padding, outDir, corrections, refMaskPath, studioGray = [238, 238, 238] }) {
   fs.mkdirSync(outDir, { recursive: true });
   const img = await loadRgb(originalPath);
   const { w, h, rgb } = img;
@@ -762,7 +896,7 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
   // the vehicle as Photoroom cut it out (same canvas as the photo)
   const v = base.veh;
   // shadow: from the padded result when there is one, else from the same-size result
-  let dark = base.dark, cw = w, ch = h, cx = 0, cy = 0;
+  let dark = base.dark, cw = w, ch = h, cx = 0, cy = 0, Palpha = null;
   if (paddedPath) {
     const pm = await sharp(paddedPath).metadata();
     const pl = paddedPlacement(w, h, pm.width, pm.height, padding ?? 0);
@@ -776,6 +910,8 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
     }
     const ps = splitCutout(P, cw, ch, rgb, w, h, cx, cy);
     report.paddedSplit = ps.stats;
+    Palpha = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) Palpha[y * w + x] = P[((y + cy) * cw + x + cx) * 4 + 3];
     if (ps.stats.contentOutsidePhoto > 200) flag("content_outside_photo", "warning", `${ps.stats.contentOutsidePhoto} non-shadow pixels outside the photo area in the padded result`);
     // registration check: the padded vehicle must sit where expected
     let match = 0, tot = 0;
@@ -783,6 +919,62 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
     report.padded.registration = tot ? +(match / tot).toFixed(4) : 0;
     if (report.padded.registration < 0.97) flag("padded_misaligned", "critical", `padded result does not line up with the photo (${(report.padded.registration * 100).toFixed(1)}%)`);
     else dark = ps.dark;
+  }
+  // ---- v4 corrections (each saved separately so it can be reverted) ----
+  const vehV3 = Uint8Array.from(v);
+  const glassRes = corrections?.glass === false ? null : glassCorrection(A, Palpha, v, w, h);
+  report.glass = glassRes?.stats ?? { disabled: true };
+  if (glassRes && glassRes.stats.glassPixels >= 200 && !glassRes.confident)
+    flag("glass_review", "warning", "See-through glass found, but a second Photoroom pass did not confirm it: original glass kept, please review");
+  report.glass.applied = !!glassRes?.confident;
+  if (glassRes?.stats.glassPixels >= 200) { // bright, solid pixels right next to see-through glass: possibly the old scene, kept by Photoroom
+    // window openings = the glass with its small gaps closed (dilate, then erode); bright solid pixels INSIDE an opening
+    const dil = dilate(glassRes.glass, w, h, 15), inv = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) inv[i] = dil[i] ? 0 : 1;
+    const opening = dilate(inv, w, h, 15); let n = 0;
+    for (let i = 0; i < w * h; i++) if (!opening[i] && !glassRes.glass[i] && A[i * 4 + 3] >= 250 && luma(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]) > 200) n++;
+    report.glass.brightSolidNearGlass = n;
+    let va = 0; for (let i = 0; i < w * h; i++) if (v[i] >= 128) va++;
+    if (n > Math.max(150, va * 0.0005)) flag("glass_review", "warning", "Bright area in the glass that Photoroom kept as solid (possibly the old scene seen through the window): kept as is, please review");
+  }
+  const geoV = analyzeMask(v, rgb, w, h);
+  const groundShadow = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) if (A[i * 4 + 3] >= 200 && base.dark[i] > 0) groundShadow[i] = 1; // solid ground Photoroom turned into shadow
+  const ref = refMaskPath && fs.existsSync(refMaskPath) ? (await loadMask(refMaskPath, w, h)).alpha : null;
+  if (ref) report.maskCheck = maskAgreement(v, ref, w, h);
+  const fr = corrections?.fringe === false || geoV.empty ? null : fringeCorrection({ v, rgb, w, h, groundShadow, feet: geoV.feet, bbox: geoV.bbox, ref });
+  if (!ref && corrections?.fringe !== false) flag("ground_check_unavailable", "warning", "No independent second segmentation: ground under the car was not checked");
+  report.fringe = fr?.stats ?? { disabled: true };
+  if (fr && /not applied/.test(fr.stats.reason)) flag("fringe_review", "warning", "Possible ground under the car, but too large to remove safely: kept, please review");
+  if (fr?.stats.applied) {
+    // the removed ground was ground in the car's own shade: keep that shade as SHADOW (its darkness relative to the
+    // lit ground nearby), without the ground's texture. Nothing new is invented: the shade is the photo's own.
+    const lit = [];
+    for (let y = Math.round(geoV.bbox.y1); y < Math.min(h, geoV.bbox.y1 + geoV.bbox.bh * 0.25); y++) for (let x = Math.max(0, geoV.bbox.x0); x <= Math.min(w - 1, geoV.bbox.x1); x += 3) {
+      const i = y * w + x; if (v[i] || base.dark[i] || (A[i * 4 + 3] > 0)) continue; lit.push(luma(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]));
+    }
+    lit.sort((p, q) => p - q);
+    const Llit = lit.length > 100 ? lit[Math.floor(lit.length * 0.6)] : 160;
+    fr.stats.litGroundLuma = Math.round(Llit);
+    const shade = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) if (fr.removed[i]) shade[i] = Math.min(1, Math.max(0, 1 - luma(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]) / Llit));
+    // smooth the shade inside the removed area (removes the asphalt texture, keeps the shape)
+    const r = 4, sm = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x; if (!fr.removed[i]) continue;
+      let s2 = 0, n = 0;
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const j = yy * w + xx; if (fr.removed[j]) { s2 += shade[j]; n++; }
+      }
+      sm[i] = n ? s2 / n : shade[i];
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x; if (!fr.removed[i]) continue;
+      v[i] = 0;
+      const ci = (y + cy) * cw + x + cx;
+      if (ci >= 0 && ci < cw * ch) dark[ci] = Math.max(dark[ci], Math.round(sm[i] * 255));
+    }
   }
   report.fadedShadowSides = fadeClippedShadow(dark, cw, ch);
   if (report.fadedShadowSides.length) flag("shadow_clipped", "warning", `Photoroom's shadow reached the ${report.fadedShadowSides.join(", ")} edge of what it was sent; faded out there (padding avoids this)`);
@@ -799,12 +991,16 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
   report.changes = { photoroomCutout: classifyChanges(A3, rgb, w, h, v, edgeBand) };
   const save1 = (buf, name, ww, hh) => sharp(Buffer.from(buf.buffer, buf.byteOffset, buf.length), { raw: { width: ww, height: hh, channels: 1 } }).png().toFile(path.join(outDir, name));
   await save1(v, "vehicle-mask.png", w, h);
+  await save1(vehV3, "vehicle-mask-v3.png", w, h); // before the ground-fringe fix (revert)
+  if (fr?.stats.applied) await save1(fr.removed.map((x) => x * 255), "fringe-removed.png", w, h);
+  if (glassRes?.confident) await save1(glassRes.glass.map((x) => x * 255), "glass-corrected.png", w, h);
   await save1(dark, "shadow-dark.png", cw, ch);
   const metaFile = path.join(outDir, "shadow-dark.json");
   if (cw !== w || ch !== h || cx || cy) fs.writeFileSync(metaFile, JSON.stringify({ w: cw, h: ch, ox: cx, oy: cy }));
   else if (fs.existsSync(metaFile)) fs.rmSync(metaFile);
   const edge = new Uint8Array(w * h * 3);
-  for (let i = 0; i < w * h; i++) for (let c = 0; c < 3; c++) edge[i * 3 + c] = v[i] > 0 && v[i] < 250 ? base.edgeCol[i * 3 + c] : rgb[i * 3 + c];
+  // Photoroom's foreground colour ONLY on confirmed see-through glass; the original everywhere else
+  for (let i = 0; i < w * h; i++) for (let c = 0; c < 3; c++) edge[i * 3 + c] = glassRes?.confident && glassRes.glass[i] ? A[i * 4 + c] : rgb[i * 3 + c];
   await sharp(Buffer.from(edge.buffer), { raw: { width: w, height: h, channels: 3 } }).png().toFile(path.join(outDir, "edge-rgb.png"));
   await sharp(cutoutPath).flatten({ background: "#ffffff" }).jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toFile(path.join(outDir, "photoroom-hd-shadow-on-white.jpg"));
   if (nativePath) {

@@ -56,7 +56,8 @@ export const TRIAL_MAX_SUBSCRIPTION = 10;
  *  never use it, even if the box is ticked. */
 export const PADDED_TEST_BATCH_ID = "88176d8f-9f08-4ee0-8ee5-918056ea1ad4";
 /** The one-off exception still needs your tick on the approval page of that batch; it is never applied otherwise. */
-export const UNKNOWN_PLAN_EXCEPTION_BATCHES = new Set(["41b1bcb8-3461-482a-9d4b-bd1c4ad47379", PADDED_TEST_BATCH_ID]);
+export const VALIDATION_BATCH_ID = "a4185723-4ee0-4f2d-8ec5-ffdad506b823";
+export const UNKNOWN_PLAN_EXCEPTION_BATCHES = new Set(["41b1bcb8-3461-482a-9d4b-bd1c4ad47379", PADDED_TEST_BATCH_ID, VALIDATION_BATCH_ID]);
 export function evaluateTrial(a: TrialAccount, callsNeeded: number, opts: { allowUnknownPlan?: boolean } = {}): { ok: boolean; reasons: string[] } {
   const reasons: string[] = [];
   if (a.raw.balance !== undefined) reasons.push("The account reports a money balance (usage-based billing). Live trial use is refused.");

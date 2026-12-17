@@ -87,24 +87,25 @@ export async function reviewVersion(form: FormData) {
   revalidatePath(`/studio/photos/${p[0]?.photo_id}`); revalidatePath("/studio/report");
 }
 
-/** Live free-trial test: prepares (does not send) a batch of at most 2 photos x 2 calls. */
-const LIVE_TRIAL_MAX_PHOTOS = 2;
+/** Live free-trial test: prepares (does not send) a batch of at most 4 free images. */
+const LIVE_TRIAL_MAX_CALLS = 4;
 export async function prepareLiveTrialBatch(form: FormData) {
   const { plannedCalls } = await import("@/lib/photo/live-trial");
-  const { TEST_TYPES, PADDED_TEST_BATCH_ID } = await import("@/lib/providers/photoroom-live");
+  const { TEST_TYPES, PADDED_TEST_BATCH_ID, VALIDATION_BATCH_ID } = await import("@/lib/providers/photoroom-live");
   const type = String(form.get("live_test") ?? "compare");
   const ops = TEST_TYPES[type];
   if (!ops) throw new Error("Unknown live-trial test type.");
   const ids = form.getAll("photo").map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x));
   if (!ids.length) throw new Error("Select the photos for the live-trial test.");
-  if (ids.length > LIVE_TRIAL_MAX_PHOTOS) throw new Error(`A live-trial batch takes at most ${LIVE_TRIAL_MAX_PHOTOS} photos (2 free images each).`);
+  if (ids.length * ops.length > LIVE_TRIAL_MAX_CALLS) throw new Error(`A live-trial batch uses at most ${LIVE_TRIAL_MAX_CALLS} free images (${ops.length} per photo).`);
   const d = await db();
   const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
   for (const p of photos) if (!(await externalAllowed(d, p)).ok) throw new Error(`${p.original_name} may not be sent to an outside service.`);
   const ordered = ids.filter((x) => photos.some((p) => p.id === x));
   const calls = plannedCalls({ photo_ids: ordered, operations: ops }).length;
   // the padded-shadow test uses one fixed batch id (it is the only batch the one-off plan exception may cover, if you tick it)
-  const fixedId = type === "padded" && !(await d.query("SELECT 1 FROM photo_batches WHERE id = $1", [PADDED_TEST_BATCH_ID])).length ? PADDED_TEST_BATCH_ID : null;
+  const exists = async (id: string) => (await d.query("SELECT 1 FROM photo_batches WHERE id = $1", [id])).length > 0;
+  const fixedId = type !== "padded" ? null : !(await exists(PADDED_TEST_BATCH_ID)) ? PADDED_TEST_BATCH_ID : !(await exists(VALIDATION_BATCH_ID)) ? VALIDATION_BATCH_ID : null;
   const r = await d.query<{ id: string }>(
     `INSERT INTO photo_batches (id, provider, photo_ids, operations, calls_planned, sandbox, mode) VALUES (COALESCE($4::uuid, gen_random_uuid()), 'photoroom', $1, $2, $3, false, 'live_trial') RETURNING id`,
     [ordered, ops, calls, fixedId]);
@@ -154,4 +155,18 @@ export async function rerunLiveAnalysis(form: FormData) {
   for (const pid of b.photo_ids) await enqueue(d, "photo.live_analysis", { batchId: id, photoId: pid, run }, { key: `live_analysis:${id}:${pid}:${run}`, maxAttempts: 1 });
   await audit("live_trial.reanalysed", id, { run });
   redirect(`/studio/batches/${id}`);
+}
+
+/** Undo one v4 correction for a photo: rebuilds the hybrid from the same saved Photoroom results with that correction
+ *  switched off ($0, nothing is sent). The corrected version stays; the new one is added next to it. */
+export async function rebuildWithoutCorrection(form: FormData) {
+  const photoId = String(form.get("photo")), batchId = String(form.get("batch"));
+  const which = String(form.get("which"));
+  if (!/^[0-9a-f-]{36}$/.test(photoId) || !/^[0-9a-f-]{36}$/.test(batchId) || !["glass", "fringe", "both"].includes(which)) throw new Error("Invalid request.");
+  const corrections = { glass: which === "fringe" ? undefined : false, fringe: which === "glass" ? undefined : false };
+  const run = Date.now();
+  const d = await db();
+  await enqueue(d, "photo.live_analysis", { batchId, photoId, run, corrections }, { key: `live_analysis:${batchId}:${photoId}:${run}`, maxAttempts: 1 });
+  await audit("hybrid.correction_reverted", photoId, { which, batchId });
+  redirect(`/studio/photos/${photoId}`);
 }

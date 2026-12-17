@@ -81,10 +81,10 @@ export default async function Studio() {
               <div className="row" style={{ marginTop: 8 }}>
                 <select name="live_test" defaultValue="compare" disabled={!liveReady}>
                   <option value="compare">Comparison: cutout + native (2 free images per photo)</option>
-                  <option value="padded">Padded shadow test (1 free image per photo)</option>
+                  <option value="padded">Padded shadow test (1 free image per photo, up to 4 photos)</option>
                 </select>
                 <button formAction={prepareLiveTrialBatch} disabled={!liveReady}
-                  title="At most 2 photos; nothing is sent until you approve on the next page">Prepare LIVE free-trial test (max 2 photos)…</button>
+                  title="At most 4 free images; nothing is sent until you approve on the next page">Prepare LIVE free-trial test (max 4 free images)…</button>
                 {!liveReady && <span className="small muted">Needs the live-trial key in Settings.</span>}
               </div>
               <p className="small muted">The next page shows exactly what would be sent. Nothing leaves this computer until you approve it there.</p>

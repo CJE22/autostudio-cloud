@@ -195,3 +195,53 @@ describe("framing never crops the vehicle", () => {
     expect(f.keep.x1).toBe(1200);
   });
 });
+
+describe("v4 corrections", () => {
+  const { fringeCorrection, glassCorrection, maskAgreement, analyzeMask } = engine;
+  const W2 = 600, H2 = 400;
+  function scene() {
+    const rgb = new Uint8Array(W2 * H2 * 3), v = new Uint8Array(W2 * H2), ref = new Uint8Array(W2 * H2), gs = new Uint8Array(W2 * H2);
+    const put = (i: number, c: number[]) => { rgb[i * 3] = c[0]; rgb[i * 3 + 1] = c[1]; rgb[i * 3 + 2] = c[2]; };
+    for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) {
+      const i = y * W2 + x; put(i, [150, 148, 145]); // lit ground
+      if (x >= 100 && x <= 500 && y >= 150 && y < 280) { put(i, [235, 235, 238]); v[i] = 255; ref[i] = 255; } // body
+      if (x >= 200 && x <= 400 && y >= 280 && y < 300) { put(i, [62, 61, 60]); v[i] = 255; } // shaded ground kept by segmentation
+      if (x >= 200 && x <= 400 && y >= 300 && y < 315) { put(i, [64, 63, 62]); gs[i] = 1; } // ground Photoroom turned to shadow
+      if (x >= 230 && x <= 245 && y >= 280 && y < 300) { put(i, [22, 22, 26]); v[i] = 255; ref[i] = 255; } // mudflap: vehicle in both
+      for (const cx of [160, 440]) if ((x - cx) ** 2 + (y - 300) ** 2 < 40 ** 2) { put(i, [25, 25, 28]); v[i] = 255; ref[i] = 255; }
+    }
+    return { rgb, v, ref, gs };
+  }
+  it("removes shaded ground only where an independent segmentation agrees, keeping the mudflap and tyres", () => {
+    const { rgb, v, ref, gs } = scene();
+    const geo = analyzeMask(v, rgb, W2, H2);
+    const fr = fringeCorrection({ v, rgb, w: W2, h: H2, groundShadow: gs, feet: geo.feet, bbox: geo.bbox, ref });
+    expect(fr.stats.applied).toBe(true);
+    expect(fr.removed[290 * W2 + 300]).toBe(1);      // shaded ground: removed
+    expect(fr.removed[290 * W2 + 237]).toBe(0);      // mudflap: kept
+    expect(fr.removed[300 * W2 + 160]).toBe(0);      // tyre: kept
+    expect(fr.removed[200 * W2 + 300]).toBe(0);      // body: kept
+  });
+  it("removes nothing without an independent segmentation", () => {
+    const { rgb, v, gs } = scene();
+    const geo = analyzeMask(v, rgb, W2, H2);
+    const fr = fringeCorrection({ v, rgb, w: W2, h: H2, groundShadow: gs, feet: geo.feet, bbox: geo.bbox, ref: null });
+    expect(fr.stats.removed).toBe(0);
+  });
+  it("applies the glass fix only when a second pass agrees", () => {
+    const A = new Uint8Array(W2 * H2 * 4), v = new Uint8Array(W2 * H2), P = new Uint8Array(W2 * H2), Pbad = new Uint8Array(W2 * H2);
+    for (let y = 150; y < 280; y++) for (let x = 100; x <= 500; x++) {
+      const i = y * W2 + x, glass = y > 170 && y < 200 && x > 200 && x < 400;
+      A[i * 4 + 3] = glass ? 120 : 255; v[i] = glass ? 120 : 255; P[i] = glass ? 125 : 255; Pbad[i] = 255;
+    }
+    expect(glassCorrection(A, P, v, W2, H2).confident).toBe(true);
+    expect(glassCorrection(A, Pbad, v, W2, H2).confident).toBe(false);
+    expect(glassCorrection(A, null, v, W2, H2).confident).toBe(false);
+  });
+  it("measures agreement with a second segmentation", () => {
+    const { v, ref } = scene();
+    const m = maskAgreement(v, ref, W2, H2);
+    expect(m.extraInMaskPct).toBeGreaterThan(0);
+    expect(m.extraInLowerHalfPct).toBe(m.extraInMaskPct);
+  });
+});

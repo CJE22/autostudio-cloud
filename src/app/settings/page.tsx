@@ -88,7 +88,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <Card id="live-trial" title="Photoroom live free trial (test batches only)"
           right={live?.armed_batch_id ? <Badge tone="warn">Live processing ON for one approved batch</Badge> : <Badge tone="ok">Live processing OFF</Badge>}>
           <p className="small">A separate key for Photoroom&apos;s free live trial images (no watermark). Saving it switches nothing on. Live calls happen only inside a
-            live-trial batch you approve one by one (at most 2 photos); each call is checked against the free plan first, never retried, and live processing switches
+            live-trial batch you approve one by one (at most 4 free images); each call is checked against the free plan first, never retried, and live processing switches
             itself off when the batch ends.</p>
           {lvMsg === "saved" && <p className="small"><Badge tone="ok">Saved</Badge> Live-trial key saved on this computer. Live processing is still off.</p>}
           {lvMsg === "removed" && <p className="small"><Badge>Removed</Badge> The live-trial key was removed and live processing is off.</p>}
