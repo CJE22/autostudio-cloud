@@ -1,0 +1,118 @@
+// Photoroom LIVE key, free-trial testing only. Separate from the sandbox client on purpose:
+//  - the key lives in its own setting (PHOTOROOM_LIVE_TRIAL_KEY) and is used by nothing else;
+//  - every request is sent exactly once (no retry, ever): a failure stops the batch;
+//  - only a fixed list of request fields can be sent, so relighting, beautify, AI backgrounds, expansion, upscaling
+//    or any other generative change to the vehicle cannot be requested by mistake.
+import { secret } from "@/lib/env";
+
+export const LIVE_EDIT_URL = "https://image-api.photoroom.com/v2/edit";
+export const LIVE_ACCOUNT_URL = "https://image-api.photoroom.com/v2/account";
+
+function testBase(): string | null {
+  const b = process.env.AUTOSTUDIO_TEST_PHOTOROOM_URL?.trim();
+  return b && /^http:\/\/127\.0\.0\.1:\d+$/.test(b) ? b : null;
+}
+const editUrl = () => (testBase() ? `${testBase()}/v2/edit` : LIVE_EDIT_URL);
+const accountUrl = () => (testBase() ? `${testBase()}/v2/account` : LIVE_ACCOUNT_URL);
+
+export class LiveTrialError extends Error {
+  constructor(message: string, public status?: number) { super(message); this.name = "LiveTrialError"; }
+}
+
+function liveKey(): string {
+  const k = secret("PHOTOROOM_LIVE_TRIAL_KEY");
+  if (!k) throw new LiveTrialError("No live-trial key is saved.");
+  if (k.startsWith("sandbox_")) throw new LiveTrialError("The live-trial setting holds a sandbox key.");
+  return k;
+}
+
+export interface TrialAccount { plan: string | null; available: number | null; subscription: number | null; raw: Record<string, unknown> }
+
+/** Reads the account's image balance and plan. Processes no image and uses no credit. */
+export async function getAccount(f: typeof fetch): Promise<TrialAccount> {
+  let res: Response;
+  try {
+    res = await f(accountUrl(), { headers: { "x-api-key": liveKey() }, signal: AbortSignal.timeout(30_000) });
+  } catch (e) {
+    throw new LiveTrialError(`Could not reach Photoroom: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (!res.ok) throw new LiveTrialError(`Photoroom account check answered HTTP ${res.status}`, res.status);
+  const j = (await res.json()) as Record<string, unknown>;
+  const images = (j.images ?? {}) as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
+  // keep only non-sensitive fields for storage/display
+  const raw: Record<string, unknown> = { plan: j.plan ?? null, images: { available: images.available ?? null, subscription: images.subscription ?? null } };
+  if (j.balance !== undefined) raw.balance = j.balance;
+  return { plan: typeof j.plan === "string" ? j.plan : j.plan == null ? null : JSON.stringify(j.plan), available: num(images.available), subscription: num(images.subscription), raw };
+}
+
+/** The free-trial account rules. A batch is allowed only if ALL hold; the reasons are shown to you as they are. */
+export const TRIAL_MAX_SUBSCRIPTION = 10;
+export function evaluateTrial(a: TrialAccount, callsNeeded: number): { ok: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  if (a.raw.balance !== undefined) reasons.push("The account reports a money balance (usage-based billing). Live trial use is refused.");
+  if (!a.plan) reasons.push("Photoroom did not report a plan, so a free plan cannot be confirmed.");
+  else if (!/free|trial/i.test(a.plan)) reasons.push(`Photoroom reports the plan "${a.plan}", which is not identified as a free trial.`);
+  if (a.subscription === null) reasons.push("Photoroom did not report the plan size.");
+  else if (a.subscription > TRIAL_MAX_SUBSCRIPTION) reasons.push(`The plan includes ${a.subscription} images, more than a free trial (${TRIAL_MAX_SUBSCRIPTION}); this looks like a paid plan.`);
+  if (a.available === null) reasons.push("Photoroom did not report the remaining images.");
+  else if (a.available < callsNeeded) reasons.push(`Only ${a.available} free image(s) left; this batch needs ${callsNeeded}.`);
+  return { ok: reasons.length === 0, reasons };
+}
+
+/** The only fields a live-trial request may contain. */
+const ALLOWED_FIELDS = new Set([
+  "imageFile", "removeBackground", "outputSize", "referenceBox", "padding", "background.color",
+  "shadow.mode", "export.format",
+]);
+const ALLOWED_HEADERS = new Set(["pr-hd-background-removal", "pr-ai-shadows-model-version"]);
+
+export interface LiveEditRequest {
+  fields: Record<string, string>;
+  image: Buffer; filename: string;
+  headers: Record<string, string>;
+}
+
+export function assertAllowedRequest(r: Pick<LiveEditRequest, "fields" | "headers">): void {
+  for (const k of Object.keys(r.fields)) {
+    if (k === "imageFile" || !ALLOWED_FIELDS.has(k)) throw new LiveTrialError(`Field "${k}" is not allowed in live-trial requests.`);
+  }
+  for (const k of Object.keys(r.headers)) if (!ALLOWED_HEADERS.has(k.toLowerCase())) throw new LiveTrialError(`Header "${k}" is not allowed.`);
+  if (r.fields.removeBackground !== "true") throw new LiveTrialError("Live-trial requests must remove the background only.");
+}
+
+/** One live call, sent exactly once. Any failure is final (the caller stops the batch). */
+export async function liveEdit(f: typeof fetch, r: LiveEditRequest): Promise<{ png: Buffer; headers: Record<string, string> }> {
+  assertAllowedRequest(r);
+  const form = new FormData();
+  form.append("imageFile", new Blob([new Uint8Array(r.image)]), r.filename);
+  for (const [k, v] of Object.entries(r.fields)) form.append(k, v);
+  let res: Response;
+  try {
+    res = await f(editUrl(), { method: "POST", headers: { "x-api-key": liveKey(), ...r.headers }, body: form, signal: AbortSignal.timeout(240_000) });
+  } catch (e) {
+    throw new LiveTrialError(`No answer from Photoroom (${e instanceof Error ? e.message : String(e)}). Not retried: the call may or may not have used a credit.`);
+  }
+  if (!res.ok) {
+    let detail = "";
+    try { detail = (await res.text()).slice(0, 300); } catch { /* ignore */ }
+    throw new LiveTrialError(`Photoroom answered HTTP ${res.status}${detail ? `: ${detail}` : ""}. Not retried.`, res.status);
+  }
+  const keep: Record<string, string> = {};
+  res.headers.forEach((v, k) => { if (k.startsWith("pr-") || k === "x-uncertainty-score") keep[k] = v.slice(0, 200); });
+  return { png: Buffer.from(await res.arrayBuffer()), headers: keep };
+}
+
+/** The four-credit comparison: per photo, (A) HD cutout + AI shadow on a transparent background, (B) Photoroom's
+ *  native studio result (flat light-gray studio + AI shadow). Same geometry as the original, so every vehicle pixel
+ *  can be compared one to one. Nothing else is requested. */
+export const STUDIO_GRAY = "EEEEEE";
+export function trialSteps(): { step: "hd_shadow_transparent" | "native_studio"; fields: Record<string, string>; headers: Record<string, string> }[] {
+  const common = { removeBackground: "true", outputSize: "originalImage", referenceBox: "originalImage", padding: "0",
+    "shadow.mode": "ai.auto-with-overrides", "export.format": "png" };
+  const headers = { "pr-hd-background-removal": "auto", "pr-ai-shadows-model-version": "2026-04-15" };
+  return [
+    { step: "hd_shadow_transparent", fields: { ...common }, headers },
+    { step: "native_studio", fields: { ...common, "background.color": STUDIO_GRAY }, headers },
+  ];
+}

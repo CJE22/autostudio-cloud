@@ -12,6 +12,7 @@ import { editWithAiShadow, PhotoroomError, segmentMask } from "@/lib/providers/p
 import { assertAllowed, recordUsage } from "@/lib/spend";
 
 import { PermanentError as PermanentPhotoError } from "@/lib/jobs/errors";
+import { runLiveAnalysis, runLiveTrial } from "@/lib/photo/live-trial";
 
 type Ctx = { db: Db; job: Job; fetch: typeof fetch };
 
@@ -33,6 +34,9 @@ function wrapPhotoroom(e: unknown): never {
 }
 
 export const PHOTO_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
+  "photo.live_trial": (ctx) => runLiveTrial(ctx),
+  "photo.live_analysis": (ctx) => runLiveAnalysis(ctx),
+
   async "photo.segment"({ db, job, fetch: f }) {
     const { batchId, photoId } = job.payload as { batchId: string; photoId: string };
     const p = await photo(db, photoId);

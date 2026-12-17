@@ -1,5 +1,8 @@
 import { settingsData } from "@/lib/data";
-import { backupNow, removeOpenAIKey, removePhotoroomKey, runSelfTest, saveOpenAIKey, savePhotoroomKey, testConnection, updateAutomation, updateLimit } from "../actions";
+import { backupNow, checkTrialBalance, removeLiveTrialKey, removeOpenAIKey, removePhotoroomKey, runSelfTest, saveLiveTrialKey, saveOpenAIKey, savePhotoroomKey, testConnection, updateAutomation, updateLimit } from "../actions";
+import { db } from "@/lib/db";
+import { isSet } from "@/lib/env";
+import { liveState } from "@/lib/photo/live-trial";
 import { Badge, Card, Empty, Page } from "../ui";
 import { AUTOMATIONS, BUILT_PHASE } from "@/lib/automation";
 
@@ -12,12 +15,16 @@ const STATE: Record<string, { tone: "" | "ok" | "warn" | "bad" | "info"; label: 
 };
 const AUTOMATION = AUTOMATIONS.map((a) => [a.key, a.label, a.phase] as const);
 
-export default async function Settings({ searchParams }: { searchParams: Promise<{ photoroom?: string; openai?: string }> }) {
+export default async function Settings({ searchParams }: { searchParams: Promise<{ photoroom?: string; openai?: string; live?: string }> }) {
   const { reloadEnvValue } = await import("@/lib/secrets-store");
   reloadEnvValue("PHOTOROOM_API_KEY"); // picks up a key added to .env.local by hand, without a restart
   reloadEnvValue("OPENAI_API_KEY");
+  reloadEnvValue("PHOTOROOM_LIVE_TRIAL_KEY");
+  const live = await liveState(await db());
+  const liveKey = isSet("PHOTOROOM_LIVE_TRIAL_KEY");
+  const acct = live?.last_account as null | { plan?: string; images?: { available?: number; subscription?: number }; evaluation?: { ok: boolean; reasons: string[] } };
   const sp = await searchParams;
-  const prMsg = sp.photoroom, oaMsg = sp.openai;
+  const prMsg = sp.photoroom, oaMsg = sp.openai, lvMsg = sp.live;
   const s = await settingsData();
   const auto = s.settings.automation ?? {};
   return (
@@ -74,6 +81,38 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                   <button disabled={i.readiness.state !== "configured"} title="Makes one free, read-only request">Test connection</button></form>)}
             </Card>);
         })}
+      </div>
+
+
+      <div style={{ marginTop: 16 }}>
+        <Card id="live-trial" title="Photoroom live free trial (test batches only)"
+          right={live?.armed_batch_id ? <Badge tone="warn">Live processing ON for one approved batch</Badge> : <Badge tone="ok">Live processing OFF</Badge>}>
+          <p className="small">A separate key for Photoroom&apos;s free live trial images (no watermark). Saving it switches nothing on. Live calls happen only inside a
+            live-trial batch you approve one by one (at most 2 photos); each call is checked against the free plan first, never retried, and live processing switches
+            itself off when the batch ends.</p>
+          {lvMsg === "saved" && <p className="small"><Badge tone="ok">Saved</Badge> Live-trial key saved on this computer. Live processing is still off.</p>}
+          {lvMsg === "removed" && <p className="small"><Badge>Removed</Badge> The live-trial key was removed and live processing is off.</p>}
+          {lvMsg === "checked" && <p className="small"><Badge tone="ok">Checked</Badge> Free-trial balance read from Photoroom (no image used).</p>}
+          {lvMsg && !["saved", "removed", "checked"].includes(lvMsg) && <p className="small"><Badge tone="bad">Problem</Badge> {lvMsg}</p>}
+          {!liveKey ? (
+            <form action={saveLiveTrialKey} autoComplete="off">
+              <label className="small" htmlFor="lvkey">Paste your Photoroom <b>live</b> key (the one WITHOUT sandbox_)</label>
+              <div className="row" style={{ marginTop: 4 }}>
+                <input id="lvkey" type="password" name="key" required autoComplete="new-password" spellCheck={false} placeholder="live key" style={{ width: 280 }} />
+                <button className="primary">Save live-trial key</button>
+              </div>
+              <p className="small muted">Saved only in .env.local on this computer, never shown again, logged or uploaded to GitHub.</p>
+            </form>
+          ) : (<>
+            <form action={removeLiveTrialKey} className="row"><span className="small">Live-trial key stored on this computer (hidden).</span><button>Remove key</button></form>
+            <form action={checkTrialBalance} style={{ marginTop: 8 }}><button title="Reads the plan and remaining images; uses no image and sends no photo">Check free-trial balance</button></form>
+          </>)}
+          {acct && (<p className="small" style={{ marginTop: 8 }}>
+            Last check {live?.last_account_at && new Date(live.last_account_at).toLocaleString()}: plan <b>{acct.plan ?? "not reported"}</b>,
+            {" "}<b>{acct.images?.available ?? "?"}</b> of {acct.images?.subscription ?? "?"} free images left.{" "}
+            {acct.evaluation?.ok ? <Badge tone="ok">free trial rules met</Badge> : <><Badge tone="bad">refused</Badge> {acct.evaluation?.reasons.join(" ")}</>}</p>)}
+          {live?.last_reason && <p className="small muted">Last change: {live.last_reason}</p>}
+        </Card>
       </div>
 
       <div className="grid two" style={{ marginTop: 22 }}>

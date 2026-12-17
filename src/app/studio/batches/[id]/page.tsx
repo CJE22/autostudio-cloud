@@ -2,7 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { freeCallsToday } from "@/lib/spend";
-import { approveBatch, declineBatch } from "../../actions";
+import { approveBatch, approveLiveTrialBatch, declineBatch } from "../../actions";
+import { liveState, plannedCalls } from "@/lib/photo/live-trial";
+import { limits } from "@/lib/spend";
 import { Badge, Card, Page } from "../../../ui";
 
 export default async function Batch({ params }: { params: Promise<{ id: string }> }) {
@@ -10,8 +12,10 @@ export default async function Batch({ params }: { params: Promise<{ id: string }
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const d = await db();
   const b = (await d.query<{ id: string; status: string; photo_ids: string[]; operations: string[]; calls_planned: number; sandbox: boolean;
-    approval_text: string | null; approved_at: string | null }>("SELECT * FROM photo_batches WHERE id = $1", [id]))[0];
+    approval_text: string | null; approved_at: string | null; mode: string; calls_used: number; calls_done: number; stop_reason: string | null;
+    finished_at: string | null; attestation: string | null }>("SELECT * FROM photo_batches WHERE id = $1", [id]))[0];
   if (!b) notFound();
+  if (b.mode === "live_trial") return <LiveBatch b={b} />;
   const photos = await d.query<{ id: string; original_name: string; original_path: string; attribution: string | null; width: number; height: number; file_bytes: number }>(
     "SELECT id, original_name, original_path, attribution, width, height, file_bytes FROM photos WHERE id = ANY($1::uuid[])", [b.photo_ids]);
   const jobs = await d.query<{ status: string; n: number }>(
@@ -45,6 +49,80 @@ export default async function Batch({ params }: { params: Promise<{ id: string }
             <p><Badge tone={b.status === "declined" ? "bad" : "ok"}>{b.status.replace(/_/g, " ")}</Badge></p>
             {b.approval_text && <p className="small">{b.approval_text}<br /><span className="muted">{b.approved_at && new Date(b.approved_at).toLocaleString()}</span></p>}
             <p className="small">Jobs: {jobs.map((j) => `${j.n} ${j.status}`).join(" · ") || "none"}</p>
+          </>)}
+          <p><Link href="/studio">← Studio</Link></p>
+        </Card>
+      </div>
+      <div style={{ marginTop: 16 }}>
+        <Card title="Photos in this batch">
+          <div className="thumbs">{photos.map((p) => (
+            <Link key={p.id} href={`/studio/photos/${p.id}`} className="thumb">
+              <img src={`/api/files/${p.original_path}?w=320`} alt={p.original_name} loading="lazy" />
+              <div className="small muted">{p.width}×{p.height}</div>
+              {p.attribution && <div className="small muted" title={p.attribution}>{p.attribution.split(",").slice(0, 2).join(",")}</div>}
+            </Link>))}</div>
+        </Card>
+      </div>
+    </Page>
+  );
+}
+
+const STEP_LABEL: Record<string, string> = {
+  hd_shadow_transparent: "Photoroom HD background removal + AI shadow, returned on a transparent background (same size as the photo)",
+  native_studio: "Photoroom native studio: HD background removal + AI shadow on a flat light-gray studio (#EEEEEE), same size as the photo",
+};
+
+async function LiveBatch({ b }: { b: { id: string; status: string; photo_ids: string[]; calls_planned: number; calls_used: number; calls_done: number;
+  approval_text: string | null; approved_at: string | null; stop_reason: string | null; finished_at: string | null; attestation: string | null } }) {
+  const d = await db();
+  const photos = await d.query<{ id: string; original_name: string; original_path: string; attribution: string | null; width: number; height: number; file_bytes: number }>(
+    "SELECT id, original_name, original_path, attribution, width, height, file_bytes FROM photos WHERE id = ANY($1::uuid[])", [b.photo_ids]);
+  const name = (pid: string) => photos.find((p) => p.id === pid)?.original_name ?? pid;
+  const calls = plannedCalls(b);
+  const st = await liveState(d);
+  const l = await limits(d, "photoroom");
+  const acct = st?.last_account as null | { plan?: string; images?: { available?: number; subscription?: number }; evaluation?: { ok: boolean; reasons: string[] } };
+  const mb = photos.reduce((s, p) => s + (p.file_bytes ?? 0), 0) / 1048576;
+  return (
+    <Page title="Photoroom LIVE free-trial batch" sub="Unwatermarked results from your free trial images. Review exactly what will be sent before approving.">
+      <div className="grid two">
+        <Card title="What will be sent">
+          <ul className="small">
+            <li><b>{photos.length}</b> original photo(s), {mb.toFixed(1)} MB, sent as they are, to image-api.photoroom.com with your <b>live-trial key</b>.</li>
+            <li>Exactly <b>{calls.length}</b> call(s), in this order, each using 1 free trial image:
+              <ol>{calls.map((c, i) => <li key={i}>{name(c.photoId)}: {STEP_LABEL[c.step]}</li>)}</ol></li>
+            <li>Not requested (refused by the app even if asked): relighting, beautify, AI backgrounds, expansion, upscaling, text removal, Edit with AI, window tinting.
+              The only generated element is the shadow.</li>
+            <li>Before every call: the account must be on a free/trial plan of at most 10 images, with no money balance, enough free images left, and the same plan as at approval;
+              Photoroom&apos;s monthly spending limit here must be $0 (now: ${l.monthly_limit_usd}).</li>
+            <li>After every call: the free balance must have dropped by exactly 1, otherwise the batch stops.</li>
+            <li>No retries. A failed or interrupted call stops the batch. Live processing switches off automatically when the batch ends.</li>
+            <li>Results stay on this computer, flagged for your review; nothing is approved or delivered automatically.</li>
+          </ul>
+        </Card>
+        <Card title="Your decision">
+          {acct && <p className="small">Last balance check: plan <b>{acct.plan ?? "?"}</b>, <b>{acct.images?.available ?? "?"}</b> of {acct.images?.subscription ?? "?"} free images.{" "}
+            {acct.evaluation?.ok ? <Badge tone="ok">rules met</Badge> : <Badge tone="bad">refused</Badge>}</p>}
+          {b.status === "awaiting_approval" ? (<>
+            <form action={approveLiveTrialBatch}>
+              <input type="hidden" name="id" value={b.id} />
+              <label className="row small" style={{ alignItems: "flex-start" }}><input type="checkbox" name="no_payment" required />
+                I checked the Photoroom API dashboard: this account has no payment method and no paid plan.</label>
+              <label className="row small" style={{ alignItems: "flex-start" }}><input type="checkbox" name="no_retry" required />
+                I understand that a failed call is not retried and may still have used a free image.</label>
+              <label className="row small" style={{ alignItems: "flex-start" }}><input type="checkbox" name="confirm" required />
+                I approve sending these {photos.length} photograph(s) to Photoroom with my live-trial key for exactly {calls.length} free image(s), as listed.</label>
+              <button className="primary" style={{ marginTop: 10 }}>Approve live free-trial batch</button>
+              <p className="small muted">The app re-checks your free balance and plan with Photoroom when you press this, and refuses if a rule is not met.</p>
+            </form>
+            <form action={declineBatch} style={{ marginTop: 8 }}><input type="hidden" name="id" value={b.id} /><button>Decline</button></form>
+          </>) : (<>
+            <p><Badge tone={b.status === "done" ? "ok" : b.status === "stopped" || b.status === "declined" ? "bad" : "warn"}>{b.status}</Badge>{" "}
+              {st?.armed_batch_id === b.id ? <Badge tone="warn">live processing ON</Badge> : <Badge tone="ok">live processing OFF</Badge>}</p>
+            {b.approval_text && <p className="small">{b.approval_text}<br /><span className="muted">{b.approved_at && new Date(b.approved_at).toLocaleString()}</span></p>}
+            {b.attestation && <p className="small muted">{b.attestation}</p>}
+            <p className="small">Calls: {b.calls_done} done of {b.calls_planned} approved (reserved: {b.calls_used}).</p>
+            {b.stop_reason && <p className="small">{b.stop_reason}{b.finished_at && <span className="muted"> ({new Date(b.finished_at).toLocaleString()})</span>}</p>}
           </>)}
           <p><Link href="/studio">← Studio</Link></p>
         </Card>

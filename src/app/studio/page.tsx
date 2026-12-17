@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { stats } from "@/lib/jobs/queue";
 import { isSet, photoroomIsSandbox } from "@/lib/env";
 import { freeCallsToday } from "@/lib/spend";
-import { importTestPhotos, prepareBatch } from "./actions";
+import { importTestPhotos, prepareBatch, prepareLiveTrialBatch } from "./actions";
 import { Badge, Card, Empty, Page } from "../ui";
 
 const BASIS: Record<string, string> = {
@@ -13,6 +13,7 @@ const BASIS: Record<string, string> = {
 
 export default async function Studio() {
   (await import("@/lib/secrets-store")).reloadEnvValue("PHOTOROOM_API_KEY");
+  (await import("@/lib/secrets-store")).reloadEnvValue("PHOTOROOM_LIVE_TRIAL_KEY");
   const d = await db();
   const [photos, batches, jobs, used, versions] = await Promise.all([
     d.query<{ id: string; original_name: string; original_path: string; tags: string[]; status: string; authorization_basis: string;
@@ -27,6 +28,7 @@ export default async function Studio() {
     d.query<{ n: number }>("SELECT count(*)::int n FROM photo_versions"),
   ]);
   const prReady = isSet("PHOTOROOM_API_KEY") && photoroomIsSandbox();
+  const liveReady = isSet("PHOTOROOM_LIVE_TRIAL_KEY");
   return (
     <Page title="Studio" sub="Photography test workspace: authorized photos, Photoroom extraction, studio backgrounds, inspection and review.">
       <div className="grid">
@@ -66,7 +68,7 @@ export default async function Studio() {
               <div className="thumbs">
                 {photos.map((p) => (
                   <label key={p.id} className="thumb">
-                    <input type="checkbox" name="photo" value={p.id} disabled={!prReady} />
+                    <input type="checkbox" name="photo" value={p.id} disabled={!prReady && !liveReady} />
                     <Link href={`/studio/photos/${p.id}`}><img src={`/api/files/${p.original_path}?w=320`} alt={p.original_name} loading="lazy" /></Link>
                     <div className="small">{p.tags.slice(0, 3).map((t) => <Badge key={t}>{t}</Badge>)}</div>
                     <div className="small muted">{BASIS[p.authorization_basis] ?? p.authorization_basis} · {p.masked ? `${p.versions} result(s)` : p.status}</div>
@@ -75,6 +77,11 @@ export default async function Studio() {
               <div className="row" style={{ marginTop: 12 }}>
                 <label className="row small"><input type="checkbox" name="ai_shadow" /> Also try Photoroom&apos;s own AI shadow on the gray studio (1 extra call per photo, comparison only)</label>
                 <button className="primary" disabled={!prReady}>Prepare Photoroom test for selected photos…</button>
+              </div>
+              <div className="row" style={{ marginTop: 8 }}>
+                <button formAction={prepareLiveTrialBatch} disabled={!liveReady}
+                  title="At most 2 photos; uses 2 free live images per photo after your separate approval">Prepare LIVE free-trial test (max 2 photos, 2 free images each)…</button>
+                {!liveReady && <span className="small muted">Needs the live-trial key in Settings.</span>}
               </div>
               <p className="small muted">The next page shows exactly what would be sent. Nothing leaves this computer until you approve it there.</p>
             </form>

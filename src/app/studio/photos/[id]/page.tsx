@@ -60,7 +60,7 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
         return (
           <section key={v.id} className="card" style={{ marginBottom: 16 }}>
             <div className="spread">
-              <h2>{v.provider === "photoroom-ai-shadow" ? "Photoroom AI shadow (comparison)" : `Studio: ${v.params.backgroundName ?? v.params.background}`}
+              <h2 data-provider={v.provider}>{versionTitle(v)}
                 <span className="muted small"> · mask: {v.params.maskProvider ?? "photoroom"}</span></h2>
               <div className="row">{v.sandbox && <Badge tone="warn">sandbox · not deliverable</Badge>}
                 <Badge tone={r.verdict === "flagged_critical" ? "bad" : flags.length ? "warn" : "ok"}>{r.verdict === "flagged_critical" ? "critical findings" : flags.length ? "findings" : "no automatic findings"}</Badge></div>
@@ -103,4 +103,19 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
       })}
     </Page>
   );
+}
+
+const LIVE_TITLES: Record<string, string> = {
+  "photoroom-live-hd-shadow-transparent": "Photoroom LIVE: HD cutout + AI shadow (transparent file)",
+  "photoroom-live-hd-shadow-on-white": "Photoroom LIVE: HD cutout + AI shadow (shown on white)",
+  "photoroom-live-native-studio": "Photoroom LIVE: native studio (original size)",
+  "photoroom-live-native-studio-4x3": "Photoroom LIVE: native studio (4:3, same flat colour extended)",
+  "hybrid-photoroom-shadow": "Hybrid: original vehicle + Photoroom shadow",
+  "hybrid-photoroom-shadow-edges": "Hybrid: original vehicle + Photoroom shadow + Photoroom-refined edges",
+};
+function versionTitle(v: { provider: string; params: { background?: string; backgroundName?: string } }): string {
+  if (v.provider === "photoroom-ai-shadow") return "Photoroom AI shadow (sandbox comparison)";
+  const bg = v.params.backgroundName ?? v.params.background;
+  if (LIVE_TITLES[v.provider]) return LIVE_TITLES[v.provider] + (bg ? ` · ${bg}` : "");
+  return `Studio: ${bg}`;
 }

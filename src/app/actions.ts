@@ -129,3 +129,51 @@ export async function removeOpenAIKey() {
   revalidatePath("/settings");
   redirect("/settings?openai=removed#openai");
 }
+
+/** Photoroom LIVE key for free-trial test batches only. Saving it does not switch anything on: live calls happen
+ *  only inside a live-trial batch you approve, and stop automatically when that batch ends. */
+export async function saveLiveTrialKey(form: FormData) {
+  const { checkLiveTrialKey, writeEnvValue } = await import("@/lib/secrets-store");
+  const raw = String(form.get("key") ?? "");
+  const c = checkLiveTrialKey(raw);
+  if (!c.ok) {
+    await audit("photoroom_live.key.rejected", "photoroom", { reason: c.reason });
+    redirect(`/settings?live=${encodeURIComponent(c.reason)}#live-trial`);
+  }
+  writeEnvValue("PHOTOROOM_LIVE_TRIAL_KEY", raw.trim());
+  await audit("photoroom_live.key.saved", "photoroom");
+  revalidatePath("/settings");
+  redirect("/settings?live=saved#live-trial");
+}
+
+export async function removeLiveTrialKey() {
+  const { writeEnvValue } = await import("@/lib/secrets-store");
+  const { disarm } = await import("@/lib/photo/live-trial");
+  const d = await db();
+  writeEnvValue("PHOTOROOM_LIVE_TRIAL_KEY", "");
+  await disarm(d, "Live-trial key removed");
+  await d.query("UPDATE photo_batches SET status = 'stopped', finished_at = now(), stop_reason = 'Live-trial key removed' WHERE mode = 'live_trial' AND status IN ('approved', 'running')");
+  await audit("photoroom_live.key.removed", "photoroom");
+  revalidatePath("/settings");
+  redirect("/settings?live=removed#live-trial");
+}
+
+/** Reads the free-trial balance and plan (uses no image credit, sends no photo). */
+export async function checkTrialBalance() {
+  const { getAccount, evaluateTrial } = await import("@/lib/providers/photoroom-live");
+  const { redact } = await import("@/lib/env");
+  const d = await db();
+  let msg: string;
+  try {
+    const a = await getAccount(fetch);
+    const ev = evaluateTrial(a, 1);
+    await d.query("UPDATE live_trial_state SET last_account = $1, last_account_at = now() WHERE id",
+      [JSON.stringify({ ...a.raw, evaluation: ev })]);
+    await audit("photoroom_live.balance_checked", "photoroom", { plan: a.plan, available: a.available, subscription: a.subscription });
+    msg = "checked";
+  } catch (e) {
+    msg = redact(e instanceof Error ? e.message : String(e));
+  }
+  revalidatePath("/settings");
+  redirect(`/settings?live=${encodeURIComponent(msg)}#live-trial`);
+}

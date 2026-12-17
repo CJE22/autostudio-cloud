@@ -51,6 +51,7 @@ export async function approveBatch(form: FormData) {
   const b = (await d.query<{ status: string; photo_ids: string[]; operations: string[]; calls_planned: number }>(
     "SELECT status, photo_ids, operations, calls_planned FROM photo_batches WHERE id = $1", [id]))[0];
   if (!b || b.status !== "awaiting_approval") throw new Error("This batch is not waiting for approval.");
+  if ((await d.query<{ mode: string }>("SELECT mode FROM photo_batches WHERE id = $1", [id]))[0]?.mode !== "sandbox") throw new Error("Not a sandbox batch.");
   const l = await limits(d, "photoroom");
   const left = (l.daily_free_calls ?? 0) - (await freeCallsToday(d, "photoroom"));
   if (b.calls_planned > left) throw new Error(`Only ${left} free sandbox calls are left today; this batch needs ${b.calls_planned}. Select fewer photos.`);
@@ -84,4 +85,52 @@ export async function reviewVersion(form: FormData) {
   if (verdict === "unacceptable") await d.query("UPDATE photo_versions SET review = 'rejected', reviewed_at = now() WHERE id = $1", [id]);
   const p = await d.query<{ photo_id: string }>("SELECT photo_id FROM photo_versions WHERE id = $1", [id]);
   revalidatePath(`/studio/photos/${p[0]?.photo_id}`); revalidatePath("/studio/report");
+}
+
+/** Live free-trial test: prepares (does not send) a batch of at most 2 photos x 2 calls. */
+const LIVE_TRIAL_MAX_PHOTOS = 2;
+export async function prepareLiveTrialBatch(form: FormData) {
+  const { plannedCalls } = await import("@/lib/photo/live-trial");
+  const ids = form.getAll("photo").map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x));
+  if (!ids.length) throw new Error("Select the photos for the live-trial test.");
+  if (ids.length > LIVE_TRIAL_MAX_PHOTOS) throw new Error(`A live-trial batch takes at most ${LIVE_TRIAL_MAX_PHOTOS} photos (2 free images each).`);
+  const d = await db();
+  const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
+  for (const p of photos) if (!(await externalAllowed(d, p)).ok) throw new Error(`${p.original_name} may not be sent to an outside service.`);
+  const ordered = ids.filter((x) => photos.some((p) => p.id === x));
+  const calls = plannedCalls({ photo_ids: ordered }).length;
+  const r = await d.query<{ id: string }>(
+    `INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox, mode) VALUES ('photoroom', $1, $2, $3, false, 'live_trial') RETURNING id`,
+    [ordered, ["hd_shadow_transparent", "native_studio"], calls]);
+  await audit("live_trial.prepared", r[0].id, { photos: ordered.length, calls });
+  redirect(`/studio/batches/${r[0].id}`);
+}
+
+/** Your explicit approval of ONE live-trial batch. Re-checks the account now; arms live processing for this batch
+ *  only; the batch switches it off when it ends. */
+export async function approveLiveTrialBatch(form: FormData) {
+  const { getAccount, evaluateTrial } = await import("@/lib/providers/photoroom-live");
+  const { arm } = await import("@/lib/photo/live-trial");
+  const id = String(form.get("id"));
+  if (form.get("confirm") !== "on" || form.get("no_payment") !== "on" || form.get("no_retry") !== "on") throw new Error("Tick all three confirmation boxes to approve.");
+  if (!isSet("PHOTOROOM_LIVE_TRIAL_KEY")) throw new Error("Save the live-trial key in Settings first.");
+  const d = await db();
+  const b = (await d.query<{ status: string; mode: string; photo_ids: string[]; operations: string[]; calls_planned: number }>(
+    "SELECT status, mode, photo_ids, operations, calls_planned FROM photo_batches WHERE id = $1", [id]))[0];
+  if (!b || b.mode !== "live_trial" || b.status !== "awaiting_approval") throw new Error("This live-trial batch is not waiting for approval.");
+  const l = await limits(d, "photoroom");
+  if (l.monthly_limit_usd !== 0) throw new Error("Photoroom's monthly spending limit must be $0 for a live-trial batch.");
+  const a = await getAccount(fetch);
+  const ev = evaluateTrial(a, b.calls_planned);
+  await d.query("UPDATE live_trial_state SET last_account = $1, last_account_at = now() WHERE id", [JSON.stringify({ ...a.raw, evaluation: ev })]);
+  if (!ev.ok) throw new Error(`Not approved: ${ev.reasons.join(" ")}`);
+  const text = `Approved LIVE free-trial use: ${b.photo_ids.length} photo(s), exactly ${b.calls_planned} call(s) (${b.operations.join(", ")}), `
+    + `plan "${a.plan}", ${a.available} of ${a.subscription} free images available at approval. No retries; stops automatically when done.`;
+  const attestation = "Confirmed in the Photoroom dashboard: no payment method and no paid plan on this account.";
+  await d.query(`UPDATE photo_batches SET status = 'approved', approved_at = now(), approval_text = $2, account_check = $3, attestation = $4 WHERE id = $1`,
+    [id, text, JSON.stringify({ account: a.raw, plan: a.plan }), attestation]);
+  await arm(d, id);
+  await enqueue(d, "photo.live_trial", { batchId: id }, { key: `live_trial:${id}`, maxAttempts: 1 });
+  await audit("live_trial.approved", id, { text, attestation });
+  revalidatePath("/studio"); revalidatePath("/settings"); redirect(`/studio/batches/${id}`);
 }

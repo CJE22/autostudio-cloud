@@ -20,7 +20,7 @@ export async function externalAllowed(db: Db, photo: PhotoRow): Promise<{ ok: bo
 
 export async function batchCovers(db: Db, batchId: string, photoId: string, op: string): Promise<boolean> {
   const r = await db.query<{ ok: boolean }>(
-    `SELECT true ok FROM photo_batches WHERE id = $1 AND status IN ('approved', 'done') AND $2 = ANY(photo_ids) AND $3 = ANY(operations)`,
+    `SELECT true ok FROM photo_batches WHERE id = $1 AND status IN ('approved', 'running', 'done') AND $2 = ANY(photo_ids) AND $3 = ANY(operations)`,
     [batchId, photoId, op]);
   return r.length > 0;
 }

@@ -20,6 +20,19 @@ export function checkPhotoroomKey(raw: string): KeyCheck {
   return { ok: true };
 }
 
+/** Photoroom live (production) key, used ONLY for free-trial test batches you approve one by one. The reason never
+ *  contains the value. */
+export function checkLiveTrialKey(raw: string): KeyCheck {
+  const v = raw.trim();
+  if (!v) return { ok: false, reason: "The field was empty." };
+  if (/\s/.test(v)) return { ok: false, reason: "The key contains spaces or line breaks. Paste only the key itself." };
+  if (v.startsWith("sandbox_")) return { ok: false, reason: "This is the sandbox key. The live-trial field takes the live (production) key; the sandbox key stays in its own field." };
+  if (v.startsWith("sk-")) return { ok: false, reason: "This looks like an OpenAI key, not a Photoroom key. It was not saved." };
+  if (v.length < 20 || v.length > 200) return { ok: false, reason: "The key length looks wrong. Copy the whole key again." };
+  if (!/^[A-Za-z0-9_\-.]+$/.test(v)) return { ok: false, reason: "The key contains characters a Photoroom key does not have." };
+  return { ok: true };
+}
+
 /** OpenAI: stored for later phases only; no OpenAI call is made in Phase 2. The reason never contains the value. */
 export function checkOpenAIKey(raw: string): KeyCheck {
   const v = raw.trim();
