@@ -44,11 +44,13 @@ export const PROVIDERS: PhotographyProvider[] = [
     capabilities: ["outline", "background_replace", "ai_shadow", "shadow_controls", "separate_layers", "free_testing"],
     pricing: "Published: $0.02/image background removal, $0.10/image with AI shadows; free watermarked sandbox" },
   { id: "carcutter", name: "CarCutter", status: "evaluating",
-    capabilities: ["outline", "background_replace", "ai_shadow", "window_correction", "plate_masking", "studio_templates", "angle_matched_studio", "free_testing"],
-    pricing: "On request; free trial account for the first 10 cars" },
+    // claimed by CarCutter, not yet verified by us
+    capabilities: ["background_replace", "window_correction", "studio_templates", "angle_matched_studio", "free_testing"],
+    pricing: "On request; free trial account for the first 10 cars; public demo web page and keyless demo API" },
   { id: "spyne", name: "Spyne", status: "evaluating",
-    capabilities: ["outline", "background_replace", "ai_shadow", "window_correction", "plate_masking", "studio_templates"],
-    pricing: "On request (sales demo)" },
+    // claimed by Spyne, not yet verified by us (window correction is not listed in its plans)
+    capabilities: ["background_replace", "plate_masking", "studio_templates", "free_testing"],
+    pricing: "On request (Lite/Pro via sales); free trial; API key from its console" },
 ];
 
 /** Checks that AutoStudio applies to EVERY provider's output, whoever made it. */
