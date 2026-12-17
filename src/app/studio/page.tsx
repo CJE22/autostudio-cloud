@@ -145,7 +145,12 @@ export default async function Studio() {
 
 function StatusChip({ p }: { p: { screening: Screening | null; deliverable: number; approved: number; status: string } }) {
   if (p.approved > 0) return <Badge tone="ok">Approved</Badge>;
-  if (p.screening?.verdict === "retake") return <Badge tone="bad" >{SCREEN_TEXT.retake}: {p.screening.issues.find((i) => i.severity === "retake")?.label.split(" (")[0]}</Badge>;
+  if (p.screening?.verdict === "retake") {
+    const c = p.screening.issues.find((i) => i.severity === "retake")?.code ?? "";
+    const short = c.startsWith("cut_off") ? "vehicle cut off" : c === "multiple_vehicles" ? "more than one vehicle" : c === "object_in_front" ? "something in front"
+      : c === "low_resolution" ? "too small" : c === "no_vehicle" ? "no vehicle found" : "see details";
+    return <Badge tone="bad">{SCREEN_TEXT.retake}: {short}</Badge>;
+  }
   if (p.deliverable > 0) return <Badge tone="warn">Result ready for your review</Badge>;
   if (p.screening) return <Badge tone={p.screening.verdict === "suitable" ? "ok" : "warn"}>{SCREEN_TEXT[p.screening.verdict]}</Badge>;
   return <Badge>{p.status === "queued" || p.status === "processing" ? "Checking…" : "Not checked yet"}</Badge>;
