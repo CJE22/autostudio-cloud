@@ -20,3 +20,13 @@ describe("draft vs base on the same photos", () => {
     expect(r).toEqual({ photos: 2, added: { floating: 1 }, fixed: { ground_left: 1 } });
   });
 });
+
+import { isHoldout } from "@/lib/photo/profiles";
+describe("holdout split", () => {
+  it("is fixed per photo and about 30% of photos", () => {
+    const ids = Array.from({ length: 2000 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+    const share = ids.filter(isHoldout).length / ids.length;
+    expect(share).toBeGreaterThan(0.25); expect(share).toBeLessThan(0.35);
+    expect(isHoldout(ids[7])).toBe(isHoldout(ids[7]));
+  });
+});

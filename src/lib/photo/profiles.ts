@@ -7,7 +7,14 @@ export type Framing = { fill?: number; minVehicleShare?: number; groundAt?: numb
 export interface Profile { version: number; name: string; status: "draft" | "active" | "retired"; based_on: number | null; reason: string | null;
   design_photo_ids: string[]; validation: Validation | null; created_at: string; activated_at: string | null;
   params: { framing?: Framing; backgrounds?: string[]; shadowStyle?: string; shadow?: { default?: string; byBackground?: Record<string, string> } } }
-export interface Validation { photoIds: string[]; approved: number; rejected: number; regressionChecked: number; regressionFailed: number; by: string; at: string; note?: string; types?: string[]; completeSets?: string[] }
+/** Anti-overfitting: about 30% of the library is a fixed HOLDOUT (decided by the photo id, never by results).
+ *  AutoLearn never learns from holdout reviews, and a version must also pass on holdout photos. */
+export function isHoldout(photoId: string): boolean {
+  let h = 2166136261; for (const c of photoId) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return ((h >>> 0) % 100) < 30;
+}
+
+export interface Validation { photoIds: string[]; approved: number; rejected: number; regressionChecked: number; regressionFailed: number; by: string; at: string; note?: string; types?: string[]; completeSets?: string[]; holdoutApproved?: number }
 
 export async function activeProfile(db: Db): Promise<Profile> {
   const r = await db.query<Profile>("SELECT * FROM photo_profiles WHERE status = 'active'");
@@ -33,6 +40,7 @@ export function validationProblems(p: Profile, v: Validation | null): string[] {
   const types = v.types ?? [];
   if (types.length < 3) out.push(`Approved validation must cover sedan, SUV and pickup (has ${types.length ? types.join(", ") : "none"}).`);
   if (!(v.completeSets ?? []).length) out.push("Needs one complete vehicle set (every angle) approved.");
+  if ((v.holdoutApproved ?? 0) < 3) out.push(`Needs at least 3 approved HOLDOUT photos (never used for learning) (has ${v.holdoutApproved ?? 0}).`);
   if (v.rejected > 0) out.push(`${v.rejected} validation result(s) were rejected.`);
   if (v.regressionFailed > 0) out.push(`${v.regressionFailed} previously fixed mistake(s) came back.`);
   return out;
@@ -65,7 +73,7 @@ export async function computeValidation(db: Db, p: Profile): Promise<Validation>
     const all = await db.query<{ id: string }>("SELECT id FROM photos WHERE $1 = ANY(tags)", [g]);
     if (all.every((x) => approvedIds.includes(x.id))) completeSets.push(g);
   }
-  return { types, completeSets, photoIds: approvedIds, approved: approvedIds.length, rejected, regressionChecked: checked, regressionFailed: failed + missing, by: "casey", at: new Date().toISOString(),
+  return { types, completeSets, holdoutApproved: approvedIds.filter(isHoldout).length, photoIds: approvedIds, approved: approvedIds.length, rejected, regressionChecked: checked, regressionFailed: failed + missing, by: "casey", at: new Date().toISOString(),
     note: missing ? `${missing} regression case(s) not yet reviewed with this profile` : undefined };
 }
 

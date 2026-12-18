@@ -25,8 +25,10 @@ export function suggestFrom(counts: Record<string, number>, reviewed: number, p:
 }
 
 export async function suggestionsFor(db: Db, version: number, params: Record<string, unknown>): Promise<{ reviewed: number; suggestions: Suggestion[] }> {
-  const rows = await db.query<{ flaws: string[] }>(
-    `SELECT r.flaws FROM version_reviews r JOIN photo_versions v ON v.id = r.version_id WHERE (v.params->>'profileVersion')::int = $1`, [version]);
+  const { isHoldout } = await import("@/lib/photo/profiles");
+  const all = await db.query<{ flaws: string[]; photo_id: string }>(
+    `SELECT r.flaws, v.photo_id FROM version_reviews r JOIN photo_versions v ON v.id = r.version_id WHERE (v.params->>'profileVersion')::int = $1`, [version]);
+  const rows = all.filter((r) => !isHoldout(r.photo_id)); // learn only from the training part of the library
   const counts: Record<string, number> = {};
   for (const r of rows) for (const f of r.flaws ?? []) counts[f] = (counts[f] ?? 0) + 1;
   return { reviewed: rows.length, suggestions: suggestFrom(counts, rows.length, params as { shadow?: { default?: string }; framing?: { fill?: number } }) };

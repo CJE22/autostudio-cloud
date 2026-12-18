@@ -351,7 +351,7 @@ describe("photography versions (AutoLearn)", () => {
     expect((await activeProfile(db)).version).toBe(4);
     await expect(activate(db, 5)).rejects.toThrow(/at least 8 approved validation photos/);
     const ok = { photoIds: ["a", "b", "c", "d", "e", "f", "g", "h", "i"], approved: 9, rejected: 0, regressionChecked: 0, regressionFailed: 0, by: "x", at: "",
-      types: ["sedan", "suv", "pickup"], completeSets: ["gallery:x"] };
+      types: ["sedan", "suv", "pickup"], completeSets: ["gallery:x"], holdoutApproved: 3 };
     expect(validationProblems({ design_photo_ids: ["a"] } as never, ok)).toEqual([]);
     // four (or eight) good photos are not enough without vehicle-type coverage and one complete set
     expect(validationProblems({ design_photo_ids: ["a"] } as never, { ...ok, types: ["sedan"], completeSets: [] }).join(" ")).toMatch(/sedan, SUV and pickup.*complete vehicle set/);
