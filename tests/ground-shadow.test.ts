@@ -77,8 +77,10 @@ describe("detached specks and shadow zone", () => {
     const fill = (x0: number, y0: number, x1: number, y1: number, r: number) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { v[y * w + x] = 255; ref[y * w + x] = r; } };
     fill(5, 10, 55, 38, 255);  // body
     fill(55, 15, 57, 17, 255); // mirror, attached
-    v[2 * w + 30] = 60;        // floating speck above the roof, not in the independent outline
+    v[2 * w + 30] = 60;        // floating speck far above the roof, not in the independent outline
+    v[8 * w + 20] = 255;       // antenna tip just above the roof, separated by a 1-px gap, missed by the second model too
     expect(engine.removeDetachedSpecks(v, w, h, ref)).toBe(1);
+    expect(v[8 * w + 20]).toBe(255);
     expect(v[2 * w + 30]).toBe(0);
     expect(v[15 * w + 56]).toBe(255);
   });

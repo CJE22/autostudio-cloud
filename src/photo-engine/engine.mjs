@@ -1127,8 +1127,15 @@ export function removeDetachedSpecks(v, w, h, ref) {
   if (id < 2) return 0;
   let main = 1; for (let k = 2; k <= id; k++) if (sizes[k] > sizes[main]) main = k;
   const limit = sizes[main] * 0.002;
+  // anything within reach of the body is kept even if detached (an antenna or roof-rack piece separated by a thin gap)
+  let bx0 = w, by0 = h, bx1 = 0, by1 = 0;
+  for (let i = 0; i < n; i++) if (lab2[i] === main) { const x = i % w, y = (i / w) | 0; if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
+  const reach = Math.max(3, Math.round(Math.max(bx1 - bx0, by1 - by0) * 0.03));
+  const mainMask = new Uint8Array(n); for (let i = 0; i < n; i++) if (lab2[i] === main) mainMask[i] = 1;
+  const near = dilate(mainMask, w, h, reach);
+  const keep = new Set(); for (let i = 0; i < n; i++) { const k = lab2[i]; if (k && k !== main && near[i]) keep.add(k); }
   let removed = 0;
-  for (let i = 0; i < n; i++) { const k = lab2[i]; if (k && k !== main && sizes[k] < limit && refMax[k] < 16) { v[i] = 0; removed++; } }
+  for (let i = 0; i < n; i++) { const k = lab2[i]; if (k && k !== main && !keep.has(k) && sizes[k] < limit && refMax[k] < 16) { v[i] = 0; removed++; } }
   return removed;
 }
 
