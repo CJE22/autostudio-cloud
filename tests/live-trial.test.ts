@@ -355,3 +355,16 @@ describe("photography versions (AutoLearn)", () => {
     expect(validationProblems({ design_photo_ids: [] } as never, { photoIds: ["a", "b", "c", "d"], approved: 4, rejected: 0, regressionChecked: 1, regressionFailed: 1, by: "x", at: "" })[0]).toMatch(/came back/);
   });
 });
+
+import { paddedGeometry } from "@/lib/providers/photoroom";
+describe("padded canvas stays within Photoroom's 5000 px limit", () => {
+  it("keeps 12% padding and scales large photos down inside the canvas only", () => {
+    for (const [w, h] of [[1920, 1280], [4000, 3000], [6000, 4000], [5184, 3456]]) {
+      const g = paddedGeometry(w, h);
+      expect(g.padding).toBe(0.12);
+      expect(Math.max(g.outW, g.outH)).toBeLessThan(5000);
+      expect(g.outW / g.outH).toBeCloseTo(w / h, 2);
+    }
+    expect(paddedGeometry(1920, 1280).scale).toBe(1);
+  });
+});

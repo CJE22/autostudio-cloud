@@ -69,6 +69,14 @@ export async function editWithAiShadow(f: typeof fetch, image: Buffer, filename:
   return Buffer.from(await res.arrayBuffer());
 }
 
+/** Padded canvas for a photo: the photo in the middle with 12% room on every side for the shadow, never more than
+ *  4999 px (Photoroom's output limit). Large photos are therefore scaled down INSIDE Photoroom's output only; AutoStudio
+ *  takes every vehicle pixel from the full-resolution original and only uses Photoroom's outline and shadow. */
+export function paddedGeometry(w: number, h: number, p = 0.12): { padding: number; outW: number; outH: number; scale: number } {
+  const scale = Math.min(1, 4999 / (Math.max(w, h) / (1 - 2 * p)));
+  return { padding: p, scale, outW: Math.floor((w * scale) / (1 - 2 * p)), outH: Math.floor((h * scale) / (1 - 2 * p)) };
+}
+
 // ------------------------------------------------------------------------------------------- shadow styles
 /** Photoroom's documented AI-shadow controls (new model, header pr-ai-shadows-model-version: 2026-04-15):
  *  softnessOverride 0-1, intensityOverride 0-1, spreadOverride short|medium|long|0-90, directionOverride
@@ -106,11 +114,11 @@ export function shadowFieldValid(k: string, v: string): boolean { return !!SHADO
 /** SANDBOX shadow-style test: background removal + Photoroom AI shadow (new model with the style's settings) on a flat
  *  studio gray, the photo at 1:1 on a padded canvas so the shadow is not cut off. Watermarked, free, comparison only. */
 export async function editShadowStyle(f: typeof fetch, image: Buffer, filename: string, style: string, dims: { width: number; height: number }): Promise<Buffer> {
-  const p = Math.min(0.12, Math.max(0, (5000 / Math.max(dims.width, dims.height) - 1) / 2));
+  const g = paddedGeometry(dims.width, dims.height);
   const form = new FormData();
   form.append("imageFile", new Blob([new Uint8Array(image)]), filename);
-  const fields: Record<string, string> = { removeBackground: "true", referenceBox: "originalImage", padding: p.toFixed(3),
-    outputSize: `${Math.round(dims.width / (1 - 2 * p))}x${Math.round(dims.height / (1 - 2 * p))}`, "background.color": "EEEEEE",
+  const fields: Record<string, string> = { removeBackground: "true", referenceBox: "originalImage", padding: g.padding.toFixed(3),
+    outputSize: `${g.outW}x${g.outH}`, "background.color": "EEEEEE",
     "export.format": "png", ...shadowFields(style) };
   for (const [k, v] of Object.entries(fields)) form.append(k, v);
   const res = await post(f, editUrl(), form, { "pr-ai-shadows-model-version": "2026-04-15", "pr-hd-background-removal": "auto" });
@@ -140,11 +148,11 @@ export const ENVIRONMENTS: Record<string, { label: string; prompt: string; seed:
  *  background: none (transparent PNG), a flat colour, or an AI environment preset. Watermarked, free, test only. */
 export async function sandboxPadded(f: typeof fetch, image: Buffer, filename: string, dims: { width: number; height: number },
   o: { shadowStyle: string; color?: string; environment?: string }): Promise<{ png: Buffer; padding: number }> {
-  const p = Math.min(0.12, Math.max(0, (5000 / Math.max(dims.width, dims.height) - 1) / 2));
+  const g = paddedGeometry(dims.width, dims.height), p = g.padding;
   const form = new FormData();
   form.append("imageFile", new Blob([new Uint8Array(image)]), filename);
   const fields: Record<string, string> = { removeBackground: "true", referenceBox: "originalImage", padding: p.toFixed(3),
-    outputSize: `${Math.round(dims.width / (1 - 2 * p))}x${Math.round(dims.height / (1 - 2 * p))}`, "export.format": "png", ...shadowFields(o.shadowStyle) };
+    outputSize: `${g.outW}x${g.outH}`, "export.format": "png", ...shadowFields(o.shadowStyle) };
   const headers: Record<string, string> = { "pr-ai-shadows-model-version": "2026-04-15", "pr-hd-background-removal": "auto" };
   if (o.color) fields["background.color"] = o.color;
   if (o.environment) {

@@ -4,7 +4,7 @@
 //  - only a fixed list of request fields can be sent, so relighting, beautify, AI backgrounds, expansion, upscaling
 //    or any other generative change to the vehicle cannot be requested by mistake.
 import { secret } from "@/lib/env";
-import { shadowFields, shadowFieldValid } from "@/lib/providers/photoroom";
+import { paddedGeometry, shadowFields, shadowFieldValid } from "@/lib/providers/photoroom";
 
 export const LIVE_EDIT_URL = "https://image-api.photoroom.com/v2/edit";
 export const LIVE_ACCOUNT_URL = "https://image-api.photoroom.com/v2/account";
@@ -134,20 +134,14 @@ export const TEST_TYPES: Record<string, TrialStep[]> = {
   compare: ["hd_shadow_transparent", "native_studio"],
   padded: ["hd_shadow_padded"],
 };
-const MAX_SIDE = 5000; // Photoroom image-editing output limit
-export function paddingFor(w: number, h: number): number {
-  const fit = (1 - Math.max(w, h) / MAX_SIDE) / 2; // keep the padded canvas within 5000 px at 1:1
-  return Math.max(0.05, Math.min(0.12, Math.floor(fit * 1000) / 1000));
-}
 export function stepRequest(step: TrialStep, photo: { width: number; height: number }, shadowStyle = "auto"): { fields: Record<string, string>; headers: Record<string, string> } {
   const common: Record<string, string> = { removeBackground: "true", outputSize: "originalImage", referenceBox: "originalImage", padding: "0",
     "export.format": "png", ...shadowFields(shadowStyle) };
   const headers = { "pr-hd-background-removal": "auto", "pr-ai-shadows-model-version": "2026-04-15" };
   if (step === "native_studio") return { fields: { ...common, "background.color": STUDIO_GRAY }, headers };
   if (step === "hd_shadow_padded") {
-    const p = paddingFor(photo.width, photo.height);
-    const ow = Math.round(photo.width / (1 - 2 * p)), oh = Math.round(photo.height / (1 - 2 * p));
-    return { fields: { ...common, padding: String(p), outputSize: `${ow}x${oh}` }, headers };
+    const g = paddedGeometry(photo.width, photo.height);
+    return { fields: { ...common, padding: String(g.padding), outputSize: `${g.outW}x${g.outH}` }, headers };
   }
   return { fields: { ...common }, headers };
 }
