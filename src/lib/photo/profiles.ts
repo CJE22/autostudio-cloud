@@ -6,7 +6,7 @@ import type { Db } from "@/lib/db";
 export type Framing = { fill?: number; minVehicleShare?: number; groundAt?: number; minMargin?: number };
 export interface Profile { version: number; name: string; status: "draft" | "active" | "retired"; based_on: number | null; reason: string | null;
   design_photo_ids: string[]; validation: Validation | null; created_at: string; activated_at: string | null;
-  params: { framing?: Framing; backgrounds?: string[]; shadowStyle?: string } }
+  params: { framing?: Framing; backgrounds?: string[]; shadowStyle?: string; shadow?: { default?: string; byBackground?: Record<string, string> } } }
 export interface Validation { photoIds: string[]; approved: number; rejected: number; regressionChecked: number; regressionFailed: number; by: string; at: string; note?: string }
 
 export async function activeProfile(db: Db): Promise<Profile> {

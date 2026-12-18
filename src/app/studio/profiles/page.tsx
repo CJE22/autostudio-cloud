@@ -2,7 +2,8 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { computeValidation, profiles, validationProblems, type Profile } from "@/lib/photo/profiles";
 import { Badge, Card, Empty, Page } from "../../ui";
-import { activateProfile, draftWithPart, renderProfile, reviewVersion } from "../actions";
+import { activateProfile, draftFromSuggestion, draftWithPart, renderProfile, reviewVersion } from "../actions";
+import { suggestionsFor } from "@/lib/photo/suggest";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,7 @@ async function Draft({ p, activeVersion }: { p: Profile; activeVersion: number }
   const d = await db();
   const v = await computeValidation(d, p);
   const problems = validationProblems(p, v);
+  const sg = await suggestionsFor(d, p.version, p.params as Record<string, unknown>);
   const vs = await d.query<V & { original_name: string; original_path: string; verdict: string | null }>(
     `SELECT v.id, v.photo_id, v.path, v.params, v.sandbox, v.created_at, ph.original_name, ph.original_path,
        (SELECT r.verdict FROM version_reviews r WHERE r.version_id = v.id ORDER BY r.created_at DESC LIMIT 1) verdict
@@ -67,10 +69,15 @@ async function Draft({ p, activeVersion }: { p: Profile; activeVersion: number }
           <button>Render this draft on every photo with Photoroom data ($0, local)</button></form>
         <form action={draftWithPart} className="row small" style={{ marginTop: 6 }}><input type="hidden" name="from" value={p.version} />
           <span>Try one change on its own:</span>
-          <select name="part"><option value="framing">framing only</option><option value="backgrounds">studios only</option><option value="shadowStyle">shadow style only</option></select>
+          <select name="part"><option value="framing">framing only</option><option value="backgrounds">studios only</option><option value="shadow">shadow only</option></select>
           <button>Make a separate draft</button></form>
         <p className="small">Validation: <b>{v.approved}</b> new photo(s) approved · {v.rejected} rejected · regression cases: {v.regressionChecked} checked, {v.regressionFailed} not passing{v.note ? ` (${v.note})` : ""}.
           {p.design_photo_ids.length > 0 && ` ${p.design_photo_ids.length} photo(s) were used to design it and do not count.`}</p>
+        <div className="small" style={{ marginTop: 6 }}><b>AutoLearn:</b>{" "}
+          {sg.reviewed < 3 ? `review at least 3 results of v${p.version} (ticking what is wrong) and suggestions appear here.`
+            : sg.suggestions.length ? <ul>{sg.suggestions.map((x, i) => <li key={i}>{Math.round(x.share * 100)}% of {sg.reviewed} reviews: {x.flaw} → <b>{x.change}</b>. <span className="muted">{x.why}</span>
+              {x.params && <form action={draftFromSuggestion} style={{ display: "inline" }}><input type="hidden" name="from" value={p.version} /><input type="hidden" name="params" value={JSON.stringify(x.params)} /><input type="hidden" name="label" value={x.change} /> <button>Make a draft with only this change</button></form>}</li>)}</ul>
+            : `no flaw is frequent enough in ${sg.reviewed} reviews to suggest a change.`}</div>
         {problems.length ? <ul className="small">{problems.map((x, i) => <li key={i}>{x}</li>)}</ul>
           : <form action={activateProfile}><input type="hidden" name="version" value={p.version} /><button className="primary">Use v{p.version} for all new results</button></form>}
         {photoIds.length > 0 && (

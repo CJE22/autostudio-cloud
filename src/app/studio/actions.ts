@@ -313,8 +313,8 @@ export async function draftWithPart(form: FormData) {
   const { activeProfile, profile } = await import("@/lib/photo/profiles");
   const d = await db();
   const from = await profile(d, Number(form.get("from")));
-  const part = String(form.get("part")) as "framing" | "backgrounds" | "shadowStyle";
-  if (!from || !["framing", "backgrounds", "shadowStyle"].includes(part)) throw new Error("Choose a version and a part.");
+  const part = String(form.get("part")) as "framing" | "backgrounds" | "shadow";
+  if (!from || !["framing", "backgrounds", "shadow"].includes(part)) throw new Error("Choose a version and a part.");
   const base = await activeProfile(d);
   const params = { ...base.params, [part]: from.params[part] };
   const next = ((await d.query<{ m: number }>("SELECT max(version)::int m FROM photo_profiles"))[0]?.m ?? 5) + 1;
@@ -343,4 +343,23 @@ export async function rerunStyleAnalysis(form: FormData) {
       { key: `live_analysis:${id}:${p.id}:${stamp}`, maxAttempts: 1, priority: 5 });
   }
   redirect(`/studio/batches/${id}`);
+}
+
+/** AutoLearn: a new draft = the given draft with exactly one suggested change (still needs validation and your OK). */
+export async function draftFromSuggestion(form: FormData) {
+  const { profile } = await import("@/lib/photo/profiles");
+  const d = await db();
+  const from = await profile(d, Number(form.get("from")));
+  let change: Record<string, unknown>;
+  try { change = JSON.parse(String(form.get("params"))); } catch { throw new Error("Invalid suggestion."); }
+  const keys = Object.keys(change);
+  if (!from || keys.length !== 1 || !["shadow", "framing"].includes(keys[0])) throw new Error("Invalid suggestion.");
+  const k = keys[0] as "shadow" | "framing";
+  const params = { ...from.params, [k]: { ...((from.params as Record<string, Record<string, unknown>>)[k] ?? {}), ...(change[k] as Record<string, unknown>) } };
+  const next = ((await d.query<{ m: number }>("SELECT max(version)::int m FROM photo_profiles"))[0]?.m ?? 6) + 1;
+  const label = String(form.get("label") ?? k).slice(0, 120);
+  await d.query(`INSERT INTO photo_profiles (version, name, params, status, based_on, reason, design_photo_ids) VALUES ($1, $2, $3, 'draft', $4, $5, $6)`,
+    [next, `v${next}: v${from.version} + ${label}`, JSON.stringify(params), from.version, `AutoLearn suggestion from your reviews: ${label}. One change only.`, from.design_photo_ids]);
+  await audit("profile.draft", String(next), { from: from.version, suggestion: label });
+  revalidatePath("/studio/profiles");
 }

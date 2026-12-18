@@ -1,0 +1,12 @@
+import { describe, expect, it } from "vitest";
+import { suggestFrom } from "@/lib/photo/suggest";
+
+describe("AutoLearn suggestions", () => {
+  it("needs at least 3 reviews", () => { expect(suggestFrom({ floating: 2 }, 2, {})).toEqual([]); });
+  it("floating -> one step firmer shadow; cut off -> a little more margin", () => {
+    const s = suggestFrom({ floating: 3, cut_off: 2 }, 6, { shadow: { default: "soft_studio" }, framing: { fill: 0.86 } });
+    expect(s[0].change).toBe("Shadow: soft_studio → medium_studio");
+    expect(s[1].params).toEqual({ framing: { fill: 0.83 } });
+  });
+  it("ignores rare flaws (under 25% of reviews)", () => { expect(suggestFrom({ floating: 1 }, 10, { shadow: { default: "soft_light" } })).toEqual([]); });
+});
