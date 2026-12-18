@@ -155,9 +155,12 @@ export async function runLiveTrial({ db, job, fetch: f }: Ctx): Promise<unknown>
  *  one), measures what Photoroom changed on the vehicle, and builds:
  *   - Photoroom native studio (benchmark), framed 4:3 by extending its own flat colour
  *   - Hybrid: the ORIGINAL vehicle pixels + Photoroom's isolated shadow, on each AutoStudio studio background */
+/** Engine generation recorded on every result (so results can be compared and reverted by engine). */
+export const ENGINE_TAG = "v5.1";
+
 export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
   const { batchId, photoId, run, corrections, profileVersion, padId } = job.payload as { batchId: string; photoId: string; run?: number;
-    corrections?: { glass?: boolean; fringe?: boolean }; profileVersion?: number; padId?: string };
+    corrections?: { glass?: boolean; fringe?: boolean; groundShade?: "photo" | "photoroom"; speckles?: boolean; edgeShadow?: boolean }; profileVersion?: number; padId?: string };
   const { activeProfile, profile } = await import("@/lib/photo/profiles");
   const prof = (profileVersion ? await profile(db, profileVersion) : null) ?? await activeProfile(db);
   const { engineCall } = await import("@/lib/photo/pool");
@@ -207,7 +210,7 @@ export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
       label: "Made from a Photoroom sandbox result: test only, never deliverable" }] } : checks;
     await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
       VALUES ($1, $2, 'composite', $3, $4, $7, $5, $6, 'flagged')`,
-      [crypto.randomUUID(), photoId, rel(file), provider, JSON.stringify({ batchId, run: run ?? null, profileVersion: prof.version,
+      [crypto.randomUUID(), photoId, rel(file), provider, JSON.stringify({ batchId, run: run ?? null, profileVersion: prof.version, ...(pad ? { padId: pad.id } : {}),
         ...(pad?.params.shadowStyle ? { shadowStyle: pad.params.shadowStyle } : {}), ...params }), JSON.stringify(ck), sandboxSource]);
   };
   if (derived && fs.existsSync(path.join(aDir, "photoroom-direct-on-gray.jpg")))
@@ -221,7 +224,7 @@ export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
     const r = await engineCall<Record<string, unknown>>("runComposite", { originalPath: abs(p.original_path), maskPath: maskFile, params: { ...bg.params, gloss: 0 }, outDir: dir, maskInfo: {},
       opts: { shadowDarkPath: path.join(aDir, "shadow-dark.png"), ...(applied.glass ? { edgeRgbPath: path.join(aDir, "edge-rgb.png") } : {}), ...(prof.params.framing ?? {}) } });
     await add("hybrid-photoroom-shadow", path.join(dir, "result.jpg"), { background: bg.slug, backgroundName: bg.name, maskProvider: "photoroom-live", maskId: m[0].id,
-      engine: "v4", corrections: applied, correctionsRequested: corrections ?? {}, shadow: pad ? "photoroom-isolated-padded" : "photoroom-isolated" }, { ...r, analysis: rep });
+      engine: ENGINE_TAG, corrections: applied, correctionsRequested: corrections ?? {}, shadow: pad ? "photoroom-isolated-padded" : "photoroom-isolated" }, { ...r, analysis: rep });
   }
   await db.query("UPDATE photos SET status = 'needs_review' WHERE id = $1", [photoId]);
   // free photo check, if it has not run yet (uses the sandbox outline when there is one, else this result's outline)

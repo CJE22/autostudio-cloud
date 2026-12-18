@@ -207,12 +207,14 @@ export async function rerunLiveAnalysis(form: FormData) {
  *  switched off ($0, nothing is sent). The corrected version stays; the new one is added next to it. */
 export async function rebuildWithoutCorrection(form: FormData) {
   const photoId = String(form.get("photo")), batchId = String(form.get("batch"));
-  const which = String(form.get("which"));
-  if (!/^[0-9a-f-]{36}$/.test(photoId) || !/^[0-9a-f-]{36}$/.test(batchId) || !["glass", "fringe", "both"].includes(which)) throw new Error("Invalid request.");
-  const corrections = { glass: which === "fringe" ? undefined : false, fringe: which === "glass" ? undefined : false };
+  const which = String(form.get("which")), padId = String(form.get("pad") ?? "");
+  if (!/^[0-9a-f-]{36}$/.test(photoId) || !/^[0-9a-f-]{36}$/.test(batchId) || !["glass", "fringe", "both", "ground_v51"].includes(which)) throw new Error("Invalid request.");
+  // ground_v51: undo only the v5.1 ground-shadow changes (back to the v4 shade copied from the photo)
+  const corrections = which === "ground_v51" ? { groundShade: "photo" as const, speckles: false, edgeShadow: false }
+    : { glass: which === "fringe" ? undefined : false, fringe: which === "glass" ? undefined : false };
   const run = Date.now();
   const d = await db();
-  await enqueue(d, "photo.live_analysis", { batchId, photoId, run, corrections }, { key: `live_analysis:${batchId}:${photoId}:${run}`, maxAttempts: 1 });
+  await enqueue(d, "photo.live_analysis", { batchId, photoId, run, corrections, ...(/^[0-9a-f-]{36}$/.test(padId) ? { padId } : {}) }, { key: `live_analysis:${batchId}:${photoId}:${run}`, maxAttempts: 1 });
   await audit("hybrid.correction_reverted", photoId, { which, batchId });
   redirect(`/studio/photos/${photoId}`);
 }
@@ -321,4 +323,24 @@ export async function draftWithPart(form: FormData) {
       `Only one change: ${part} taken from v${from.version}.`, from.design_photo_ids]);
   await audit("profile.draft", String(next), { base: base.version, part, from: from.version });
   revalidatePath("/studio/profiles");
+}
+
+/** Re-runs the local analysis + studio renders of a sandbox style-test batch with the current engine, from the
+ *  Photoroom results already saved ($0, nothing is sent). Earlier renders are kept; the newest are shown. */
+export async function rerunStyleAnalysis(form: FormData) {
+  const id = String(form.get("id"));
+  if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error("Invalid batch.");
+  const { SHADOW_STYLES } = await import("@/lib/providers/photoroom");
+  const d = await db();
+  const pads = await d.query<{ id: string; photo_id: string; params: { shadowStyle?: string } }>(
+    "SELECT id, photo_id, params FROM photo_versions WHERE provider = 'photoroom-sandbox-hd-shadow-padded' AND params->>'batchId' = $1", [id]);
+  if (!pads.length) throw new Error("This batch has no saved Photoroom style results yet.");
+  const draft = (await d.query<{ version: number }>("SELECT max(version)::int version FROM photo_profiles WHERE status = 'draft'"))[0]?.version;
+  const stamp = Date.now();
+  for (const p of pads) {
+    const run = stamp * 10 + Math.max(0, Object.keys(SHADOW_STYLES).indexOf(p.params.shadowStyle ?? "auto")) + 1;
+    await enqueue(d, "photo.live_analysis", { batchId: id, photoId: p.photo_id, padId: p.id, run, ...(draft ? { profileVersion: draft } : {}) },
+      { key: `live_analysis:${id}:${p.id}:${stamp}`, maxAttempts: 1, priority: 5 });
+  }
+  redirect(`/studio/batches/${id}`);
 }

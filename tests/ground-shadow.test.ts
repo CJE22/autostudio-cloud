@@ -1,0 +1,52 @@
+// v5.1 ground-shadow corrections (flaw F-10): removed ground gets Photoroom's shadow, not the photo's sun shade.
+import { describe, expect, it } from "vitest";
+import * as engine from "../src/photo-engine/engine.mjs";
+
+const W = 60, H = 40;
+const idx = (x: number, y: number) => y * W + x;
+
+describe("extendContactShadow", () => {
+  it("carries the contact shadow found below removed ground up to the car, never lightens", () => {
+    const dark = new Uint8Array(W * H), holes = new Uint8Array(W * H), v = new Uint8Array(W * H);
+    for (let x = 0; x < W; x++) { for (let y = 0; y < 10; y++) v[idx(x, y)] = 255; for (let y = 10; y < 15; y++) holes[idx(x, y)] = 1; for (let y = 15; y < 25; y++) dark[idx(x, y)] = 120; }
+    const n = engine.extendContactShadow(dark, W, H, holes, W, H, 0, 0, v);
+    expect(n).toBe(W * 5);
+    expect(dark[idx(30, 12)]).toBe(120);
+    expect(dark[idx(30, 5)]).toBe(0); // vehicle area untouched
+  });
+  it("skips partly covered edge pixels when looking for the floor shadow", () => {
+    const dark = new Uint8Array(W * H), holes = new Uint8Array(W * H), v = new Uint8Array(W * H);
+    for (let x = 0; x < W; x++) { holes[idx(x, 10)] = 1; v[idx(x, 11)] = 120; dark[idx(x, 11)] = 5; for (let y = 12; y < 20; y++) dark[idx(x, y)] = 90; }
+    engine.extendContactShadow(dark, W, H, holes, W, H, 0, 0, v);
+    expect(dark[idx(20, 10)]).toBe(90);
+  });
+});
+
+describe("fillShadowHoles", () => {
+  it("fills a hole smoothly from the shadow around it and ignores vehicle pixels as a source", () => {
+    const dark = new Uint8Array(W * H).fill(80), holes = new Uint8Array(W * H), v = new Uint8Array(W * H);
+    for (let y = 15; y < 25; y++) for (let x = 20; x < 40; x++) { holes[idx(x, y)] = 1; dark[idx(x, y)] = 0; }
+    for (let y = 0; y < 8; y++) for (let x = 0; x < W; x++) { v[idx(x, y)] = 255; dark[idx(x, y)] = 0; }
+    engine.fillShadowHoles(dark, W, H, holes, W, H, 0, 0, 6, v);
+    for (let y = 15; y < 25; y++) for (let x = 20; x < 40; x++) expect(Math.abs(dark[idx(x, y)] - 80)).toBeLessThanOrEqual(3);
+    expect(dark[idx(30, 3)]).toBe(0); // the vehicle carries no shadow
+  });
+});
+
+describe("groundSpeckles", () => {
+  it("removes ground-coloured fragments the second model rejects, keeps what it calls vehicle", () => {
+    const n = W * H, v = new Uint8Array(n), rgb = new Uint8Array(n * 3), ref = new Uint8Array(n), removed = new Uint8Array(n);
+    for (let i = 0; i < n; i++) { rgb[i * 3] = 200; rgb[i * 3 + 1] = 30; rgb[i * 3 + 2] = 30; }
+    for (let y = 0; y < 30; y++) for (let x = 5; x < 55; x++) { v[idx(x, y)] = 255; ref[idx(x, y)] = 255; }
+    // ground kept by "Photoroom" below the body: grey, removed already except a small fragment and an island
+    for (let y = 30; y < 38; y++) for (let x = 5; x < 55; x++) { const i = idx(x, y); v[i] = 255; rgb[i * 3] = rgb[i * 3 + 1] = rgb[i * 3 + 2] = 90; removed[i] = 1; }
+    const frag = [idx(10, 31), idx(11, 31), idx(10, 32), idx(11, 32)];
+    for (const i of frag) removed[i] = 0;
+    // a genuine part: a red mudflap that the second model also calls vehicle
+    const flap = [idx(30, 31), idx(31, 31), idx(30, 32), idx(31, 32)];
+    for (const i of flap) { removed[i] = 0; ref[i] = 255; rgb[i * 3] = 200; rgb[i * 3 + 1] = 30; rgb[i * 3 + 2] = 30; }
+    const r = engine.groundSpeckles({ v, rgb, w: W, h: H, ref, removed, feet: [], bbox: { x0: 5, y0: 0, x1: 54, y1: 37, bw: 50, bh: 38 } });
+    for (const i of frag) expect(r.mask[i]).toBe(1);
+    for (const i of flap) expect(r.mask[i]).toBe(0);
+  });
+});

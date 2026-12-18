@@ -918,6 +918,164 @@ function splitCutout(A, cw, ch, rgb, w, h, cx, cy) {
   return { veh, dark, edgeCol, stats: { shadowPixels: nShadow, opaqueShadowUnderVehicle: nOpaqueShadow, shadowEdgePixels: nGrown, keptAsVehicle: nReverted, contentOutsidePhoto: outsideContent } };
 }
 
+/** Lit ground brightness next to the vehicle (for the v4 photo-shade option). */
+function litGround(v, rgb, A, baseDark, w, h, bbox) {
+  const lit = [];
+  for (let y = Math.round(bbox.y1); y < Math.min(h, bbox.y1 + bbox.bh * 0.25); y++) for (let x = Math.max(0, bbox.x0); x <= Math.min(w - 1, bbox.x1); x += 3) {
+    const i = y * w + x; if (v[i] || baseDark[i] || A[i * 4 + 3] > 0) continue; lit.push(luma(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]));
+  }
+  lit.sort((p, q) => p - q);
+  return lit.length > 100 ? lit[Math.floor(lit.length * 0.6)] : 160;
+}
+
+/** Small ground fragments left behind by the ground correction: pixels our outline keeps but the independent outline
+ *  rejects (ref < 64), in the lower half, not on a tyre, that touch removed ground and match its colour within a
+ *  looser tolerance. Each fragment must be small (< 0.5% of the vehicle). */
+export function groundSpeckles({ v, rgb, w, h, ref, removed, feet, bbox }) {
+  const n = w * h, mask = new Uint8Array(n);
+  const L = [], a1 = [], b1 = [];
+  for (let i = 0; i < n; i += 3) if (removed[i]) { const c = lab(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]); L.push(c[0]); a1.push(c[1]); b1.push(c[2]); }
+  if (L.length < 100) return { mask, count: 0 };
+  const med = (arr) => { const s = [...arr].sort((p, r) => p - r); return s[Math.floor(s.length / 2)]; };
+  const mL = med(L), ma = med(a1), mb = med(b1);
+  const tyre = new Uint8Array(n);
+  for (const f of feet ?? []) { const r = bbox.bh * 0.2, cyy = f.y - bbox.bh * 0.1; for (let y = Math.max(0, Math.round(cyy - r)); y < Math.min(h, cyy + r); y++) for (let x = Math.max(0, Math.round(f.x - r)); x < Math.min(w, f.x + r); x++) if ((x - f.x) ** 2 + (y - cyy) ** 2 < r * r) tyre[y * w + x] = 1; }
+  const yMin = Math.round(bbox.y0 + bbox.bh * 0.5);
+  // cand 1: ground-coloured; 2: any colour (accepted only if the fragment is an island enclosed by removed ground)
+  const cand = new Uint8Array(n);
+  for (let y = Math.max(0, yMin); y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; if (v[i] < 128 || removed[i] || ref[i] >= 64) continue;
+    const c = lab(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]), dist = Math.hypot(c[0] - mL, c[1] - ma, c[2] - mb);
+    // around a tyre only clear ground: the second model firmly says "not vehicle" AND it has the ground's colour
+    if (tyre[i]) { // (lit ground is lighter than the shaded ground sampled above: neutral and not tyre-dark also counts)
+      if (ref[i] < 16 && (dist <= 22 || (Math.hypot(c[1], c[2]) < 12 && c[0] > 45))) cand[i] = 1;
+      continue; }
+    cand[i] = dist <= 36 ? 1 : 2;
+  }
+  let vehArea = 0; for (let i = 0; i < n; i++) if (v[i] >= 128) vehArea++;
+  const seen = new Uint8Array(n); let count = 0;
+  // the soft edge Photoroom drew around the ground it kept: partly covered pixels (alpha < 250) within 4 px of the
+  // removed ground that the independent outline rejects. Its colour is the ground's edge, so no colour test.
+  const near = dilate(removed, w, h, 4);
+  for (let y = Math.max(0, yMin); y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; if (!near[i] || removed[i] || v[i] === 0 || v[i] >= 250 || ref[i] >= 64 || tyre[i]) continue;
+    mask[i] = 1; count++;
+  }
+  for (let i = 0; i < n; i++) {
+    if (!cand[i] || seen[i]) continue;
+    const comp = [], st = [i]; seen[i] = 1; let touches = false, enclosed = true, groundCol = 0;
+    while (st.length) { const j = st.pop(); comp.push(j); if (cand[j] === 1) groundCol++; const x = j % w;
+      for (const k of [j - 1, j + 1, j - w, j + w]) { if (k < 0 || k >= n || Math.abs((k % w) - x) > 1) continue;
+        if (removed[k] || v[k] < 16) touches = true; else if (!cand[k]) enclosed = false;
+        if (cand[k] && !seen[k]) { seen[k] = 1; st.push(k); } } }
+    if (!touches || comp.length > vehArea * 0.005) continue;
+    if (!enclosed && groundCol < comp.length * 0.6) continue; // attached to the car and not ground-coloured: keep
+    count += comp.length; for (const j of comp) mask[j] = 1;
+  }
+  return { mask, count };
+}
+
+/** In each column, every vertical run of removed ground takes the shadow darkness found just below it (median of
+ *  the next 6 px that are neither vehicle nor removed). Returns how many pixels were set. */
+export function extendContactShadow(dark, cw, ch, holes, w, h, cx, cy, v = null) {
+  let n = 0;
+  for (let x = 0; x < w; x++) {
+    let y = 0;
+    while (y < h) {
+      if (!holes[y * w + x]) { y++; continue; }
+      let y2 = y; while (y2 < h && holes[y2 * w + x]) y2++;
+      const below = [];
+      for (let k = y2; k < y2 + 60 && below.length < 6; k++) { // skip partly covered edge pixels, take clean floor shadow
+        if (k < h && (holes[k * w + x] || (v && v[k * w + x] > 0))) continue;
+        const ci = (k + cy) * cw + x + cx; if (ci >= 0 && ci < cw * ch) below.push(dark[ci]); }
+      below.sort((a, b) => a - b);
+      const val = below.length ? below[below.length >> 1] : 0;
+      for (let k = y; k < y2; k++) { const ci = (k + cy) * cw + x + cx; if (ci >= 0 && ci < cw * ch && val > dark[ci]) { dark[ci] = val; n++; } }
+      y = y2;
+    }
+  }
+  return n;
+}
+
+/** Photoroom's own contact darkness (90th percentile of the shadow within 3% of the vehicle height below the car's
+ *  lower edge, outside the removed ground), continued into the removed ground with a falloff by the distance below
+ *  the vehicle's lower edge in that column. Only ever darkens the shadow layer. Returns the contact level used. */
+export function contactOcclusion(dark, cw, ch, holes, v, w, h, cx, cy, bbox) {
+  const lower = new Int32Array(w).fill(-1);
+  for (let x = 0; x < w; x++) for (let y = h - 1; y >= 0; y--) if (v[y * w + x] >= 128) { lower[x] = y; break; }
+  const band = Math.max(3, Math.round(bbox.bh * 0.03)), vals = [];
+  for (let x = 0; x < w; x++) { if (lower[x] < 0) continue;
+    for (let y = lower[x] + 1; y <= Math.min(h - 1, lower[x] + band); y++) { const i = y * w + x; if (holes[i]) continue;
+      const ci = (y + cy) * cw + x + cx; if (ci >= 0 && ci < cw * ch && dark[ci] > 0) vals.push(dark[ci]); } }
+  if (vals.length < 50) return 0;
+  vals.sort((a, b) => a - b);
+  const contact = vals[Math.floor(vals.length * 0.9)], fall = Math.max(4, bbox.bh * 0.06);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; if (!holes[i]) continue;
+    // distance below the body: the nearest vehicle pixel above in this column
+    let d = 0; while (y - d - 1 >= 0 && d < fall && !(v[(y - d - 1) * w + x] >= 128)) d++;
+    const f = 1 - smooth(0, fall, d), ci = (y + cy) * cw + x + cx;
+    if (ci >= 0 && ci < cw * ch) dark[ci] = Math.max(dark[ci], Math.round(contact * f));
+  }
+  return contact;
+}
+
+/** Pinholes in the shadow layer (isolated pixels far lighter than their neighbours, left where the vehicle/ground
+ *  split hesitated): set to the median of their 8 neighbours. Lower half of the vehicle and below only; two passes. */
+export function fillPinholes(dark, cw, ch, v, w, h, cx, cy, bbox) {
+  let n = 0; const y0 = Math.max(1, Math.round(bbox.y0 + bbox.bh * 0.5) + cy);
+  for (let pass = 0; pass < 3; pass++) {
+    const src = Uint8Array.from(dark);
+    for (let y = y0; y < ch - 1; y++) for (let x = 1; x < cw - 1; x++) {
+      const px = x - cx, py = y - cy;
+      if (px >= 0 && py >= 0 && px < w && py < h && v[py * w + px] >= 128) continue;
+      const i = y * cw + x, nb = [src[i - cw - 1], src[i - cw], src[i - cw + 1], src[i - 1], src[i + 1], src[i + cw - 1], src[i + cw], src[i + cw + 1]].sort((a, b) => a - b);
+      const med = (nb[3] + nb[4]) >> 1;
+      if (med >= 12 && src[i] < med * 0.6) { dark[i] = med; n++; }
+    }
+  }
+  return n;
+}
+
+/** Fills the shadow inside "holes" (photo coordinates, offset cx/cy on the shadow canvas) with the surrounding shadow:
+ *  normalized convolution on a reduced grid (box blur of value*weight / blur of weight), then a feathered blend at
+ *  the hole's edge so there is no seam. Only the shadow layer changes. */
+export function fillShadowHoles(dark, cw, ch, holes, w, h, cx, cy, radius, vehicle = null, useHoleValues = false) {
+  const f = Math.max(1, Math.round(radius / 6)), gw = Math.ceil(cw / f), gh = Math.ceil(ch / f);
+  const hole = new Uint8Array(cw * ch), skip = new Uint8Array(cw * ch); // skip: vehicle pixels carry no shadow information
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const ci = (y + cy) * cw + x + cx; if (ci < 0 || ci >= cw * ch) continue;
+    if (holes[y * w + x]) hole[ci] = 1; else if (vehicle && vehicle[y * w + x] >= 128) skip[ci] = 1; }
+  const val = new Float32Array(gw * gh), wt = new Float32Array(gw * gh), hg = new Float32Array(gw * gh);
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const i = y * cw + x, g = ((y / f) | 0) * gw + ((x / f) | 0);
+    if (hole[i] && !useHoleValues) hg[g] += 1; else if (!skip[i]) { if (hole[i]) hg[g] += 1; val[g] += dark[i]; wt[g] += 1; } }
+  const r = Math.max(2, Math.round(radius / f));
+  const blur = (a) => { // separable box blur, applied twice (close to gaussian)
+    let src = a;
+    for (let pass = 0; pass < 2; pass++) {
+      const t = new Float32Array(gw * gh), o = new Float32Array(gw * gh);
+      for (let y = 0; y < gh; y++) { let s = 0; for (let x = -r; x <= r; x++) s += src[y * gw + Math.min(gw - 1, Math.max(0, x))];
+        for (let x = 0; x < gw; x++) { t[y * gw + x] = s; s += src[y * gw + Math.min(gw - 1, x + r + 1)] - src[y * gw + Math.max(0, x - r)]; } }
+      for (let x = 0; x < gw; x++) { let s = 0; for (let y = -r; y <= r; y++) s += t[Math.min(gh - 1, Math.max(0, y)) * gw + x];
+        for (let y = 0; y < gh; y++) { o[y * gw + x] = s; s += t[Math.min(gh - 1, y + r + 1) * gw + x] - t[Math.max(0, y - r) * gw + x]; } }
+      src = o;
+    }
+    return src;
+  };
+  const bv = blur(val), bw2 = blur(wt), bh2 = blur(hg);
+  const at = (arr, x, y) => { // bilinear sample of the grid
+    const gx = Math.min(gw - 1.001, Math.max(0, x / f - 0.5)), gy = Math.min(gh - 1.001, Math.max(0, y / f - 0.5));
+    const x0 = gx | 0, y0 = gy | 0, tx = gx - x0, ty = gy - y0, i = y0 * gw + x0;
+    return arr[i] * (1 - tx) * (1 - ty) + arr[i + 1] * tx * (1 - ty) + arr[i + gw] * (1 - tx) * ty + arr[i + gw + 1] * tx * ty;
+  };
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+    const i = y * cw + x, holeShare = at(bh2, x, y) / Math.max(1e-3, at(bh2, x, y) + at(bw2, x, y));
+    if (skip[i] || (!hole[i] && holeShare < 0.02)) continue;
+    const fill = at(bw2, x, y) > 1e-3 ? at(bv, x, y) / at(bw2, x, y) : dark[i];
+    const k = hole[i] ? 1 : Math.min(1, holeShare * 2); // feather just outside the hole
+    dark[i] = Math.round(dark[i] * (1 - k) + fill * k);
+  }
+}
+
 /** Where a shadow was cut off by the edge of what Photoroom saw, fade it out instead of a hard line (background
  *  only; the vehicle is never touched). Returns the faded sides. */
 function fadeClippedShadow(dark, cw, ch, frac = 0.08) {
@@ -1055,35 +1213,55 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
   if (!ref && corrections?.fringe !== false) flag("ground_check_unavailable", "warning", "No independent second segmentation: ground under the car was not checked");
   report.fringe = fr?.stats ?? { disabled: true };
   if (fr && /not applied/.test(fr.stats.reason)) flag("fringe_review", "warning", "Possible ground under the car, but too large to remove safely: kept, please review");
+  if (fr?.stats.applied && ref && corrections?.speckles !== false) {
+    // leftover ground specks next to what was removed: the independent outline also says "not vehicle", they touch the
+    // removed ground and have its colour (looser tolerance). Never tyres, never anything the second model keeps.
+    const extra = groundSpeckles({ v, rgb, w, h, ref, removed: fr.removed, feet: geoV.feet, bbox: geoV.bbox });
+    fr.stats.speckles = extra.count;
+    for (let i = 0; i < w * h; i++) if (extra.mask[i]) { fr.removed[i] = 1; fr.stats.removed++; }
+  }
   if (fr?.stats.applied) {
-    // the removed ground was ground in the car's own shade: keep that shade as SHADOW (its darkness relative to the
-    // lit ground nearby), without the ground's texture. Nothing new is invented: the shade is the photo's own.
-    const lit = [];
-    for (let y = Math.round(geoV.bbox.y1); y < Math.min(h, geoV.bbox.y1 + geoV.bbox.bh * 0.25); y++) for (let x = Math.max(0, geoV.bbox.x0); x <= Math.min(w - 1, geoV.bbox.x1); x += 3) {
-      const i = y * w + x; if (v[i] || base.dark[i] || (A[i * 4 + 3] > 0)) continue; lit.push(luma(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]));
+    const removedHere = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) if (fr.removed[i]) { removedHere[i] = 1; v[i] = 0; }
+    if (corrections?.groundShade === "photo") {
+      // v4 behaviour (revert option): the photo's own shade, smoothed. Hard-edged when the photo had sunlight.
+      const Llit = litGround(v, rgb, A, base.dark, w, h, geoV.bbox);
+      fr.stats.litGroundLuma = Math.round(Llit); fr.stats.shade = "photo";
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!removedHere[i]) continue;
+        const ci = (y + cy) * cw + x + cx; const sh = Math.min(1, Math.max(0, 1 - luma(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]) / Llit));
+        if (ci >= 0 && ci < cw * ch) dark[ci] = Math.max(dark[ci], Math.round(sh * 255)); }
+    } else {
+      // v5: the removed ground gets PHOTOROOM's shadow, continued smoothly from around it (normalized convolution of
+      // the shadow outside the removed area), so the chosen shadow style holds everywhere and no sun shade is copied.
+      fr.stats.shade = "photoroom";
+      // Photoroom took that ground for part of the car, so ITS contact shadow starts right below the removed ground:
+      // carry that contact shadow up to the real lower edge of the car (column by column), then smooth.
+      fr.stats.extended = extendContactShadow(dark, cw, ch, removedHere, w, h, cx, cy, v);
+      fillShadowHoles(dark, cw, ch, removedHere, w, h, cx, cy, Math.max(6, Math.round(geoV.bbox.bw * 0.03)), v, true);
     }
-    lit.sort((p, q) => p - q);
-    const Llit = lit.length > 100 ? lit[Math.floor(lit.length * 0.6)] : 160;
-    fr.stats.litGroundLuma = Math.round(Llit);
-    const shade = new Float32Array(w * h);
-    for (let i = 0; i < w * h; i++) if (fr.removed[i]) shade[i] = Math.min(1, Math.max(0, 1 - luma(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]) / Llit));
-    // smooth the shade inside the removed area (removes the asphalt texture, keeps the shape)
-    const r = 4, sm = new Float32Array(w * h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x; if (!fr.removed[i]) continue;
-      let s2 = 0, n = 0;
-      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
-        const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-        const j = yy * w + xx; if (fr.removed[j]) { s2 += shade[j]; n++; }
-      }
-      sm[i] = n ? s2 / n : shade[i];
-    }
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x; if (!fr.removed[i]) continue;
-      v[i] = 0;
-      const ci = (y + cy) * cw + x + cx;
-      if (ci >= 0 && ci < cw * ch) dark[ci] = Math.max(dark[ci], Math.round(sm[i] * 255));
-    }
+    fr.stats.pinholes = fillPinholes(dark, cw, ch, v, w, h, cx, cy, geoV.bbox);
+  }
+  if (!geoV.empty && corrections?.edgeShadow !== false) {
+    // soft (partly covered) outline pixels in the lower half get no shadow from the split, so the floor seen through
+    // them would be unshaded: a light halo around tyres and sills. Give them the shadow around them.
+    const soft = new Uint8Array(w * h); let ns = 0, nConv = 0;
+    const yS = Math.round(geoV.bbox.y0 + geoV.bbox.bh * 0.5);
+    if (ref) for (let y = Math.max(0, yS); y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x;
+      // Photoroom only half-covered it AND the second model says firmly "not vehicle": Photoroom's dark shadow drawn
+      // over equally dark ground (the split cannot tell them apart by colour). It becomes shadow, not vehicle.
+      if (v[i] > 0 && v[i] < 250 && ref[i] < 16) { const ci = (y + cy) * cw + x + cx;
+        if (ci >= 0 && ci < cw * ch) dark[ci] = Math.max(dark[ci], Math.round(A[i * 4 + 3] * (1 - luma(A[i * 4], A[i * 4 + 1], A[i * 4 + 2]) / 255)));
+        v[i] = 0; nConv++; soft[i] = 2; } }
+    report.shadowNotVehicle = nConv;
+    for (let y = Math.max(0, yS); y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x;
+      if (v[i] > 0 && v[i] < 250) { const ci = (y + cy) * cw + x + cx; if (ci >= 0 && ci < cw * ch && dark[ci] === 0) { soft[i] = 1; ns++; } } }
+    if (ns) { const only = soft.map((t) => (t === 1 ? 1 : 0)); fillShadowHoles(dark, cw, ch, only, w, h, cx, cy, Math.max(4, Math.round(geoV.bbox.bw * 0.01)), v); }
+    report.edgeShadowPixels = ns;
+    // blend the seams between Photoroom's own shadow and every corrected area (removed ground, converted pixels)
+    const changed = new Uint8Array(w * h); let nc = 0;
+    for (let i = 0; i < w * h; i++) if (soft[i] || fr?.removed?.[i]) { changed[i] = 1; nc++; }
+    if (nc) { const near = dilate(changed, w, h, Math.max(6, Math.round(geoV.bbox.bw * 0.015)));
+      for (let i = 0; i < w * h; i++) if (v[i] >= 128) near[i] = 0;
+      fillShadowHoles(dark, cw, ch, near, w, h, cx, cy, Math.max(6, Math.round(geoV.bbox.bw * 0.015)), v, true); }
   }
   report.fadedShadowSides = fadeClippedShadow(dark, cw, ch);
   if (report.fadedShadowSides.length) flag("shadow_clipped", "warning", `Photoroom's shadow reached the ${report.fadedShadowSides.join(", ")} edge of what it was sent; faded out there (padding avoids this)`);

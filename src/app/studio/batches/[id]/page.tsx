@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { freeCallsToday } from "@/lib/spend";
-import { approveBatch, approveLiveTrialBatch, declineBatch, rerunLiveAnalysis } from "../../actions";
+import { approveBatch, approveLiveTrialBatch, declineBatch, rerunLiveAnalysis, rerunStyleAnalysis } from "../../actions";
 import { liveState, plannedCalls } from "@/lib/photo/live-trial";
 import { limits } from "@/lib/spend";
 import { UNKNOWN_PLAN_EXCEPTION_BATCHES } from "@/lib/providers/photoroom-live";
@@ -67,6 +67,10 @@ export default async function Batch({ params }: { params: Promise<{ id: string }
         </Card>
       </div>
       {b.operations.some((o) => o.startsWith("shadow_style:")) && <ShadowGrid batchId={b.id} photos={photos} styles={b.operations.filter((o) => o.startsWith("shadow_style:")).map((o) => o.slice(13))} />}
+      {b.operations.some((o) => o.startsWith("style_test:")) && b.status !== "pending" && <form action={rerunStyleAnalysis} style={{ margin: "12px 0" }}>
+        <input type="hidden" name="id" value={b.id} />
+        <button title="Uses the Photoroom results already saved; nothing is sent">Rebuild these results with the current engine ($0)</button>
+        <span className="small muted"> Earlier results are kept; the grid shows the newest.</span></form>}
       {b.operations.some((o) => o.startsWith("style_test:")) && <StyleGrid batchId={b.id} photos={photos} styles={b.operations.filter((o) => o.startsWith("style_test:")).map((o) => o.slice(11))} />}
       <div style={{ marginTop: 16 }}>
         <Card title="Photos in this batch">
@@ -189,7 +193,7 @@ async function ShadowGrid({ batchId, photos, styles }: { batchId: string; photos
 /** Shadow-style test results in AutoStudio's studios: rows = photos, columns = styles, for the chosen studio. */
 async function StyleGrid({ batchId, photos, styles }: { batchId: string; photos: { id: string; original_name: string; original_path: string }[]; styles: string[] }) {
   const vs = await (await db()).query<{ photo_id: string; path: string; params: { shadowStyle?: string; background?: string } }>(
-    "SELECT photo_id, path, params FROM photo_versions WHERE provider = 'hybrid-photoroom-shadow' AND params->>'batchId' = $1", [batchId]);
+    "SELECT photo_id, path, params FROM photo_versions WHERE provider = 'hybrid-photoroom-shadow' AND params->>'batchId' = $1 ORDER BY created_at DESC", [batchId]);
   if (!vs.length) return null;
   const studios = [...new Set(vs.map((v) => v.params.background).filter(Boolean))] as string[];
   return (<>{studios.map((st) => (
