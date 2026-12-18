@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { stats } from "@/lib/jobs/queue";
 import { isSet, photoroomIsSandbox } from "@/lib/env";
 import { freeCallsToday } from "@/lib/spend";
-import { importDealerLotLibrary, importTestPhotos, prepareBatch, prepareLiveTrialBatch, prepareShadowStyleBatch, rescreenAll, setShadowStyle } from "./actions";
+import { importDealerLotLibrary, importTestPhotos, prepareBatch, prepareLiveTrialBatch, prepareSandboxTestBatch, prepareShadowStyleBatch, rescreenAll, setShadowStyle } from "./actions";
+import { ENVIRONMENTS } from "@/lib/providers/photoroom";
 import { SHADOW_STYLES } from "@/lib/providers/photoroom";
 import { SelectAll } from "./select-all";
 import { SCREEN_TEXT, type Screening } from "@/lib/photo/screening";
@@ -14,15 +15,15 @@ const BASIS: Record<string, string> = {
   dealer_provided_folder: "Dealer provided the files",
 };
 
-export default async function Studio({ searchParams }: { searchParams: Promise<{ tag?: string; check?: string }> }) {
+export default async function Studio({ searchParams }: { searchParams: Promise<{ tag?: string; check?: string; cat?: string }> }) {
   const sp = await searchParams;
   (await import("@/lib/secrets-store")).reloadEnvValue("PHOTOROOM_API_KEY");
   (await import("@/lib/secrets-store")).reloadEnvValue("PHOTOROOM_LIVE_TRIAL_KEY");
   const d = await db();
   const [photos, batches, jobs, used, versions] = await Promise.all([
     d.query<{ id: string; original_name: string; original_path: string; tags: string[]; status: string; authorization_basis: string;
-      masked: boolean; versions: number; deliverable: number; approved: number; screening: Screening | null }>(
-      `SELECT p.id, p.original_name, p.original_path, p.tags, p.status, p.authorization_basis, p.screening,
+      masked: boolean; versions: number; deliverable: number; approved: number; screening: Screening | null; category: string | null }>(
+      `SELECT p.id, p.original_name, p.original_path, p.tags, p.status, p.authorization_basis, p.screening, p.category,
          EXISTS (SELECT 1 FROM masks m WHERE m.photo_id = p.id) masked,
          (SELECT count(*)::int FROM photo_versions v WHERE v.photo_id = p.id) versions,
          (SELECT count(*)::int FROM photo_versions v WHERE v.photo_id = p.id AND NOT v.sandbox) deliverable,
@@ -46,10 +47,14 @@ export default async function Studio({ searchParams }: { searchParams: Promise<{
     ["Colour", ["black", "dark", "white", "silver", "grey", "red", "blue", "green"]],
     ["Angle", ["front left", "front right", "rear left", "rear right", "multi-angle set"]],
     ["Resolution", ["5000px+", "3000-4999px", "under 3000px"]]];
-  const shown = photos.filter((p) => (!sp.tag || p.tags.includes(sp.tag)) && (!sp.check || (p.screening?.verdict ?? "unchecked") === sp.check));
-  const link = (q: { tag?: string; check?: string }) => {
-    const u = new URLSearchParams(); const t = "tag" in q ? q.tag : sp.tag, c = "check" in q ? q.check : sp.check;
-    if (t) u.set("tag", t); if (c) u.set("check", c);
+  const catOf = (p: { category: string | null; screening: Screening | null }) => p.category
+    ?? (p.screening ? ({ retake: "unsuitable", review: "challenging", suitable: "standard" } as const)[p.screening.verdict] : "unsorted");
+  const catCount = (c: string) => photos.filter((p) => catOf(p) === c).length;
+  const shown = photos.filter((p) => (!sp.tag || p.tags.includes(sp.tag)) && (!sp.check || (p.screening?.verdict ?? "unchecked") === sp.check)
+    && (!sp.cat || catOf(p) === sp.cat));
+  const link = (q: { tag?: string; check?: string; cat?: string }) => {
+    const u = new URLSearchParams(); const t = "tag" in q ? q.tag : sp.tag, c = "check" in q ? q.check : sp.check, k = "cat" in q ? q.cat : sp.cat;
+    if (t) u.set("tag", t); if (c) u.set("check", c); if (k) u.set("cat", k);
     return `/studio${u.size ? `?${u}` : ""}`;
   };
   return (
@@ -93,10 +98,12 @@ export default async function Studio({ searchParams }: { searchParams: Promise<{
               const present = tags.filter((t) => tagCounts.has(t));
               return present.length ? <div key={g}><b>{g}:</b> {present.map((t) => <Link key={t} href={link({ tag: sp.tag === t ? undefined : t })} style={{ marginRight: 8, fontWeight: sp.tag === t ? 700 : 400 }}>{t} ({tagCounts.get(t)})</Link>)}</div> : null;
             })}
+            <div><b>Category:</b> {(["standard", "challenging", "unsuitable", "unsorted"] as const).map((c) => (
+              <Link key={c} href={link({ cat: sp.cat === c ? undefined : c })} style={{ marginRight: 8, fontWeight: sp.cat === c ? 700 : 400 }}>{c === "unsuitable" ? "unsuitable original" : c} ({catCount(c)})</Link>))}</div>
             <div><b>Photo check:</b> {(["suitable", "review", "retake", "unchecked"] as const).map((c) => (
               <Link key={c} href={link({ check: sp.check === c ? undefined : c })} style={{ marginRight: 8, fontWeight: sp.check === c ? 700 : 400 }}>
                 {c === "unchecked" ? "not checked" : c === "review" ? "to check" : c} ({count(c)})</Link>))}
-              {(sp.tag || sp.check) && <Link href="/studio">show all</Link>}</div>
+              {(sp.tag || sp.check || sp.cat) && <Link href="/studio">show all</Link>}</div>
           </div>
           {photos.length ? (
             <form action={prepareBatch}>
@@ -120,6 +127,12 @@ export default async function Studio({ searchParams }: { searchParams: Promise<{
                 <summary className="small"><b>Testing tools</b> (technical: comparisons, live trial, shadow styles)</summary>
                 <div style={{ marginTop: 10 }}>
                   <label className="row small"><input type="checkbox" name="ai_shadow" /> With the check, also try Photoroom&apos;s older AI soft shadow on our gray studio (1 extra free call per photo)</label>
+                  <div style={{ marginTop: 8 }}>
+                    <label className="row small"><input type="checkbox" name="full_test" /> Full pipeline test (same request as live processing, watermarked)</label>
+                    <div className="small">Photoroom AI environments: {Object.entries(ENVIRONMENTS).map(([k, e]) => (
+                      <label key={k} style={{ marginRight: 10, whiteSpace: "nowrap" }}><input type="checkbox" name="environment" value={k} /> {e.label}</label>))}</div>
+                    <button formAction={prepareSandboxTestBatch} disabled={!prReady} style={{ marginTop: 6 }}>Prepare free sandbox test of the selected photos…</button>
+                  </div>
                   <div className="row" style={{ marginTop: 8 }}>
                     <button formAction={prepareShadowStyleBatch} disabled={!prReady}>Compare Photoroom shadow styles on selected photos (free, {Object.keys(SHADOW_STYLES).length} per photo)…</button>
                   </div>
@@ -160,7 +173,7 @@ export default async function Studio({ searchParams }: { searchParams: Promise<{
             <p className="small">{jobs.running} running · {jobs.queued} waiting · {jobs.failed} failed · <b>{versions[0].n}</b> results made</p>
             <p className="small">Free sandbox calls used today: <b>{used}</b> of 100{prReady ? "" : " (no sandbox key)"}.</p>
             <form action={rescreenAll}><button>Re-run the free photo check on all photos ($0)</button></form>
-            <p className="small"><Link href="/studio/report">Test report →</Link></p>
+            <p className="small"><Link href="/studio/report">Test report →</Link> · <Link href="/studio/profiles">Photography versions (AutoLearn) →</Link></p>
           </Card>
         </div>
         {batches.length > 0 && (

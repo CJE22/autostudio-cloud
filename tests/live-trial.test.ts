@@ -344,3 +344,14 @@ describe("Photoroom shadow styles (documented settings only)", () => {
     expect(stepRequest("hd_shadow_padded", { width: 1920, height: 1280 }).fields["shadow.softnessOverride"]).toBeUndefined();
   });
 });
+
+describe("photography versions (AutoLearn)", () => {
+  it("refuses to activate a draft before validation on new photos, and allows going back", async () => {
+    const { activate, activeProfile, validationProblems } = await import("@/lib/photo/profiles");
+    expect((await activeProfile(db)).version).toBe(4);
+    await expect(activate(db, 5)).rejects.toThrow(/at least 4 validation photos/);
+    expect(validationProblems({ design_photo_ids: ["a"] } as never, { photoIds: ["a", "b", "c", "d", "e"], approved: 5, rejected: 0, regressionChecked: 0, regressionFailed: 0, by: "x", at: "" })).toEqual([]);
+    expect(validationProblems({ design_photo_ids: ["a", "b"] } as never, { photoIds: ["a", "b", "c", "d"], approved: 4, rejected: 0, regressionChecked: 0, regressionFailed: 0, by: "x", at: "" })[0]).toMatch(/at least 4/);
+    expect(validationProblems({ design_photo_ids: [] } as never, { photoIds: ["a", "b", "c", "d"], approved: 4, rejected: 0, regressionChecked: 1, regressionFailed: 1, by: "x", at: "" })[0]).toMatch(/came back/);
+  });
+});

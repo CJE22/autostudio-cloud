@@ -112,7 +112,18 @@ export async function reviewVersion(form: FormData) {
   const d = await db();
   await d.query("INSERT INTO version_reviews (version_id, reviewer, verdict, flaws, note) VALUES ($1, $2, $3, $4, $5)", [id, reviewer, verdict, flaws, note]);
   if (verdict === "unacceptable") await d.query("UPDATE photo_versions SET review = 'rejected', reviewed_at = now() WHERE id = $1", [id]);
+  if (verdict === "acceptable") await d.query("UPDATE photo_versions SET review = 'approved', reviewed_at = now() WHERE id = $1", [id]);
   const p = await d.query<{ photo_id: string }>("SELECT photo_id FROM photo_versions WHERE id = $1", [id]);
+  // AutoLearn memory: a mistake you rejected earlier on this photo and now see fixed becomes a regression case;
+  // every future profile must keep it fixed before it can be activated
+  if (verdict === "acceptable" && p[0]) {
+    const bad = await d.query<{ version_id: string; flaws: string[]; note: string | null }>(
+      `SELECT r.version_id, r.flaws, r.note FROM version_reviews r JOIN photo_versions v ON v.id = r.version_id
+       WHERE v.photo_id = $1 AND r.verdict <> 'acceptable' AND r.version_id <> $2
+         AND NOT EXISTS (SELECT 1 FROM regression_cases c WHERE c.bad_version_id = r.version_id) ORDER BY r.created_at DESC LIMIT 1`, [p[0].photo_id, id]);
+    if (bad[0]) await d.query("INSERT INTO regression_cases (photo_id, flaws, note, bad_version_id, fixed_version_id) VALUES ($1, $2, $3, $4, $5)",
+      [p[0].photo_id, bad[0].flaws, bad[0].note, bad[0].version_id, id]);
+  }
   revalidatePath(`/studio/photos/${p[0]?.photo_id}`); revalidatePath("/studio/report");
 }
 
@@ -232,4 +243,63 @@ export async function importDealerLotLibrary() {
   await d.query("INSERT INTO notifications (level, title, body, link) VALUES ($1, $2, $3, '/studio')",
     [r.failed.length ? "attention" : "info", `Dealer-lot library: ${r.added} added, ${r.existing} already here`, r.failed.length ? `${r.failed.length} could not be downloaded or did not match: ${r.failed.slice(0, 5).join("; ")}` : null]);
   revalidatePath("/studio");
+}
+
+/** Free sandbox test batch: full pipeline (same request as live, watermarked) and/or Photoroom AI environments. */
+export async function prepareSandboxTestBatch(form: FormData) {
+  const { ENVIRONMENTS } = await import("@/lib/providers/photoroom");
+  const ids = form.getAll("photo").map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x));
+  if (!ids.length) throw new Error("Select at least one photo.");
+  const full = form.get("full_test") === "on";
+  const envs = form.getAll("environment").map(String).filter((e) => ENVIRONMENTS[e]);
+  if (!full && !envs.length) throw new Error("Choose the full pipeline test and/or at least one environment.");
+  const d = await db();
+  const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
+  const ok: string[] = [];
+  for (const p of photos) if ((await externalAllowed(d, p)).ok && p.screening?.verdict !== "retake") ok.push(p.id);
+  if (!ok.length) throw new Error("None of the selected photos can be used (not authorized for outside services, or marked Retake).");
+  const masked = await d.query<{ photo_id: string }>("SELECT photo_id FROM masks WHERE provider = 'photoroom' AND photo_id = ANY($1::uuid[])", [ok]);
+  const ops = ["segment", ...(full ? ["full_test"] : []), ...envs.map((e) => `environment:${e}`)];
+  const calls = ok.length - masked.length + ok.length * (ops.length - 1);
+  if (calls > 100) throw new Error(`That is ${calls} free calls; the sandbox allows 100 a day. Select fewer photos or environments.`);
+  const r = await d.query<{ id: string }>(
+    "INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id",
+    [ok, ops, calls, photoroomIsSandbox()]);
+  await audit("batch.prepared", r[0].id, { photos: ok.length, calls, kind: "sandbox_test", ops });
+  redirect(`/studio/batches/${r[0].id}`);
+}
+
+/** Renders a draft profile on photos that already have Photoroom data ($0, local only), next to the active profile. */
+export async function renderProfile(form: FormData) {
+  const version = Number(form.get("version"));
+  const d = await db();
+  const ids = form.getAll("photo").map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x));
+  const rows = await d.query<{ photo_id: string; batch_id: string }>(
+    `SELECT DISTINCT ON (photo_id) photo_id, params->>'batchId' batch_id FROM photo_versions
+     WHERE provider IN ('photoroom-live-hd-shadow-padded', 'photoroom-sandbox-hd-shadow-padded', 'photoroom-live-hd-shadow-transparent')
+       ${ids.length ? "AND photo_id = ANY($1::uuid[])" : ""} ORDER BY photo_id, (provider LIKE 'photoroom-live-%') DESC, created_at DESC`, ids.length ? [ids] : []);
+  const run = Date.now();
+  for (const r of rows) await enqueue(d, "photo.live_analysis", { batchId: r.batch_id, photoId: r.photo_id, run, profileVersion: version },
+    { key: `profile:${version}:${r.photo_id}:${run}`, maxAttempts: 1 });
+  await audit("profile.render", String(version), { photos: rows.length });
+  revalidatePath("/studio/profiles");
+}
+
+/** Activates a profile: a draft only after validation (see profiles page); an earlier profile at any time (undo). */
+export async function activateProfile(form: FormData) {
+  const { activate } = await import("@/lib/photo/profiles");
+  const v = Number(form.get("version"));
+  await activate(await db(), v);
+  await audit("profile.activate", String(v), {});
+  revalidatePath("/studio/profiles"); revalidatePath("/studio");
+}
+
+/** Your category for a photo (overrides the automatic one) and whether the free photo check judged it correctly. */
+export async function setPhotoCategory(form: FormData) {
+  const id = String(form.get("photo")), cat = String(form.get("category") ?? "");
+  const fb = String(form.get("screening_feedback") ?? "");
+  const d = await db();
+  if (cat) await d.query("UPDATE photos SET category = $2 WHERE id = $1", [id, cat === "auto" ? null : cat]);
+  if (fb) await d.query("UPDATE photos SET screening_feedback = $2 WHERE id = $1", [id, fb === "clear" ? null : fb]);
+  revalidatePath(`/studio/photos/${id}`); revalidatePath("/studio");
 }

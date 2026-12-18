@@ -3,7 +3,7 @@ import path from "node:path";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { FLAWS } from "@/lib/photo/flaws";
-import { rebuildWithoutCorrection, reviewVersion } from "../../actions";
+import { rebuildWithoutCorrection, reviewVersion, setPhotoCategory } from "../../actions";
 import { Compare } from "../../compare";
 import { Badge, Card, Empty, Page } from "../../../ui";
 import { SCREEN_TEXT, type Screening } from "@/lib/photo/screening";
@@ -18,7 +18,7 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const d = await db();
   const p = (await d.query<{ id: string; original_name: string; original_path: string; width: number; height: number; tags: string[];
-    attribution: string | null; authorization_basis: string; status: string; screening: Screening | null }>("SELECT * FROM photos WHERE id = $1", [id]))[0];
+    attribution: string | null; authorization_basis: string; status: string; screening: Screening | null; category: string | null; screening_feedback: string | null }>("SELECT * FROM photos WHERE id = $1", [id]))[0];
   if (!p) notFound();
   const [masks, versions, reviews] = await Promise.all([
     d.query<{ provider: string; path: string; sandbox: boolean; uncertainty: string | null }>("SELECT provider, path, sandbox, uncertainty FROM masks WHERE photo_id = $1 ORDER BY created_at", [id]),
@@ -142,7 +142,7 @@ function pickBest(vs: V[]): V | null {
     ?? real.find((v) => v.provider === "hybrid-photoroom-shadow") ?? real[0] ?? null;
 }
 
-function SimpleView({ p, best, reviews }: { p: { id: string; original_path: string; width: number; height: number; screening: Screening | null };
+function SimpleView({ p, best, reviews }: { p: { id: string; original_path: string; width: number; height: number; screening: Screening | null; category: string | null; screening_feedback: string | null };
   best: V | null; reviews: { version_id: string; verdict: string; created_at: string }[] }) {
   const s = p.screening;
   const photoIssues = s?.issues ?? [];
@@ -159,6 +159,17 @@ function SimpleView({ p, best, reviews }: { p: { id: string; original_path: stri
         {photoIssues.length > 0 && <ul className="small">{photoIssues.map((i, k) => <li key={k}><Badge tone={i.severity === "retake" ? "bad" : "warn"}>{i.severity === "retake" ? "retake" : "check"}</Badge> {i.label}</li>)}</ul>}
         {s?.verdict === "retake" && <p className="small">This is a problem with the original photo, not with editing: it cannot be fixed without inventing parts of the vehicle. Please retake the photo.</p>}
         <img src={`/api/files/${p.original_path}?w=1200`} alt="Original" style={{ width: "100%", borderRadius: 8, marginTop: 6 }} />
+        <form action={setPhotoCategory} className="row small" style={{ marginTop: 6, flexWrap: "wrap" }}>
+          <input type="hidden" name="photo" value={p.id} />
+          <span>Category:</span>
+          <select name="category" defaultValue={p.category ?? "auto"}>
+            <option value="auto">automatic (from the photo check)</option><option value="standard">standard</option>
+            <option value="challenging">challenging</option><option value="unsuitable">unsuitable original</option></select>
+          {s && <><span>Was the photo check right?</span>
+            <select name="screening_feedback" defaultValue={p.screening_feedback ?? "clear"}>
+              <option value="clear">not answered</option><option value="correct">yes</option><option value="wrong">no</option></select></>}
+          <button>Save</button>
+        </form>
       </Card>
       <Card title="Studio result">
         {best ? (<>

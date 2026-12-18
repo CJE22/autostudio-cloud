@@ -282,3 +282,42 @@ describe("source-photo screening (before any paid credit)", () => {
     expect(engine.screenPhoto(scene({ small: true })).issues.map((i: { code: string }) => i.code)).toContain("low_resolution");
   });
 });
+
+describe("AI environments: the original vehicle is put back into Photoroom's environment", () => {
+  it("copies every solid vehicle pixel from the original and frames it", async () => {
+    const fs = await import("node:fs"), os = await import("node:os"), path = await import("node:path"), sharp = (await import("sharp")).default;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "env-"));
+    const w = 1200, h = 800, rgb = Buffer.alloc(w * h * 3), m = Buffer.alloc(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, car = x > 250 && x < 950 && y > 300 && y < 620;
+      rgb[i * 3] = car ? 40 + (x % 50) : 120; rgb[i * 3 + 1] = car ? 60 : 130; rgb[i * 3 + 2] = car ? 90 + (y % 30) : 140;
+      if (car) m[i] = 255;
+    }
+    await sharp(rgb, { raw: { width: w, height: h, channels: 3 } }).png().toFile(path.join(dir, "o.png"));
+    await sharp(m, { raw: { width: w, height: h, channels: 1 } }).png().toFile(path.join(dir, "m.png"));
+    const pad = 0.12, PW = Math.round(w / (1 - 2 * pad)), PH = Math.round(h / (1 - 2 * pad));
+    await sharp({ create: { width: PW, height: PH, channels: 3, background: { r: 200, g: 10, b: 10 } } }).png().toFile(path.join(dir, "p.png"));
+    const r = await engine.composeOnProvided({ originalPath: path.join(dir, "o.png"), maskPath: path.join(dir, "m.png"), providedPath: path.join(dir, "p.png"),
+      padding: pad, outDir: path.join(dir, "out"), frameOpts: { fill: 0.86 } });
+    expect(r.preservation.preserved).toBe(r.preservation.vehiclePixels);
+    const out = await sharp(r.file).raw().toBuffer({ resolveWithObject: true });
+    const { ox, oy } = r.frame;
+    const at = (x: number, y: number) => { const i = ((y - oy) * out.info.width + (x - ox)) * 3; return [out.data[i], out.data[i + 1], out.data[i + 2]]; };
+    expect(at(600, 450)[1]).toBeGreaterThan(50); // vehicle (original), not the red environment
+    expect(at(600, 450)[1]).toBeLessThan(70);
+    expect(at(ox + 3, oy + 3)[0]).toBeGreaterThan(180); // environment around it
+  });
+});
+
+describe("textured studio environments", () => {
+  it("renders the soft gray booth deterministically with texture", () => {
+    const geo = { bbox: { x0: 100, y0: 100, x1: 900, y1: 500, bw: 800, bh: 400 }, feet: [{ x: 300, y: 500 }, { x: 700, y: 500 }] };
+    const frame = { ox: 0, oy: 0, W: 1000, H: 750 };
+    const params = { wall: [200, 201, 202], wallTop: [214, 215, 216], floorNear: [150, 151, 153], floorFar: [186, 187, 189], cove: 0.09, texture: { wall: 3, floor: 2.5, scale: 0.012 } };
+    const a = engine.renderStudio(frame, geo, null, params, 7).bg, b = engine.renderStudio(frame, geo, null, params, 7).bg;
+    expect(Array.from(a.slice(0, 300))).toEqual(Array.from(b.slice(0, 300)));
+    let lo = 255, hi = 0; for (let x = 0; x < 1000; x++) { const v = a[(100 * 1000 + x) * 3]; lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    expect(hi - lo).toBeGreaterThan(2); // visible plaster texture on the wall
+    expect(hi - lo).toBeLessThan(30);   // but subtle
+  });
+});

@@ -110,3 +110,44 @@ export async function editShadowStyle(f: typeof fetch, image: Buffer, filename: 
   const res = await post(f, editUrl(), form, { "pr-ai-shadows-model-version": "2026-04-15", "pr-hd-background-removal": "auto" });
   return Buffer.from(await res.arrayBuffer());
 }
+
+// ------------------------------------------------------------------------------------------- AI environments
+/** Photoroom AI Backgrounds presets (documented: background.prompt, background.seed, header pr-ai-background-model-version).
+ *  The vehicle stays where it is in the photo (referenceBox=originalImage, padded canvas); AutoStudio then copies every
+ *  vehicle pixel back from the original. A fixed seed keeps a vehicle's photos in the same environment. */
+export const ENVIRONMENTS: Record<string, { label: string; prompt: string; seed: number }> = {
+  photo_booth: { label: "Dealership photo booth (light gray)", seed: 117879368,
+    prompt: "A professional automotive photography booth: seamless curved light gray wall with a subtle plaster texture, smooth light gray concrete floor, soft even studio lighting from above, clean and empty, photorealistic" },
+  round_booth_tile: { label: "Round booth, tiled floor", seed: 55994449,
+    prompt: "A round car dealership photo booth with curved white walls and a gray and white checkered tile floor, bright even lighting, clean and empty, photorealistic" },
+  modern_studio: { label: "Modern white studio", seed: 48672244,
+    prompt: "A modern minimalist white photo studio cyclorama with a smooth floor and soft overhead lighting, clean and empty, photorealistic" },
+  luxury_showroom: { label: "Luxury showroom", seed: 65080068,
+    prompt: "The interior of an upscale luxury car dealership showroom with a polished light stone floor, floor-to-ceiling glass windows and warm architectural lighting, empty, photorealistic" },
+  outdoor_lot: { label: "Outdoor dealership, overcast", seed: 117879368,
+    prompt: "A clean modern car dealership forecourt on an overcast day, smooth dark asphalt, soft diffuse daylight, a modern glass dealership building softly out of focus in the background, empty, photorealistic" },
+  outdoor_scenic: { label: "Scenic outdoor, golden hour", seed: 55994449,
+    prompt: "An empty scenic road overlook with smooth asphalt and mountains in the distance at golden hour, soft warm light, photorealistic" },
+};
+
+/** SANDBOX padded request: HD background removal + Photoroom AI shadow (chosen style), photo at 1:1 on a larger canvas.
+ *  background: none (transparent PNG), a flat colour, or an AI environment preset. Watermarked, free, test only. */
+export async function sandboxPadded(f: typeof fetch, image: Buffer, filename: string, dims: { width: number; height: number },
+  o: { shadowStyle: string; color?: string; environment?: string }): Promise<{ png: Buffer; padding: number }> {
+  const p = Math.min(0.12, Math.max(0, (5000 / Math.max(dims.width, dims.height) - 1) / 2));
+  const form = new FormData();
+  form.append("imageFile", new Blob([new Uint8Array(image)]), filename);
+  const fields: Record<string, string> = { removeBackground: "true", referenceBox: "originalImage", padding: p.toFixed(3),
+    outputSize: `${Math.round(dims.width / (1 - 2 * p))}x${Math.round(dims.height / (1 - 2 * p))}`, "export.format": "png", ...shadowFields(o.shadowStyle) };
+  const headers: Record<string, string> = { "pr-ai-shadows-model-version": "2026-04-15", "pr-hd-background-removal": "auto" };
+  if (o.color) fields["background.color"] = o.color;
+  if (o.environment) {
+    const e = ENVIRONMENTS[o.environment];
+    if (!e) throw new PhotoroomError(`Unknown environment "${o.environment}".`);
+    fields["background.prompt"] = e.prompt; fields["background.seed"] = String(e.seed);
+    headers["pr-ai-background-model-version"] = "background-studio-beta-2025-03-17";
+  }
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  const res = await post(f, editUrl(), form, headers);
+  return { png: Buffer.from(await res.arrayBuffer()), padding: p };
+}

@@ -8,7 +8,7 @@ import { enqueue } from "@/lib/jobs/queue";
 import { engineCall } from "@/lib/photo/pool";
 import { abs, DIRS, rel, resultDir } from "@/lib/photo/storage";
 import { batchCovers, externalAllowed, type PhotoRow } from "@/lib/photo/policy";
-import { editShadowStyle, editWithAiShadow, PhotoroomError, SHADOW_STYLES, segmentMask } from "@/lib/providers/photoroom";
+import { editShadowStyle, editWithAiShadow, ENVIRONMENTS, PhotoroomError, SHADOW_STYLES, sandboxPadded, segmentMask } from "@/lib/providers/photoroom";
 import { assertAllowed, recordUsage } from "@/lib/spend";
 
 import { PermanentError as PermanentPhotoError } from "@/lib/jobs/errors";
@@ -37,6 +37,8 @@ export const PHOTO_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.live_trial": (ctx) => runLiveTrial(ctx),
   "photo.live_analysis": (ctx) => runLiveAnalysis(ctx),
   "photo.shadow_style": (ctx) => runShadowStyle(ctx),
+  "photo.sandbox_full": (ctx) => runSandboxFull(ctx),
+  "photo.environment": (ctx) => runEnvironment(ctx),
 
   async "photo.screen"({ db, job }) {
     const { photoId } = job.payload as { photoId: string };
@@ -74,6 +76,11 @@ export const PHOTO_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     await enqueue(db, "photo.screen", { photoId }, { key: `screen:${maskId}`, maxAttempts: 2 });
     await queueComposites(db, photoId, maskId);
     const b = await db.query<{ operations: string[] }>("SELECT operations FROM photo_batches WHERE id = $1", [batchId]);
+    for (const op of b[0]?.operations ?? []) {
+      if (op === "full_test") await enqueue(db, "photo.sandbox_full", { batchId, photoId }, { key: `sandbox_full:${batchId}:${photoId}`, maxAttempts: 2 });
+      if (op.startsWith("environment:"))
+        await enqueue(db, "photo.environment", { batchId, photoId, environment: op.slice(12) }, { key: `environment:${batchId}:${photoId}:${op}`, maxAttempts: 2 });
+    }
     for (const op of b[0]?.operations ?? []) if (op.startsWith("shadow_style:"))
       await enqueue(db, "photo.shadow_style", { batchId, photoId, style: op.slice(13) }, { key: `shadow_style:${batchId}:${photoId}:${op}`, maxAttempts: 2 });
     if (b[0]?.operations.includes("edit_ai_shadow")) {
@@ -180,4 +187,80 @@ async function runShadowStyle({ db, job, fetch: f }: Ctx) {
     [versionId, photoId, rel(file), JSON.stringify({ shadowStyle: style, backgroundName: SHADOW_STYLES[style].label, batchId }),
       JSON.stringify({ flags, verdict: "flagged", ms: Date.now() - t0 })]);
   return { versionId };
+}
+
+async function currentStyle(db: Ctx["db"]): Promise<string> {
+  const r = await db.query<{ value: string }>("SELECT value FROM app_settings WHERE key = 'shadow_style'");
+  return typeof r[0]?.value === "string" && SHADOW_STYLES[r[0].value] ? r[0].value : "auto";
+}
+
+/** SANDBOX full pipeline test: the same padded HD cutout + AI shadow request as live processing (watermarked, free),
+ *  then the normal local analysis and studio results (marked sandbox: test only, never deliverable). */
+async function runSandboxFull({ db, job, fetch: f }: Ctx) {
+  const { batchId, photoId } = job.payload as { batchId: string; photoId: string };
+  const p = await photo(db, photoId);
+  await requireApproval(db, batchId, p, "full_test");
+  await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
+  const style = await currentStyle(db);
+  let r: { png: Buffer; padding: number };
+  try {
+    r = await sandboxPadded(f, fs.readFileSync(abs(p.original_path)), p.original_name, { width: Number(p.width), height: Number(p.height) }, { shadowStyle: style });
+    await recordUsage(db, { provider: "photoroom", operation: "sandbox.full_test", ok: true, sandbox: true, jobId: job.id });
+  } catch (e) {
+    await recordUsage(db, { provider: "photoroom", operation: "sandbox.full_test", ok: false, sandbox: true, units: 0, jobId: job.id, detail: e instanceof Error ? e.message : String(e) });
+    wrapPhotoroom(e);
+  }
+  const versionId = crypto.randomUUID(), outDir = resultDir(photoId, versionId);
+  fs.mkdirSync(outDir, { recursive: true });
+  const file = path.join(outDir, "photoroom-sandbox-hd_shadow_padded.png");
+  fs.writeFileSync(file, r!.png);
+  await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
+    VALUES ($1, $2, 'cutout', $3, 'photoroom-sandbox-hd-shadow-padded', true, $4, $5, 'flagged')`,
+    [versionId, photoId, rel(file), JSON.stringify({ batchId, shadowStyle: style, fields: { padding: r!.padding.toFixed(3) } }),
+      JSON.stringify({ flags: [{ code: "sandbox_watermark", severity: "critical", label: "Photoroom sandbox output (watermarked): test only" }], verdict: "flagged" })]);
+  await enqueue(db, "photo.live_analysis", { batchId, photoId }, { key: `live_analysis:${batchId}:${photoId}`, maxAttempts: 1 });
+  return { versionId };
+}
+
+/** SANDBOX AI environment: Photoroom generates the environment (and the shadow in it) around the vehicle; AutoStudio
+ *  copies every vehicle pixel back from the original and frames it with the active profile. Watermarked, test only. */
+async function runEnvironment({ db, job, fetch: f }: Ctx) {
+  const { batchId, photoId, environment } = job.payload as { batchId: string; photoId: string; environment: string };
+  if (!ENVIRONMENTS[environment]) throw new PermanentPhotoError(`Unknown environment ${environment}`);
+  const p = await photo(db, photoId);
+  await requireApproval(db, batchId, p, `environment:${environment}`);
+  await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
+  const mask = (await db.query<{ path: string }>("SELECT path FROM masks WHERE photo_id = $1 ORDER BY (provider = 'photoroom') DESC, created_at DESC LIMIT 1", [photoId]))[0];
+  if (!mask) throw new PermanentPhotoError("No outline for this photo yet.");
+  const style = await currentStyle(db);
+  const t0 = Date.now();
+  let r: { png: Buffer; padding: number };
+  try {
+    r = await sandboxPadded(f, fs.readFileSync(abs(p.original_path)), p.original_name, { width: Number(p.width), height: Number(p.height) }, { shadowStyle: style, environment });
+    await recordUsage(db, { provider: "photoroom", operation: `sandbox.environment.${environment}`, ok: true, sandbox: true, jobId: job.id });
+  } catch (e) {
+    await recordUsage(db, { provider: "photoroom", operation: `sandbox.environment.${environment}`, ok: false, sandbox: true, units: 0, jobId: job.id, detail: e instanceof Error ? e.message : String(e) });
+    wrapPhotoroom(e);
+  }
+  const callMs = Date.now() - t0;
+  const rawId = crypto.randomUUID(), rawDir = resultDir(photoId, rawId);
+  fs.mkdirSync(rawDir, { recursive: true });
+  const rawFile = path.join(rawDir, `photoroom-environment-${environment}.png`);
+  fs.writeFileSync(rawFile, r!.png);
+  const flags = [{ code: "sandbox_watermark", severity: "critical", label: "Made from a Photoroom sandbox result: test only, never deliverable" }];
+  await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
+    VALUES ($1, $2, 'composite', $3, 'photoroom-environment-direct', true, $4, $5, 'flagged')`,
+    [rawId, photoId, rel(rawFile), JSON.stringify({ batchId, environment, backgroundName: `${ENVIRONMENTS[environment].label} (Photoroom direct)`, shadowStyle: style }),
+      JSON.stringify({ flags, verdict: "flagged", ms: callMs })]);
+  const { activeProfile } = await import("@/lib/photo/profiles");
+  const prof = await activeProfile(db);
+  const { engineCall } = await import("@/lib/photo/pool");
+  const id = crypto.randomUUID(), dir = resultDir(photoId, id);
+  const c = await engineCall<{ file: string; flags: { code: string; severity: string; label: string }[]; frame: unknown; preservation: unknown; ms: number }>("composeOnProvided",
+    { originalPath: abs(p.original_path), maskPath: abs(mask.path), providedPath: rawFile, padding: r!.padding, outDir: dir, frameOpts: prof.params.framing ?? {} });
+  await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
+    VALUES ($1, $2, 'composite', $3, 'hybrid-photoroom-environment', true, $4, $5, 'flagged')`,
+    [id, photoId, rel(c.file), JSON.stringify({ batchId, environment, backgroundName: ENVIRONMENTS[environment].label, shadowStyle: style, profileVersion: prof.version }),
+      JSON.stringify({ flags: [...flags, ...c.flags], verdict: "flagged", frame: c.frame, preservation: c.preservation, ms: callMs + c.ms })]);
+  return { versionId: id };
 }

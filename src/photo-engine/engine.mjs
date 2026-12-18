@@ -49,6 +49,28 @@ function rng(seed) { // deterministic grain
   return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) / 4294967296) - 0.5; };
 }
 
+/** Smooth multi-octave value noise on a W×H canvas, values about -1..1 (computed coarse, interpolated). */
+function valueNoise(W, H, cell, octaves, seed, stretchY = 1) {
+  const out = new Float32Array(W * H);
+  let amp = 1, total = 0, c = cell;
+  for (let o = 0; o < octaves; o++) {
+    const gw = Math.ceil(W / c) + 2, gh = Math.ceil(H / (c * stretchY)) + 2, r = rng(seed + o * 7919);
+    const grid = new Float32Array(gw * gh); for (let i = 0; i < grid.length; i++) grid[i] = r() * 2;
+    const cy = c * stretchY;
+    for (let y = 0; y < H; y++) {
+      const fy = y / cy, y0 = Math.floor(fy), ty = fy - y0, sy = ty * ty * (3 - 2 * ty);
+      for (let x = 0; x < W; x++) {
+        const fx = x / c, x0 = Math.floor(fx), tx = fx - x0, sx = tx * tx * (3 - 2 * tx);
+        const a = grid[y0 * gw + x0], b = grid[y0 * gw + x0 + 1], d = grid[(y0 + 1) * gw + x0], e = grid[(y0 + 1) * gw + x0 + 1];
+        out[y * W + x] += amp * ((a * (1 - sx) + b * sx) * (1 - sy) + (d * (1 - sx) + e * sx) * sy);
+      }
+    }
+    total += amp; amp *= 0.5; c = Math.max(2, c / 2);
+  }
+  for (let i = 0; i < out.length; i++) out[i] /= total;
+  return out;
+}
+
 /** Separable blur by three box passes (≈ gaussian) on a Float32 map, with independent X/Y radii. */
 function blur(map, w, h, sx, sy) {
   const tmp = new Float32Array(map.length);
@@ -244,7 +266,7 @@ export function planFrame(geo, w, h, opts = {}) {
     const okT = cutOff.includes("top") || keep.y0 - oy >= my, okB = cutOff.includes("bottom") || oy + H - keep.y1 >= my;
     const am = Math.round(W * 0.02);
     // the shadow's dark core is kept inside the frame, but never at the price of a small vehicle (>= 62% of the width)
-    const okAlso = !also || (also.x0 - ox >= am && ox + W - also.x1 >= am && oy + H - also.y1 >= am) || kw / W < 0.62;
+    const okAlso = !also || (also.x0 - ox >= am && ox + W - also.x1 >= am && oy + H - also.y1 >= am) || kw / W < (opts.minVehicleShare ?? 0.62);
     if (okL && okR && okT && okB && okAlso) break;
     W = Math.round(W * 1.05); H = Math.round(W / aspect);
     ox = Math.round((keep.x0 + keep.x1) / 2 - W / 2);
@@ -305,11 +327,21 @@ export function croppedByFrame(alpha, w, h, frame, minAlpha = 16) {
 export function renderStudio(frame, geo, g, params, seed = 7) {
   const { ox, oy, W, H } = frame, { bbox } = geo;
   const gy = (geo.feet.length ? geo.feet.reduce((s, f) => s + f.y, 0) / geo.feet.length : bbox.y1) - oy;
-  const horizon = clamp(gy - 0.58 * bbox.bh, H * 0.18, H * 0.72);
+  const horizon = clamp(gy - (params.horizonAbove ?? 0.58) * bbox.bh, H * 0.18, H * 0.72);
   const cx = (bbox.x0 + bbox.x1) / 2 - ox, bw = bbox.bw;
   const wall = params.wall, wallTop = params.wallTop ?? params.wall, fn = params.floorNear, ff = params.floorFar;
   const coveH = Math.max(2, (params.cove ?? 0.04) * H);
   const out = new Float32Array(W * H * 3), r = rng(seed);
+  // optional surface texture (plaster wall, concrete floor), scaled to the vehicle so it looks the same at any resolution;
+  // computed at reduced size for speed
+  const tex = params.texture;
+  let wallN = null, floorN = null, ts = 1, TW = W, TH = H;
+  if (tex) {
+    ts = Math.min(1, 1400 / Math.max(W, H)); TW = Math.max(2, Math.round(W * ts)); TH = Math.max(2, Math.round(H * ts));
+    const cell = Math.max(4, bw * ts * (tex.scale ?? 0.08));
+    wallN = valueNoise(TW, TH, cell, 4, seed + 11);
+    floorN = valueNoise(TW, TH, cell * 0.7, 4, seed + 29, 0.35); // floor texture foreshortened
+  }
   for (let y = 0; y < H; y++) {
     const tWall = y / Math.max(1, horizon); // wall: lighter at the top
     const tFloor = clamp((y - horizon) / Math.max(1, H - horizon), 0, 1); // floor: perspective gradient
@@ -322,9 +354,11 @@ export function renderStudio(frame, geo, g, params, seed = 7) {
       const pdx = (x - cx) / (bw * 0.75), pdy = (y - gy) / (Math.max(8, (H - horizon) * 0.45));
       const pool = Math.exp(-(pdx * pdx + pdy * pdy)) * (params.pool ?? 0.1); // light pool around the car
       const grain = (params.grain ?? 1.2) * r();
+      let tw = 0, tf = 0;
+      if (wallN) { const ti = Math.min(TH - 1, Math.round(y * ts)) * TW + Math.min(TW - 1, Math.round(x * ts)); tw = wallN[ti] * (tex.wall ?? 0); tf = floorN[ti] * (tex.floor ?? 0) * (0.4 + 0.6 * pf); }
       for (let c = 0; c < 3; c++) {
-        const wv = (wallTop[c] + (wall[c] - wallTop[c]) * clamp(tWall, 0, 1)) * (1 + spot);
-        const fv = (ff[c] + (fn[c] - ff[c]) * pf) * (1 + pool);
+        const wv = (wallTop[c] + (wall[c] - wallTop[c]) * clamp(tWall, 0, 1)) * (1 + spot) + tw;
+        const fv = (ff[c] + (fn[c] - ff[c]) * pf) * (1 + pool) + tf;
         out[i + c] = wv * (1 - blend) + fv * blend + grain;
       }
     }
@@ -1175,4 +1209,48 @@ export async function screenFiles({ originalPath, maskPath }) {
   const { rgb, w, h } = await loadRgb(originalPath);
   const { alpha } = await loadMask(maskPath, w, h);
   return screenPhoto({ alpha, rgb, w, h });
+}
+
+// ----------------------------------------------------------------------------------------------- AI environments
+/**
+ * Places the ORIGINAL vehicle into an environment that Photoroom generated around it (AI Backgrounds, padded canvas,
+ * photo kept at 1:1 in the middle). Photoroom's image supplies the environment, floor contact and shadow; every
+ * vehicle pixel (mask >= PROTECT) is copied from the original photo; edges blend the two. Framed like the studio
+ * results (same framing options). Nothing on the vehicle is generated.
+ */
+export async function composeOnProvided({ originalPath, maskPath, providedPath, padding, outDir, frameOpts = {} }) {
+  const t0 = Date.now();
+  const img = await loadRgb(originalPath);
+  const { w, h, rgb } = img;
+  const { alpha } = await loadMask(maskPath, w, h);
+  const pm = await sharp(providedPath).metadata();
+  const pl = paddedPlacement(w, h, pm.width, pm.height, padding ?? 0);
+  const rescale = Math.abs(pl.scale - 1) > 0.002;
+  let P = sharp(providedPath).removeAlpha();
+  const PW = rescale ? Math.round(pm.width / pl.scale) : pm.width, PH = rescale ? Math.round(pm.height / pl.scale) : pm.height;
+  if (rescale) P = P.resize(PW, PH, { kernel: "lanczos3" });
+  const pbuf = await P.raw().toBuffer();
+  const cx = rescale ? Math.round(pl.ox / pl.scale) : pl.ox, cy = rescale ? Math.round(pl.oy / pl.scale) : pl.oy; // photo (0,0) on the canvas
+  const geo = analyzeMask(alpha, rgb, w, h);
+  if (geo.empty) throw new Error("The mask contains no vehicle.");
+  const frame = planFrame(geo, w, h, frameOpts);
+  const { ox, oy, W, H } = frame;
+  const out = new Uint8Array(W * H * 3);
+  let preserved = 0, inFrame = 0, outsideCanvas = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const sx = x + ox, sy = y + oy, o = (y * W + x) * 3;
+    let px = clamp(sx + cx, 0, PW - 1), py = clamp(sy + cy, 0, PH - 1);
+    if (sx + cx !== px || sy + cy !== py) outsideCanvas++;
+    const pi = (py * PW + px) * 3;
+    const a = sx >= 0 && sy >= 0 && sx < w && sy < h ? alpha[sy * w + sx] : 0;
+    if (a >= PROTECT) { const si = (sy * w + sx) * 3; out[o] = rgb[si]; out[o + 1] = rgb[si + 1]; out[o + 2] = rgb[si + 2]; inFrame++; preserved++; continue; }
+    for (let c = 0; c < 3; c++) out[o + c] = a ? Math.round((a * rgb[(sy * w + sx) * 3 + c] + (255 - a) * pbuf[pi + c]) / 255) : pbuf[pi + c];
+  }
+  fs.mkdirSync(outDir, { recursive: true });
+  const file = path.join(outDir, "result.jpg");
+  await sharp(Buffer.from(out.buffer, out.byteOffset, out.length), { raw: { width: W, height: H, channels: 3 } }).jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toFile(file);
+  const flags = [];
+  if (outsideCanvas > W * H * 0.02) flags.push({ code: "environment_extended", severity: "warning", label: "The frame reaches past the generated environment; its edge pixels were repeated" });
+  if (croppedByFrame(alpha, w, h, frame)) flags.push({ code: "cropped_by_frame", severity: "critical", label: FLAW_TYPES.cropped_by_frame });
+  return { file, W, H, frame, flags, verdict: "flagged", preservation: { vehiclePixels: geo.solidPixels, inFrame, preserved, changed: 0 }, ms: Date.now() - t0 };
 }
