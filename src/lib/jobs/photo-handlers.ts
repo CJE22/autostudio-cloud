@@ -224,7 +224,10 @@ async function runSandboxFull({ db, job, fetch: f }: Ctx) {
     VALUES ($1, $2, 'cutout', $3, 'photoroom-sandbox-hd-shadow-padded', true, $4, $5, 'flagged')`,
     [versionId, photoId, rel(file), JSON.stringify({ batchId, shadowStyle: style, fields: { padding: r!.padding.toFixed(3) } }),
       JSON.stringify({ flags: [{ code: "sandbox_watermark", severity: "critical", label: "Photoroom sandbox output (watermarked): test only" }], verdict: "flagged" })]);
-  await enqueue(db, "photo.live_analysis", { batchId, photoId }, { key: `live_analysis:${batchId}:${photoId}`, maxAttempts: 1 });
+  // sandbox tests are rendered with the newest draft (what is being tested), not the version in use
+  const draft = (await db.query<{ v: number | null }>("SELECT max(version)::int v FROM photo_profiles WHERE status = 'draft'"))[0]?.v;
+  await enqueue(db, "photo.live_analysis", { batchId, photoId, padId: versionId, ...(draft ? { profileVersion: draft } : {}) },
+    { key: `live_analysis:${batchId}:${photoId}`, maxAttempts: 1 });
   return { versionId };
 }
 
