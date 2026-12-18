@@ -156,20 +156,21 @@ export async function runLiveTrial({ db, job, fetch: f }: Ctx): Promise<unknown>
  *   - Photoroom native studio (benchmark), framed 4:3 by extending its own flat colour
  *   - Hybrid: the ORIGINAL vehicle pixels + Photoroom's isolated shadow, on each AutoStudio studio background */
 export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
-  const { batchId, photoId, run, corrections, profileVersion } = job.payload as { batchId: string; photoId: string; run?: number;
-    corrections?: { glass?: boolean; fringe?: boolean }; profileVersion?: number };
+  const { batchId, photoId, run, corrections, profileVersion, padId } = job.payload as { batchId: string; photoId: string; run?: number;
+    corrections?: { glass?: boolean; fringe?: boolean }; profileVersion?: number; padId?: string };
   const { activeProfile, profile } = await import("@/lib/photo/profiles");
   const prof = (profileVersion ? await profile(db, profileVersion) : null) ?? await activeProfile(db);
   const { engineCall } = await import("@/lib/photo/pool");
   const p = (await db.query<PhotoRow>("SELECT * FROM photos WHERE id = $1", [photoId]))[0];
   if (!p) throw new PermanentError("Photo missing.");
-  const all = await db.query<{ id: string; path: string; provider: string; params: { batchId?: string; fields?: Record<string, string> } }>(
+  const all = await db.query<{ id: string; path: string; provider: string; params: { batchId?: string; shadowStyle?: string; fields?: Record<string, string> } }>(
     `SELECT id, path, provider, params FROM photo_versions WHERE photo_id = $1 AND (provider LIKE 'photoroom-live-%' OR provider = 'photoroom-sandbox-hd-shadow-padded') ORDER BY created_at DESC`, [photoId]);
   const pick = (prov: string) => all.find((x) => x.provider === prov && x.params.batchId === batchId) ?? all.find((x) => x.provider === prov);
-  const cut = pick("photoroom-live-hd-shadow-transparent");
-  const nat = pick("photoroom-live-native-studio");
+  const cut = padId ? undefined : pick("photoroom-live-hd-shadow-transparent");
+  const nat = padId ? undefined : pick("photoroom-live-native-studio");
   // a real (live) padded result first; else a free sandbox one (watermarked: results are tests, never deliverable)
-  const pad = all.find((x) => x.provider === "photoroom-live-hd-shadow-padded" && x.params.batchId === batchId)
+  const pad = (padId ? all.find((x) => x.id === padId) : undefined)
+    ?? all.find((x) => x.provider === "photoroom-live-hd-shadow-padded" && x.params.batchId === batchId)
     ?? all.find((x) => x.provider === "photoroom-live-hd-shadow-padded")
     ?? (cut ? undefined : all.find((x) => x.provider === "photoroom-sandbox-hd-shadow-padded" && x.params.batchId === batchId)
       ?? all.find((x) => x.provider === "photoroom-sandbox-hd-shadow-padded"));
@@ -206,7 +207,8 @@ export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
       label: "Made from a Photoroom sandbox result: test only, never deliverable" }] } : checks;
     await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
       VALUES ($1, $2, 'composite', $3, $4, $7, $5, $6, 'flagged')`,
-      [crypto.randomUUID(), photoId, rel(file), provider, JSON.stringify({ batchId, run: run ?? null, profileVersion: prof.version, ...params }), JSON.stringify(ck), sandboxSource]);
+      [crypto.randomUUID(), photoId, rel(file), provider, JSON.stringify({ batchId, run: run ?? null, profileVersion: prof.version,
+        ...(pad?.params.shadowStyle ? { shadowStyle: pad.params.shadowStyle } : {}), ...params }), JSON.stringify(ck), sandboxSource]);
   };
   if (derived && fs.existsSync(path.join(aDir, "photoroom-direct-on-gray.jpg")))
     await add("photoroom-live-direct-on-gray", path.join(aDir, "photoroom-direct-on-gray.jpg"), { note: "Photoroom's direct output (its padded result) on flat #EEEEEE" }, rep);

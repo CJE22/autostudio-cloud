@@ -38,6 +38,7 @@ export const PHOTO_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.live_analysis": (ctx) => runLiveAnalysis(ctx),
   "photo.shadow_style": (ctx) => runShadowStyle(ctx),
   "photo.sandbox_full": (ctx) => runSandboxFull(ctx),
+  "photo.style_test": (ctx) => runStyleTest(ctx),
   "photo.environment": (ctx) => runEnvironment(ctx),
 
   async "photo.screen"({ db, job }) {
@@ -77,6 +78,8 @@ export const PHOTO_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     await queueComposites(db, photoId, maskId);
     const b = await db.query<{ operations: string[] }>("SELECT operations FROM photo_batches WHERE id = $1", [batchId]);
     for (const op of b[0]?.operations ?? []) {
+      if (op.startsWith("style_test:"))
+        await enqueue(db, "photo.style_test", { batchId, photoId, style: op.slice(11) }, { key: `style_test:${batchId}:${photoId}:${op}`, maxAttempts: 2 });
       if (op === "full_test") await enqueue(db, "photo.sandbox_full", { batchId, photoId }, { key: `sandbox_full:${batchId}:${photoId}`, maxAttempts: 2 });
       if (op.startsWith("environment:"))
         await enqueue(db, "photo.environment", { batchId, photoId, environment: op.slice(12) }, { key: `environment:${batchId}:${photoId}:${op}`, maxAttempts: 2 });
@@ -265,4 +268,36 @@ async function runEnvironment({ db, job, fetch: f }: Ctx) {
         label: "Generated environment: check for extra vehicles, distracting objects, unrealistic architecture and floor perspective" }],
         verdict: "flagged", frame: c.frame, preservation: c.preservation, ms: callMs + c.ms })]);
   return { versionId: id };
+}
+
+/** SANDBOX shadow-style test that is reused for everything: one transparent padded HD cutout + Photoroom AI shadow in the
+ *  given documented style, then AutoStudio's local analysis and ALL studio environments of the newest draft from it.
+ *  So one free call per photo and style answers "which shadow, in which studio". Watermarked: test only. */
+async function runStyleTest({ db, job, fetch: f }: Ctx) {
+  const { batchId, photoId, style } = job.payload as { batchId: string; photoId: string; style: string };
+  if (!SHADOW_STYLES[style]) throw new PermanentPhotoError(`Unknown shadow style ${style}`);
+  const p = await photo(db, photoId);
+  await requireApproval(db, batchId, p, `style_test:${style}`);
+  await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
+  let r: { png: Buffer; padding: number };
+  try {
+    r = await sandboxPadded(f, fs.readFileSync(abs(p.original_path)), p.original_name, { width: Number(p.width), height: Number(p.height) }, { shadowStyle: style });
+    await recordUsage(db, { provider: "photoroom", operation: `sandbox.style_test.${style}`, ok: true, sandbox: true, jobId: job.id });
+  } catch (e) {
+    await recordUsage(db, { provider: "photoroom", operation: `sandbox.style_test.${style}`, ok: false, sandbox: true, units: 0, jobId: job.id, detail: e instanceof Error ? e.message : String(e) });
+    wrapPhotoroom(e);
+  }
+  const versionId = crypto.randomUUID(), outDir = resultDir(photoId, versionId);
+  fs.mkdirSync(outDir, { recursive: true });
+  const file = path.join(outDir, `photoroom-sandbox-${style}.png`);
+  fs.writeFileSync(file, r!.png);
+  await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
+    VALUES ($1, $2, 'cutout', $3, 'photoroom-sandbox-hd-shadow-padded', true, $4, $5, 'flagged')`,
+    [versionId, photoId, rel(file), JSON.stringify({ batchId, shadowStyle: style, fields: { padding: r!.padding.toFixed(3) } }),
+      JSON.stringify({ flags: [{ code: "sandbox_watermark", severity: "critical", label: "Photoroom sandbox output (watermarked): test only" }], verdict: "flagged" })]);
+  const draft = (await db.query<{ version: number }>("SELECT max(version)::int version FROM photo_profiles WHERE status = 'draft'"))[0]?.version;
+  const run = Object.keys(SHADOW_STYLES).indexOf(style) + 1;
+  await enqueue(db, "photo.live_analysis", { batchId, photoId, padId: versionId, run, ...(draft ? { profileVersion: draft } : {}) },
+    { key: `live_analysis:${batchId}:${photoId}:${style}`, maxAttempts: 1 });
+  return { versionId };
 }

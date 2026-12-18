@@ -53,7 +53,8 @@ export async function prepareShadowStyleBatch(form: FormData) {
   const ok: string[] = [];
   for (const p of photos) if ((await externalAllowed(d, p)).ok && (p as PhotoRow & { screening?: { verdict?: string } }).screening?.verdict !== "retake") ok.push(p.id);
   if (!ok.length) throw new Error("None of the selected photos can be used (not authorized for outside services, or marked Retake).");
-  const styles = Object.keys(SHADOW_STYLES).map((k) => `shadow_style:${k}`);
+  // every documented style, transparent, reused for all studios (style_test); the older flat-gray comparison stays readable
+  const styles = Object.keys(SHADOW_STYLES).map((k) => `style_test:${k}`);
   const masked = await d.query<{ photo_id: string }>("SELECT photo_id FROM masks WHERE provider = 'photoroom' AND photo_id = ANY($1::uuid[])", [ok]);
   const calls = ok.length - masked.length + ok.length * styles.length;
   const r = await d.query<{ id: string }>(

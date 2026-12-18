@@ -35,6 +35,10 @@ export default async function Batch({ params }: { params: Promise<{ id: string }
               {b.operations.some((o) => o.startsWith("shadow_style:")) && <>; and Photoroom&apos;s own AI shadow on flat gray in {b.operations.filter((o) => o.startsWith("shadow_style:")).length} documented styles per photo
                 ({b.operations.filter((o) => o.startsWith("shadow_style:")).map((o) => SHADOW_STYLES[o.slice(13)]?.label ?? o).join(" / ")}), to compare shadow softness, strength and direction (image-api.photoroom.com, sandbox)</>}.</li>
             <li>Up to <b>{b.calls_planned}</b> call(s). Free calls used today: {used} of 100.</li>
+            {b.operations.some((o) => o.startsWith("style_test:")) && <li>Shadow-style test: for each photo, {b.operations.filter((o) => o.startsWith("style_test:")).length} requests
+              (one per style: {b.operations.filter((o) => o.startsWith("style_test:")).map((o) => SHADOW_STYLES[o.slice(11)]?.label.split(":")[0] ?? o).join(" / ")}) for Photoroom HD background
+              removal + Photoroom&apos;s own AI shadow with that documented setting, transparent, photo at 1:1 on a larger canvas (image-api.photoroom.com, sandbox). AutoStudio then builds
+              every studio environment from each result locally. Watermarked: test only.</li>}
             {b.operations.includes("full_test") && <li>Full pipeline test: the same request as live processing (HD background removal + Photoroom AI shadow,
               transparent, photo at 1:1 on a larger canvas), 1 call per photo; AutoStudio then builds its studio results from it locally. Watermarked: test only.</li>}
             {b.operations.some((o) => o.startsWith("environment:")) && <li>Photoroom AI Backgrounds (image-api.photoroom.com, sandbox): Photoroom generates an environment around the vehicle —{" "}
@@ -63,6 +67,7 @@ export default async function Batch({ params }: { params: Promise<{ id: string }
         </Card>
       </div>
       {b.operations.some((o) => o.startsWith("shadow_style:")) && <ShadowGrid batchId={b.id} photos={photos} styles={b.operations.filter((o) => o.startsWith("shadow_style:")).map((o) => o.slice(13))} />}
+      {b.operations.some((o) => o.startsWith("style_test:")) && <StyleGrid batchId={b.id} photos={photos} styles={b.operations.filter((o) => o.startsWith("style_test:")).map((o) => o.slice(11))} />}
       <div style={{ marginTop: 16 }}>
         <Card title="Photos in this batch">
           <div className="thumbs">{photos.map((p) => (
@@ -179,4 +184,24 @@ async function ShadowGrid({ batchId, photos, styles }: { batchId: string; photos
         <p className="small muted">Pick the style in Studio → Settings and test libraries → Shadow style. Sandbox images are watermarked and never deliverable.</p>
       </Card>
     </div>);
+}
+
+/** Shadow-style test results in AutoStudio's studios: rows = photos, columns = styles, for the chosen studio. */
+async function StyleGrid({ batchId, photos, styles }: { batchId: string; photos: { id: string; original_name: string; original_path: string }[]; styles: string[] }) {
+  const vs = await (await db()).query<{ photo_id: string; path: string; params: { shadowStyle?: string; background?: string } }>(
+    "SELECT photo_id, path, params FROM photo_versions WHERE provider = 'hybrid-photoroom-shadow' AND params->>'batchId' = $1", [batchId]);
+  if (!vs.length) return null;
+  const studios = [...new Set(vs.map((v) => v.params.background).filter(Boolean))] as string[];
+  return (<>{studios.map((st) => (
+    <div key={st} style={{ marginTop: 16 }}>
+      <Card title={`Shadow styles in: ${st} (sandbox, watermarked)`}>
+        <table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead><tr>{styles.map((s) => <th key={s}>{SHADOW_STYLES[s]?.label.split(":")[0] ?? s}</th>)}</tr></thead>
+          <tbody>{photos.map((p) => (
+            <tr key={p.id}>{styles.map((s) => { const v = vs.find((x) => x.photo_id === p.id && x.params.shadowStyle === s && x.params.background === st);
+              return <td key={s} style={{ width: `${100 / styles.length}%` }}>{v ? <a href={`/api/files/${v.path}`} target="_blank"><img src={`/api/files/${v.path}?w=420`} alt={s} style={{ width: "100%" }} /></a> : <span className="muted">not yet</span>}</td>; })}
+            </tr>))}</tbody>
+        </table>
+      </Card>
+    </div>))}</>);
 }
