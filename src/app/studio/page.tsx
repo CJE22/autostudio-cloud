@@ -54,6 +54,12 @@ export default async function Studio({ searchParams }: { searchParams: Promise<{
   };
   return (
     <Page title="Studio" sub="Add vehicle photos, check them for free, then review the finished studio photos before anything goes to a customer.">
+      {batches.some((b) => b.status === "awaiting_approval") && (
+        <div style={{ marginBottom: 12 }}><Card title="Waiting for your approval">
+          <ul className="plain">{batches.filter((b) => b.status === "awaiting_approval").map((b) => (
+            <li key={b.id}><Link href={`/studio/batches/${b.id}`}>{b.photo_ids.length} photo(s), {b.calls_planned} call(s) — review and approve</Link></li>))}</ul>
+          <p className="small muted">Nothing is sent until you approve each batch on its page.</p>
+        </Card></div>)}
       <div className="grid">
         <Card title="1. Add photos">
           <form action="/api/studio/upload" method="post" encType="multipart/form-data">

@@ -57,6 +57,7 @@ export default async function Batch({ params }: { params: Promise<{ id: string }
           <p><Link href="/studio">← Studio</Link></p>
         </Card>
       </div>
+      {b.operations.some((o) => o.startsWith("shadow_style:")) && <ShadowGrid batchId={b.id} photos={photos} styles={b.operations.filter((o) => o.startsWith("shadow_style:")).map((o) => o.slice(13))} />}
       <div style={{ marginTop: 16 }}>
         <Card title="Photos in this batch">
           <div className="thumbs">{photos.map((p) => (
@@ -151,4 +152,26 @@ async function LiveBatch({ b }: { b: { id: string; status: string; photo_ids: st
       </div>
     </Page>
   );
+}
+
+/** Side-by-side view of Photoroom's shadow styles for each photo of a shadow-style batch (watermarked sandbox output). */
+async function ShadowGrid({ batchId, photos, styles }: { batchId: string; photos: { id: string; original_name: string; original_path: string }[]; styles: string[] }) {
+  const vs = await (await db()).query<{ photo_id: string; path: string; params: { shadowStyle?: string } }>(
+    "SELECT photo_id, path, params FROM photo_versions WHERE provider = 'photoroom-shadow-style' AND params->>'batchId' = $1", [batchId]);
+  if (!vs.length) return null;
+  return (
+    <div style={{ marginTop: 16 }}>
+      <Card title="Shadow comparison (Photoroom sandbox, watermarked)">
+        <table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead><tr><th>Original</th>{styles.map((s) => <th key={s}>{SHADOW_STYLES[s]?.label.split(":")[0] ?? s}</th>)}</tr></thead>
+          <tbody>{photos.map((p) => (
+            <tr key={p.id}>
+              <td style={{ width: `${100 / (styles.length + 1)}%` }}><img src={`/api/files/${p.original_path}?w=480`} alt={p.original_name} style={{ width: "100%" }} /></td>
+              {styles.map((s) => { const v = vs.find((x) => x.photo_id === p.id && x.params.shadowStyle === s);
+                return <td key={s}>{v ? <a href={`/api/files/${v.path}`} target="_blank"><img src={`/api/files/${v.path}?w=480`} alt={s} style={{ width: "100%" }} /></a> : <span className="muted">not yet</span>}</td>; })}
+            </tr>))}</tbody>
+        </table>
+        <p className="small muted">Pick the style in Studio → Settings and test libraries → Shadow style. Sandbox images are watermarked and never deliverable.</p>
+      </Card>
+    </div>);
 }
