@@ -9,8 +9,9 @@ import { UNKNOWN_PLAN_EXCEPTION_BATCHES } from "@/lib/providers/photoroom-live";
 import { Badge, Card, Page } from "../../../ui";
 import { ENVIRONMENTS, SHADOW_STYLES } from "@/lib/providers/photoroom";
 
-export default async function Batch({ params }: { params: Promise<{ id: string }> }) {
+export default async function Batch({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
   const { id } = await params;
+  const err = (await searchParams).error;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const d = await db();
   const b = (await d.query<{ id: string; status: string; photo_ids: string[]; operations: string[]; calls_planned: number; sandbox: boolean;
@@ -26,6 +27,7 @@ export default async function Batch({ params }: { params: Promise<{ id: string }
   const mb = photos.reduce((s, p) => s + (p.file_bytes ?? 0), 0) / 1048576;
   return (
     <Page title="Photoroom test batch" sub="Review exactly what will be sent before approving.">
+      {err && b.status === "awaiting_approval" && <div className="card" style={{ borderColor: "#c33", marginBottom: 12 }}><b>Not approved:</b> {err.slice(0, 300)}</div>}
       <div className="grid two">
         <Card title="What will be sent">
           <ul className="small">

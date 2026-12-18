@@ -28,6 +28,14 @@ export async function monthSpend(db: Db, provider: string): Promise<number> {
   return Number(r[0]?.s ?? 0);
 }
 
+/** Photoroom's sandbox key allows 1,000 free calls a month (and 100 a day). */
+export const SANDBOX_MONTHLY_FREE = 1000;
+export async function freeCallsThisMonth(db: Db, provider: string): Promise<number> {
+  const r = await db.query<{ n: number }>(
+    "SELECT COALESCE(SUM(units), 0)::int n FROM usage_events WHERE provider = $1 AND sandbox AND created_at >= date_trunc('month', now())", [provider]);
+  return Number(r[0]?.n ?? 0);
+}
+
 export async function freeCallsToday(db: Db, provider: string): Promise<number> {
   const r = await db.query<{ n: number }>(
     "SELECT COALESCE(SUM(units), 0)::int n FROM usage_events WHERE provider = $1 AND sandbox AND created_at >= date_trunc('day', now())",
