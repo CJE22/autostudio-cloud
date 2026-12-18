@@ -194,7 +194,10 @@ async function runShadowStyle({ db, job, fetch: f }: Ctx) {
 
 async function currentStyle(db: Ctx["db"]): Promise<string> {
   const r = await db.query<{ value: string }>("SELECT value FROM app_settings WHERE key = 'shadow_style'");
-  return typeof r[0]?.value === "string" && SHADOW_STYLES[r[0].value] ? r[0].value : "auto";
+  if (typeof r[0]?.value === "string" && SHADOW_STYLES[r[0].value]) return r[0].value; // your own choice wins
+  // otherwise the style chosen in the newest draft profile (sandbox tests only use this function)
+  const d = await db.query<{ s: string | null }>("SELECT params->'shadow'->>'default' s FROM photo_profiles WHERE status = 'draft' ORDER BY version DESC LIMIT 1");
+  return d[0]?.s && SHADOW_STYLES[d[0].s] ? d[0].s : "auto";
 }
 
 /** SANDBOX full pipeline test: the same padded HD cutout + AI shadow request as live processing (watermarked, free),
