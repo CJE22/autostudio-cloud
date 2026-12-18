@@ -7,7 +7,7 @@ import type { Db } from "@/lib/db";
 import { abs } from "@/lib/photo/storage";
 
 export interface GalleryItem { photoId: string; name: string; angle: string; versionId: string | null; path: string | null; studio: string | null;
-  shadowStyle: string | null; sandbox: boolean; m: { width: number; height: number; ground: number; horizon: number; left: number; right: number; top: number } | null; flags: string[] }
+  shadowStyle: string | null; sandbox: boolean; m: { width: number; height: number; ground: number; horizon: number; left: number; right: number; top: number; critical?: boolean } | null; flags: string[] }
 export interface GalleryCheck { code: string; severity: "warning" | "info"; text: string }
 
 const stats = (xs: number[]) => { const n = xs.length, mean = xs.reduce((a, b) => a + b, 0) / Math.max(1, n);
@@ -16,8 +16,12 @@ const stats = (xs: number[]) => { const n = xs.length, mean = xs.reduce((a, b) =
 /** Pure (tested): consistency findings for one set rendered in one studio. */
 export function checkGallery(items: Pick<GalleryItem, "m" | "studio" | "shadowStyle" | "angle">[]): GalleryCheck[] {
   const out: GalleryCheck[] = [];
-  const ok = items.filter((i) => i.m);
-  if (ok.length < 2) return [{ code: "too_few", severity: "info", text: "Fewer than 2 angles rendered: nothing to compare yet." }];
+  // an angle whose original is unsuitable (cut off, another vehicle merged in) needs a reshoot; it is listed and left
+  // out of the consistency comparison so it does not pull the set's measurements
+  const bad = items.filter((i) => i.m?.critical);
+  if (bad.length) out.push({ code: "retake_angles", severity: "warning", text: `${bad.length} angle(s) need a new original photo and are left out of the comparison (${bad.map((i) => i.angle).join(", ")}).` });
+  const ok = items.filter((i) => i.m && !i.m.critical);
+  if (ok.length < 2) return [...out, { code: "too_few", severity: "info", text: "Fewer than 2 usable angles rendered: nothing to compare yet." }];
   if (new Set(ok.map((i) => i.studio)).size > 1) out.push({ code: "mixed_studios", severity: "warning", text: "Not every angle is in the same studio." });
   if (new Set(ok.map((i) => i.shadowStyle)).size > 1) out.push({ code: "mixed_shadows", severity: "warning", text: "Angles were made with different Photoroom shadow settings." });
   const g = stats(ok.map((i) => i.m!.ground)), hz = stats(ok.map((i) => i.m!.horizon));
@@ -25,11 +29,12 @@ export function checkGallery(items: Pick<GalleryItem, "m" | "studio" | "shadowSt
   if (hz.spread > 0.04) out.push({ code: "horizon_varies", severity: "warning", text: `The studio horizon moves ${Math.round(hz.spread * 100)}% of the height between angles.` });
   // a side view is naturally lower than a front 3/4 view: compare how much of the WIDTH each angle fills (framing),
   // not the height (that difference is real perspective and is kept)
-  const wd = stats(ok.map((i) => i.m!.width));
-  if (wd.spread > 0.1) out.push({ code: "size_varies", severity: "warning", text: `Vehicle fills ${Math.round(Math.min(...ok.map((i) => i.m!.width)) * 100)}–${Math.round(Math.max(...ok.map((i) => i.m!.width)) * 100)}% of the width between angles: framing is not consistent.` });
+  // an angle already at the headroom limit (a tall rear or front view) cannot be widened without cropping: excluded
+  const wide = ok.filter((i) => i.m!.height < 0.74), wd = stats(wide.map((i) => i.m!.width));
+  if (wide.length >= 2 && wd.spread > 0.1) out.push({ code: "size_varies", severity: "warning", text: `Vehicle fills ${Math.round(Math.min(...wide.map((i) => i.m!.width)) * 100)}–${Math.round(Math.max(...wide.map((i) => i.m!.width)) * 100)}% of the width between angles: framing is not consistent.` });
   const tight = ok.filter((i) => Math.min(i.m!.left, i.m!.right) < 0.04 || i.m!.top < 0.05);
   if (tight.length) out.push({ code: "tight_margin", severity: "warning", text: `${tight.length} angle(s) have less than 4% side margin or 5% headroom (${tight.map((i) => i.angle).join(", ")}).` });
-  if (!out.length) out.push({ code: "consistent", severity: "info", text: "Floor line, horizon, size, studio and shadow are consistent across the set." });
+  if (!out.some((c) => c.code !== "retake_angles")) out.push({ code: "consistent", severity: "info", text: "Floor line, horizon, size, studio and shadow are consistent across the set." });
   return out;
 }
 
@@ -39,7 +44,7 @@ export function measure(reportPath: string): GalleryItem["m"] {
     const f = r.frame, k = f.keep, W = f.W, H = f.H;
     const feetY = (r.feet ?? []).length ? Math.max(...r.feet.map((x: { y: number }) => x.y)) : k.y1;
     return { width: (k.x1 - k.x0) / W, height: (k.y1 - k.y0) / H, ground: (feetY - f.oy) / H, horizon: (r.horizon ?? 0) / H,
-      left: (k.x0 - f.ox) / W, right: (f.ox + W - k.x1) / W, top: (k.y0 - f.oy) / H };
+      left: (k.x0 - f.ox) / W, right: (f.ox + W - k.x1) / W, top: (k.y0 - f.oy) / H, critical: r.verdict === "flagged_critical" };
   } catch { return null; }
 }
 

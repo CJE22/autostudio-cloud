@@ -398,8 +398,8 @@ export async function harmonizeGallery(form: FormData) {
   const d = await db();
   const draft = (await d.query<{ v: number | null }>("SELECT max(version)::int v FROM photo_profiles WHERE status = 'draft'"))[0]?.v ?? null;
   const items = (await galleryItems(d, tag, studio, draft)).filter((i) => i.m && i.versionId);
-  if (items.length < 2) throw new Error("Render at least two angles of this set first.");
-  const hs = items.map((i) => i.m!.horizon).sort((a, b) => a - b), target = hs[Math.floor(hs.length / 2)];
+  if (items.filter((i) => !i.m!.critical).length < 2) throw new Error("Render at least two usable angles of this set first.");
+  const hs = items.filter((i) => !i.m!.critical).map((i) => i.m!.horizon).sort((a, b) => a - b), target = hs[Math.floor(hs.length / 2)];
   const run = Date.now();
   for (const [n, i] of items.entries()) {
     const v = (await d.query<{ params: { batchId?: string; padId?: string } }>("SELECT params FROM photo_versions WHERE id = $1", [i.versionId]))[0];

@@ -84,6 +84,15 @@ describe("detached specks and shadow zone", () => {
     expect(v[2 * w + 30]).toBe(0);
     expect(v[15 * w + 56]).toBe(255);
   });
+  it("v5.2: removes far debris both masks kept and a translucent ghost by the roof; keeps opaque nearby parts", () => {
+    const w = 60, h = 40, v = new Uint8Array(w * h), ref = new Uint8Array(w * h);
+    for (let y = 10; y < 38; y++) for (let x = 5; x < 55; x++) { v[y * w + x] = 255; ref[y * w + x] = 255; }
+    v[1 * w + 8] = 255; ref[1 * w + 8] = 255;   // ceiling fleck far from the body, kept by both masks
+    v[8 * w + 40] = 90; ref[8 * w + 40] = 90;   // translucent ghost just above the roof
+    v[8 * w + 20] = 255; ref[8 * w + 20] = 255; // opaque antenna tip behind a 1-px gap
+    expect(engine.removeDetachedSpecks(v, w, h, ref)).toBe(2);
+    expect(v[1 * w + 8]).toBe(0); expect(v[8 * w + 40]).toBe(0); expect(v[8 * w + 20]).toBe(255);
+  });
   it("fades shadow far from the vehicle but keeps the shadow under it", () => {
     const cw = 100, ch = 100, dark = new Uint8Array(cw * ch).fill(100);
     const r = engine.limitShadowZone(dark, cw, ch, { x0: 30, y0: 30, x1: 70, y1: 60, bw: 40, bh: 30 }, 0, 0);

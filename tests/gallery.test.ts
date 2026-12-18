@@ -21,3 +21,12 @@ describe("free allowance", () => {
     expect(nextUtcDay(new Date("2026-12-18T07:30:00Z")).toISOString()).toBe("2026-12-19T00:05:00.000Z");
   });
 });
+
+describe("gallery retake angles", () => {
+  it("leaves an unsuitable angle out of the comparison and lists it", async () => {
+    const { checkGallery } = await import("@/lib/photo/gallery");
+    const m = (h: number, c = false) => ({ width: 0.8, height: 0.5, ground: 0.86, horizon: h, left: 0.1, right: 0.1, top: 0.2, critical: c });
+    const r = checkGallery([{ m: m(0.5), studio: "a", shadowStyle: "x", angle: "front" }, { m: m(0.51), studio: "a", shadowStyle: "x", angle: "side" }, { m: m(0.2, true), studio: "a", shadowStyle: "x", angle: "rear" }]);
+    expect(r.map((x) => x.code)).toEqual(["retake_angles", "consistent"]);
+  });
+});

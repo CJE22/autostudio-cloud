@@ -1117,15 +1117,16 @@ export function fillShadowHoles(dark, cw, ch, holes, w, h, cx, cy, radius, vehic
  *  of a pole, sign or background left floating in the studio). Each must be under 0.2% of the vehicle. Attached parts
  *  (mirrors, antennas) are never touched: they belong to the main component. Returns pixels removed. */
 export function removeDetachedSpecks(v, w, h, ref) {
-  const n = w * h, lab2 = new Int32Array(n), sizes = [0], refMax = [0];
+  const n = w * h, lab2 = new Int32Array(n), sizes = [0], refMax = [0], aSum = [0];
   let id = 0;
   for (let i = 0; i < n; i++) {
     if (v[i] < 16 || lab2[i]) continue;
     id++; let size = 0, rm = 0; const st = [i]; lab2[i] = id;
-    while (st.length) { const j = st.pop(); size++; rm = Math.max(rm, ref[j]); const x = j % w;
+    let as = 0;
+    while (st.length) { const j = st.pop(); size++; as += v[j]; rm = Math.max(rm, ref[j]); const x = j % w;
       for (const k of [j - 1, j + 1, j - w, j + w, j - w - 1, j - w + 1, j + w - 1, j + w + 1]) {
         if (k < 0 || k >= n || Math.abs((k % w) - x) > 1 || lab2[k] || v[k] < 16) continue; lab2[k] = id; st.push(k); } }
-    sizes.push(size); refMax.push(rm);
+    sizes.push(size); refMax.push(rm); aSum.push(as);
   }
   if (id < 2) return 0;
   let main = 1; for (let k = 2; k <= id; k++) if (sizes[k] > sizes[main]) main = k;
@@ -1137,8 +1138,12 @@ export function removeDetachedSpecks(v, w, h, ref) {
   const mainMask = new Uint8Array(n); for (let i = 0; i < n; i++) if (lab2[i] === main) mainMask[i] = 1;
   const near = dilate(mainMask, w, h, reach);
   const keep = new Set(); for (let i = 0; i < n; i++) { const k = lab2[i]; if (k && k !== main && near[i]) keep.add(k); }
+  // v5.2: far-away pieces (beyond reach) are removed even when the second mask also kept them: both masks can agree on a
+  // ceiling light or wall fleck, but no accessory floats away from the body. Within reach, only a translucent ghost
+  // (mean opacity below 60%) is removed; an opaque piece near the body (antenna, mirror behind a gap) is always kept.
+  const drop = (k) => sizes[k] < limit && (!keep.has(k) || aSum[k] / sizes[k] < 153);
   let removed = 0;
-  for (let i = 0; i < n; i++) { const k = lab2[i]; if (k && k !== main && !keep.has(k) && sizes[k] < limit && refMax[k] < 16) { v[i] = 0; removed++; } }
+  for (let i = 0; i < n; i++) { const k = lab2[i]; if (k && k !== main && drop(k)) { v[i] = 0; removed++; } }
   return removed;
 }
 
