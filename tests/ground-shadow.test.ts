@@ -1,5 +1,6 @@
 // v5.1 ground-shadow corrections (flaw F-10): removed ground gets Photoroom's shadow, not the photo's sun shade.
 import { describe, expect, it } from "vitest";
+// @ts-expect-error plain JS module
 import * as engine from "../src/photo-engine/engine.mjs";
 
 const W = 60, H = 40;
