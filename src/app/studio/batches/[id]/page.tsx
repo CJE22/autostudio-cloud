@@ -34,7 +34,7 @@ export default async function Batch({ params }: { params: Promise<{ id: string }
             <li>For: {b.operations.includes("segment") && "a vehicle mask (outline) and the free local photo check"}{b.operations.includes("edit_ai_shadow") && "; and Photoroom's AI soft shadow on our empty gray studio, for comparison (the empty studio image is sent too)"}
               {b.operations.some((o) => o.startsWith("shadow_style:")) && <>; and Photoroom&apos;s own AI shadow on flat gray in {b.operations.filter((o) => o.startsWith("shadow_style:")).length} documented styles per photo
                 ({b.operations.filter((o) => o.startsWith("shadow_style:")).map((o) => SHADOW_STYLES[o.slice(13)]?.label ?? o).join(" / ")}), to compare shadow softness, strength and direction (image-api.photoroom.com, sandbox)</>}.</li>
-            <li>Up to <b>{b.calls_planned}</b> call(s). Free calls used today: {used} of 100.</li>
+            <li>Up to <b>{b.calls_planned}</b> call(s). Free calls used today: {used} of 100. Calls beyond today&apos;s free allowance wait for the next day&apos;s (nothing is sent before then, never paid).</li>
             {b.operations.some((o) => o.startsWith("style_test:")) && <li>Shadow-style test: for each photo, {b.operations.filter((o) => o.startsWith("style_test:")).length} requests
               (one per style: {b.operations.filter((o) => o.startsWith("style_test:")).map((o) => SHADOW_STYLES[o.slice(11)]?.label.split(":")[0] ?? o).join(" / ")}) for Photoroom HD background
               removal + Photoroom&apos;s own AI shadow with that documented setting, transparent, photo at 1:1 on a larger canvas (image-api.photoroom.com, sandbox). AutoStudio then builds

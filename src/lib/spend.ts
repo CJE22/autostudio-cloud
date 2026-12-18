@@ -4,7 +4,14 @@ import type { Db } from "@/lib/db";
 import { redact } from "@/lib/env";
 
 export class BudgetError extends Error {
-  constructor(message: string) { super(message); this.name = "BudgetError"; }
+  /** Set only when the FREE daily sandbox allowance is used up: nothing was sent, and the same approved call may simply
+   *  wait for the next day's allowance (UTC midnight). Spending limits never set it. */
+  waitUntil?: Date;
+  constructor(message: string, waitUntil?: Date) { super(message); this.name = "BudgetError"; this.waitUntil = waitUntil; }
+}
+
+export function nextUtcDay(now = new Date()): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 5));
 }
 
 export interface Limits { provider: string; monthly_limit_usd: number; daily_free_calls: number | null }
@@ -33,7 +40,7 @@ export async function assertAllowed(db: Db, provider: string, call: { estCostUsd
   const l = await limits(db, provider);
   if (call.sandbox) {
     if (l.daily_free_calls !== null && (await freeCallsToday(db, provider)) + (call.units ?? 1) > l.daily_free_calls) {
-      throw new BudgetError(`${provider}: today's free sandbox allowance (${l.daily_free_calls}) is used up.`);
+      throw new BudgetError(`${provider}: today's free sandbox allowance (${l.daily_free_calls}) is used up; waits for tomorrow's.`, nextUtcDay());
     }
     return;
   }

@@ -15,6 +15,12 @@ export async function runOnce(db: Db, worker: string, f: typeof fetch = fetch): 
   try {
     await succeed(db, job.id, await h({ db, job, fetch: f }));
   } catch (e) {
+    if (e instanceof BudgetError && e.waitUntil) {
+      // free daily sandbox allowance used up: nothing was sent; the approved call waits for tomorrow's free allowance
+      await db.query("UPDATE jobs SET status = 'queued', attempts = GREATEST(attempts - 1, 0), run_after = $2, locked_at = NULL, locked_by = NULL, last_error = $3 WHERE id = $1",
+        [job.id, e.waitUntil.toISOString(), e.message]);
+      return true;
+    }
     // budget and permanent problems are not retried automatically: they need a decision from you
     await fail(db, job.id, e, { retryable: !(e instanceof BudgetError || e instanceof PermanentError) });
   }

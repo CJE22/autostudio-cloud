@@ -1,0 +1,64 @@
+// Gallery consistency (AutoQuality for complete vehicle sets): the same vehicle from several angles must look like one
+// professional shoot: same studio, same floor and horizon height, same camera-height impression, similar vehicle size,
+// similar shadow, nothing cropped. Measured from each result's own report; no new image processing.
+import fs from "node:fs";
+import path from "node:path";
+import type { Db } from "@/lib/db";
+import { abs } from "@/lib/photo/storage";
+
+export interface GalleryItem { photoId: string; name: string; angle: string; versionId: string | null; path: string | null; studio: string | null;
+  shadowStyle: string | null; sandbox: boolean; m: { width: number; height: number; ground: number; horizon: number; left: number; right: number; top: number } | null; flags: string[] }
+export interface GalleryCheck { code: string; severity: "warning" | "info"; text: string }
+
+const stats = (xs: number[]) => { const n = xs.length, mean = xs.reduce((a, b) => a + b, 0) / Math.max(1, n);
+  return { mean, spread: n ? Math.max(...xs) - Math.min(...xs) : 0 }; };
+
+/** Pure (tested): consistency findings for one set rendered in one studio. */
+export function checkGallery(items: Pick<GalleryItem, "m" | "studio" | "shadowStyle" | "angle">[]): GalleryCheck[] {
+  const out: GalleryCheck[] = [];
+  const ok = items.filter((i) => i.m);
+  if (ok.length < 2) return [{ code: "too_few", severity: "info", text: "Fewer than 2 angles rendered: nothing to compare yet." }];
+  if (new Set(ok.map((i) => i.studio)).size > 1) out.push({ code: "mixed_studios", severity: "warning", text: "Not every angle is in the same studio." });
+  if (new Set(ok.map((i) => i.shadowStyle)).size > 1) out.push({ code: "mixed_shadows", severity: "warning", text: "Angles were made with different Photoroom shadow settings." });
+  const g = stats(ok.map((i) => i.m!.ground)), hz = stats(ok.map((i) => i.m!.horizon));
+  if (g.spread > 0.04) out.push({ code: "ground_varies", severity: "warning", text: `The floor line (tyres) moves ${Math.round(g.spread * 100)}% of the height between angles: the set looks like different camera heights.` });
+  if (hz.spread > 0.04) out.push({ code: "horizon_varies", severity: "warning", text: `The studio horizon moves ${Math.round(hz.spread * 100)}% of the height between angles.` });
+  const ht = stats(ok.map((i) => i.m!.height));
+  if (ht.spread > 0.15) out.push({ code: "size_varies", severity: "warning", text: `Vehicle height varies by ${Math.round(ht.spread * 100)}% of the frame between angles (one angle looks much closer).` });
+  const tight = ok.filter((i) => Math.min(i.m!.left, i.m!.right) < 0.04 || i.m!.top < 0.05);
+  if (tight.length) out.push({ code: "tight_margin", severity: "warning", text: `${tight.length} angle(s) have less than 4% side margin or 5% headroom (${tight.map((i) => i.angle).join(", ")}).` });
+  if (!out.length) out.push({ code: "consistent", severity: "info", text: "Floor line, horizon, size, studio and shadow are consistent across the set." });
+  return out;
+}
+
+export function measure(reportPath: string): GalleryItem["m"] {
+  try {
+    const r = JSON.parse(fs.readFileSync(reportPath, "utf8"));
+    const f = r.frame, k = f.keep, W = f.W, H = f.H;
+    const feetY = (r.feet ?? []).length ? Math.max(...r.feet.map((x: { y: number }) => x.y)) : k.y1;
+    return { width: (k.x1 - k.x0) / W, height: (k.y1 - k.y0) / H, ground: (feetY - f.oy) / H, horizon: (r.horizon ?? 0) / H,
+      left: (k.x0 - f.ox) / W, right: (f.ox + W - k.x1) / W, top: (k.y0 - f.oy) / H };
+  } catch { return null; }
+}
+
+export async function galleries(db: Db): Promise<string[]> {
+  const r = await db.query<{ t: string }>("SELECT DISTINCT unnest(tags) t FROM photos ORDER BY 1");
+  return r.map((x) => x.t).filter((t) => t.startsWith("gallery:"));
+}
+
+export async function galleryItems(db: Db, tag: string, studio: string, profileVersion: number | null): Promise<GalleryItem[]> {
+  const photos = await db.query<{ id: string; original_name: string; tags: string[] }>(
+    "SELECT id, original_name, tags FROM photos WHERE $1 = ANY(tags) ORDER BY original_name", [tag]);
+  const out: GalleryItem[] = [];
+  for (const p of photos) {
+    const v = (await db.query<{ id: string; path: string; sandbox: boolean; params: { background?: string; shadowStyle?: string; flags?: string[] } }>(
+      `SELECT id, path, sandbox, params FROM photo_versions WHERE photo_id = $1 AND provider = 'hybrid-photoroom-shadow'
+         AND params->>'background' = $2 ${profileVersion ? "AND (params->>'profileVersion')::int = $3" : ""} ORDER BY created_at DESC LIMIT 1`,
+      profileVersion ? [p.id, studio, profileVersion] : [p.id, studio]))[0];
+    const angle = p.tags.find((t) => /^(front|rear|angle |side|left|right)/.test(t)) ?? p.original_name;
+    out.push({ photoId: p.id, name: p.original_name, angle, versionId: v?.id ?? null, path: v?.path ?? null, studio: v ? studio : null,
+      shadowStyle: v?.params.shadowStyle ?? null, sandbox: !!v?.sandbox,
+      m: v ? measure(path.join(path.dirname(abs(v.path)), "report.json")) : null, flags: v?.params.flags ?? [] });
+  }
+  return out;
+}
