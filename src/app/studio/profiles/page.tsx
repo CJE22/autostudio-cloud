@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { computeValidation, profiles, validationProblems, type Profile } from "@/lib/photo/profiles";
 import { Badge, Card, Empty, Page } from "../../ui";
 import { activateProfile, draftFromSuggestion, draftWithPart, renderProfile, reviewVersion } from "../actions";
-import { suggestionsFor } from "@/lib/photo/suggest";
+import { autoFindings, compareFindings, suggestionsFor } from "@/lib/photo/suggest";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +54,8 @@ async function Draft({ p, activeVersion }: { p: Profile; activeVersion: number }
   const v = await computeValidation(d, p);
   const problems = validationProblems(p, v);
   const sg = await suggestionsFor(d, p.version, p.params as Record<string, unknown>);
+  const af = await autoFindings(d, p.version);
+  const cmp = p.based_on ? compareFindings(af.perPhoto, (await autoFindings(d, p.based_on)).perPhoto) : null;
   const vs = await d.query<V & { original_name: string; original_path: string; verdict: string | null }>(
     `SELECT v.id, v.photo_id, v.path, v.params, v.sandbox, v.created_at, ph.original_name, ph.original_path,
        (SELECT r.verdict FROM version_reviews r WHERE r.version_id = v.id ORDER BY r.created_at DESC LIMIT 1) verdict
@@ -78,6 +80,9 @@ async function Draft({ p, activeVersion }: { p: Profile; activeVersion: number }
             : sg.suggestions.length ? <ul>{sg.suggestions.map((x, i) => <li key={i}>{Math.round(x.share * 100)}% of {sg.reviewed} reviews: {x.flaw} → <b>{x.change}</b>. <span className="muted">{x.why}</span>
               {x.params && <form action={draftFromSuggestion} style={{ display: "inline" }}><input type="hidden" name="from" value={p.version} /><input type="hidden" name="params" value={JSON.stringify(x.params)} /><input type="hidden" name="label" value={x.change} /> <button>Make a draft with only this change</button></form>}</li>)}</ul>
             : `no flaw is frequent enough in ${sg.reviewed} reviews to suggest a change.`}</div>
+        <div className="small" style={{ marginTop: 6 }}><b>Automatic findings</b> on {af.results} result(s) of v{p.version}:{" "}
+          {af.recurring.length ? af.recurring.map(([c, n]) => `${c} (${Math.round((n / af.results) * 100)}%)`).join(" · ") : "none recurring"}.
+          {cmp && cmp.photos > 0 && <> Compared with v{p.based_on} on the same {cmp.photos} photo(s): <b>new</b> {Object.keys(cmp.added).length ? Object.entries(cmp.added).map(([c, n]) => `${c} ×${n}`).join(", ") : "none"} · <b>fixed</b> {Object.keys(cmp.fixed).length ? Object.entries(cmp.fixed).map(([c, n]) => `${c} ×${n}`).join(", ") : "none"}.</>}</div>
         {problems.length ? <ul className="small">{problems.map((x, i) => <li key={i}>{x}</li>)}</ul>
           : <form action={activateProfile}><input type="hidden" name="version" value={p.version} /><button className="primary">Use v{p.version} for all new results</button></form>}
         {photoIds.length > 0 && (

@@ -349,10 +349,14 @@ describe("photography versions (AutoLearn)", () => {
   it("refuses to activate a draft before validation on new photos, and allows going back", async () => {
     const { activate, activeProfile, validationProblems } = await import("@/lib/photo/profiles");
     expect((await activeProfile(db)).version).toBe(4);
-    await expect(activate(db, 5)).rejects.toThrow(/at least 4 validation photos/);
-    expect(validationProblems({ design_photo_ids: ["a"] } as never, { photoIds: ["a", "b", "c", "d", "e"], approved: 5, rejected: 0, regressionChecked: 0, regressionFailed: 0, by: "x", at: "" })).toEqual([]);
-    expect(validationProblems({ design_photo_ids: ["a", "b"] } as never, { photoIds: ["a", "b", "c", "d"], approved: 4, rejected: 0, regressionChecked: 0, regressionFailed: 0, by: "x", at: "" })[0]).toMatch(/at least 4/);
-    expect(validationProblems({ design_photo_ids: [] } as never, { photoIds: ["a", "b", "c", "d"], approved: 4, rejected: 0, regressionChecked: 1, regressionFailed: 1, by: "x", at: "" })[0]).toMatch(/came back/);
+    await expect(activate(db, 5)).rejects.toThrow(/at least 8 approved validation photos/);
+    const ok = { photoIds: ["a", "b", "c", "d", "e", "f", "g", "h", "i"], approved: 9, rejected: 0, regressionChecked: 0, regressionFailed: 0, by: "x", at: "",
+      types: ["sedan", "suv", "pickup"], completeSets: ["gallery:x"] };
+    expect(validationProblems({ design_photo_ids: ["a"] } as never, ok)).toEqual([]);
+    // four (or eight) good photos are not enough without vehicle-type coverage and one complete set
+    expect(validationProblems({ design_photo_ids: ["a"] } as never, { ...ok, types: ["sedan"], completeSets: [] }).join(" ")).toMatch(/sedan, SUV and pickup.*complete vehicle set/);
+    expect(validationProblems({ design_photo_ids: ["a", "b"] } as never, { ...ok, photoIds: ["a", "b", "c", "d"] })[0]).toMatch(/at least 8/);
+    expect(validationProblems({ design_photo_ids: [] } as never, { ...ok, regressionChecked: 1, regressionFailed: 1 })[0]).toMatch(/came back/);
   });
 });
 

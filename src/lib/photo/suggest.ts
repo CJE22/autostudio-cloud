@@ -31,3 +31,34 @@ export async function suggestionsFor(db: Db, version: number, params: Record<str
   for (const r of rows) for (const f of r.flaws ?? []) counts[f] = (counts[f] ?? 0) + 1;
   return { reviewed: rows.length, suggestions: suggestFrom(counts, rows.length, params as { shadow?: { default?: string }; framing?: { fill?: number } }) };
 }
+
+type Flag = { code: string; severity?: string };
+const codesOf = (checks: { flags?: Flag[]; analysis?: { flags?: Flag[] } } | null) =>
+  new Set([...(checks?.flags ?? []), ...(checks?.analysis?.flags ?? [])].filter((f) => f.severity !== "info" && f.code !== "sandbox_watermark").map((f) => f.code));
+
+/** Pure (tested): per-photo finding sets of a draft vs its base -> findings that appear only with the draft (new
+ *  problems) and those that disappear (fixed), counted over photos rendered with both. */
+export function compareFindings(draft: Map<string, Set<string>>, base: Map<string, Set<string>>) {
+  const added: Record<string, number> = {}, fixed: Record<string, number> = {};
+  let photos = 0;
+  for (const [photo, d] of draft) {
+    const b = base.get(photo); if (!b) continue; photos++;
+    for (const c of d) if (!b.has(c)) added[c] = (added[c] ?? 0) + 1;
+    for (const c of b) if (!d.has(c)) fixed[c] = (fixed[c] ?? 0) + 1;
+  }
+  return { photos, added, fixed };
+}
+
+/** Automatic findings of one profile's results (recurring = on at least 25% of them), per photo for comparisons. */
+export async function autoFindings(db: Db, version: number) {
+  const rows = await db.query<{ photo_id: string; checks: { flags?: Flag[]; analysis?: { flags?: Flag[] } } }>(
+    `SELECT photo_id, checks FROM photo_versions WHERE provider = 'hybrid-photoroom-shadow' AND COALESCE((params->>'profileVersion')::int, 4) = $1`, [version]);
+  const perPhoto = new Map<string, Set<string>>(), counts: Record<string, number> = {};
+  for (const r of rows) {
+    const c = codesOf(r.checks);
+    perPhoto.set(r.photo_id, new Set([...(perPhoto.get(r.photo_id) ?? []), ...c]));
+    for (const k of c) counts[k] = (counts[k] ?? 0) + 1;
+  }
+  const recurring = Object.entries(counts).filter(([, n]) => n / Math.max(1, rows.length) >= 0.25).sort((a, b) => b[1] - a[1]);
+  return { results: rows.length, recurring, perPhoto };
+}

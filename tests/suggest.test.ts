@@ -10,3 +10,13 @@ describe("AutoLearn suggestions", () => {
   });
   it("ignores rare flaws (under 25% of reviews)", () => { expect(suggestFrom({ floating: 1 }, 10, { shadow: { default: "soft_light" } })).toEqual([]); });
 });
+
+import { compareFindings } from "@/lib/photo/suggest";
+describe("draft vs base on the same photos", () => {
+  it("lists findings that only the draft has (new problems) and those it removed", () => {
+    const d = new Map([["p1", new Set(["halo"])], ["p2", new Set(["floating"])], ["p3", new Set(["x"])]]);
+    const b = new Map([["p1", new Set(["halo", "ground_left"])], ["p2", new Set<string>()]]);
+    const r = compareFindings(d, b);
+    expect(r).toEqual({ photos: 2, added: { floating: 1 }, fixed: { ground_left: 1 } });
+  });
+});

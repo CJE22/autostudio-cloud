@@ -7,7 +7,7 @@ export type Framing = { fill?: number; minVehicleShare?: number; groundAt?: numb
 export interface Profile { version: number; name: string; status: "draft" | "active" | "retired"; based_on: number | null; reason: string | null;
   design_photo_ids: string[]; validation: Validation | null; created_at: string; activated_at: string | null;
   params: { framing?: Framing; backgrounds?: string[]; shadowStyle?: string; shadow?: { default?: string; byBackground?: Record<string, string> } } }
-export interface Validation { photoIds: string[]; approved: number; rejected: number; regressionChecked: number; regressionFailed: number; by: string; at: string; note?: string }
+export interface Validation { photoIds: string[]; approved: number; rejected: number; regressionChecked: number; regressionFailed: number; by: string; at: string; note?: string; types?: string[]; completeSets?: string[] }
 
 export async function activeProfile(db: Db): Promise<Profile> {
   const r = await db.query<Profile>("SELECT * FROM photo_profiles WHERE status = 'active'");
@@ -28,7 +28,11 @@ export function validationProblems(p: Profile, v: Validation | null): string[] {
   const out: string[] = [];
   if (!v) return ["Not validated yet."];
   const fresh = v.photoIds.filter((id) => !p.design_photo_ids.includes(id));
-  if (fresh.length < 4) out.push(`Needs at least 4 validation photos that were not used to design it (has ${fresh.length}).`);
+  // four good photos prove little: the library grows, and a version must hold across vehicle types and whole sets
+  if (fresh.length < 8) out.push(`Needs at least 8 approved validation photos that were not used to design it (has ${fresh.length}).`);
+  const types = v.types ?? [];
+  if (types.length < 3) out.push(`Approved validation must cover sedan, SUV and pickup (has ${types.length ? types.join(", ") : "none"}).`);
+  if (!(v.completeSets ?? []).length) out.push("Needs one complete vehicle set (every angle) approved.");
   if (v.rejected > 0) out.push(`${v.rejected} validation result(s) were rejected.`);
   if (v.regressionFailed > 0) out.push(`${v.regressionFailed} previously fixed mistake(s) came back.`);
   return out;
@@ -52,7 +56,16 @@ export async function computeValidation(db: Db, p: Profile): Promise<Validation>
     if (!v.some((r) => r.verdict === "acceptable")) failed++;
   }
   const missing = cases.length - checked;
-  return { photoIds: approvedIds, approved: approvedIds.length, rejected, regressionChecked: checked, regressionFailed: failed + missing, by: "casey", at: new Date().toISOString(),
+  const tagRows = approvedIds.length ? await db.query<{ id: string; tags: string[] }>("SELECT id, tags FROM photos WHERE id = ANY($1::uuid[])", [approvedIds]) : [];
+  const typeOf = (t: string) => ({ sedan: "sedan", suv: "suv", SUV: "suv", pickup: "pickup", truck: "pickup" } as Record<string, string>)[t];
+  const types = [...new Set(tagRows.flatMap((r) => r.tags.map(typeOf).filter(Boolean) as string[]))];
+  const sets = [...new Set(tagRows.flatMap((r) => r.tags.filter((t) => t.startsWith("gallery:"))))];
+  const completeSets: string[] = [];
+  for (const g of sets) {
+    const all = await db.query<{ id: string }>("SELECT id FROM photos WHERE $1 = ANY(tags)", [g]);
+    if (all.every((x) => approvedIds.includes(x.id))) completeSets.push(g);
+  }
+  return { types, completeSets, photoIds: approvedIds, approved: approvedIds.length, rejected, regressionChecked: checked, regressionFailed: failed + missing, by: "casey", at: new Date().toISOString(),
     note: missing ? `${missing} regression case(s) not yet reviewed with this profile` : undefined };
 }
 
