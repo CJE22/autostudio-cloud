@@ -159,8 +159,8 @@ export async function runLiveTrial({ db, job, fetch: f }: Ctx): Promise<unknown>
 export const ENGINE_TAG = "v5.1";
 
 export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
-  const { batchId, photoId, run, corrections, profileVersion, padId } = job.payload as { batchId: string; photoId: string; run?: number;
-    corrections?: { glass?: boolean; fringe?: boolean; groundShade?: "photo" | "photoroom"; speckles?: boolean; edgeShadow?: boolean }; profileVersion?: number; padId?: string };
+  const { batchId, photoId, run, corrections, profileVersion, padId, onlyBackgrounds } = job.payload as { batchId: string; photoId: string; run?: number;
+    corrections?: { glass?: boolean; fringe?: boolean; groundShade?: "photo" | "photoroom"; speckles?: boolean; edgeShadow?: boolean }; profileVersion?: number; padId?: string; onlyBackgrounds?: string[] };
   const { activeProfile, profile } = await import("@/lib/photo/profiles");
   const prof = (profileVersion ? await profile(db, profileVersion) : null) ?? await activeProfile(db);
   const { engineCall } = await import("@/lib/photo/pool");
@@ -168,6 +168,7 @@ export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
   if (!p) throw new PermanentError("Photo missing.");
   const all = await db.query<{ id: string; path: string; provider: string; params: { batchId?: string; shadowStyle?: string; fields?: Record<string, string> } }>(
     `SELECT id, path, provider, params FROM photo_versions WHERE photo_id = $1 AND (provider LIKE 'photoroom-live-%' OR provider = 'photoroom-sandbox-hd-shadow-padded') ORDER BY created_at DESC`, [photoId]);
+  const wantStyle = (prof.params as { shadow?: { default?: string } }).shadow?.default; // the profile's chosen shadow, when no result is named
   const pick = (prov: string) => all.find((x) => x.provider === prov && x.params.batchId === batchId) ?? all.find((x) => x.provider === prov);
   const cut = padId ? undefined : pick("photoroom-live-hd-shadow-transparent");
   const nat = padId ? undefined : pick("photoroom-live-native-studio");
@@ -175,7 +176,9 @@ export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
   const pad = (padId ? all.find((x) => x.id === padId) : undefined)
     ?? all.find((x) => x.provider === "photoroom-live-hd-shadow-padded" && x.params.batchId === batchId)
     ?? all.find((x) => x.provider === "photoroom-live-hd-shadow-padded")
-    ?? (cut ? undefined : all.find((x) => x.provider === "photoroom-sandbox-hd-shadow-padded" && x.params.batchId === batchId)
+    ?? (cut ? undefined : all.find((x) => x.provider === "photoroom-sandbox-hd-shadow-padded" && x.params.batchId === batchId && x.params.shadowStyle === wantStyle)
+      ?? all.find((x) => x.provider === "photoroom-sandbox-hd-shadow-padded" && x.params.shadowStyle === wantStyle)
+      ?? all.find((x) => x.provider === "photoroom-sandbox-hd-shadow-padded" && x.params.batchId === batchId)
       ?? all.find((x) => x.provider === "photoroom-sandbox-hd-shadow-padded"));
   const sandboxSource = pad?.provider === "photoroom-sandbox-hd-shadow-padded";
   if (!cut && !pad) throw new PermanentError("No Photoroom cutout for this photo yet.");
@@ -218,7 +221,7 @@ export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
   if (fs.existsSync(path.join(aDir, "photoroom-native-studio-4x3.jpg")))
     await add("photoroom-live-native-studio-4x3", path.join(aDir, "photoroom-native-studio-4x3.jpg"), { note: "Photoroom native (benchmark), canvas extended with the same flat colour" }, rep);
   const bgs = await db.query<{ slug: string; name: string; params: Record<string, unknown> }>(
-    "SELECT slug, name, params FROM backgrounds WHERE kind = 'studio' AND slug = ANY($1::text[]) ORDER BY array_position($1::text[], slug)", [prof.params.backgrounds ?? []]);
+    "SELECT slug, name, params FROM backgrounds WHERE kind = 'studio' AND slug = ANY($1::text[]) ORDER BY array_position($1::text[], slug)", [onlyBackgrounds?.length ? (prof.params.backgrounds ?? []).filter((b) => onlyBackgrounds.includes(b)) : prof.params.backgrounds ?? []]);
   for (const bg of bgs) {
     const dir = resultDir(photoId, crypto.randomUUID());
     const r = await engineCall<Record<string, unknown>>("runComposite", { originalPath: abs(p.original_path), maskPath: maskFile, params: { ...bg.params, gloss: 0 }, outDir: dir, maskInfo: {},

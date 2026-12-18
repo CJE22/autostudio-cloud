@@ -274,17 +274,38 @@ export async function prepareSandboxTestBatch(form: FormData) {
 
 /** Renders a draft profile on photos that already have Photoroom data ($0, local only), next to the active profile. */
 export async function renderProfile(form: FormData) {
+  const { profile } = await import("@/lib/photo/profiles");
   const version = Number(form.get("version"));
   const d = await db();
+  const prof = await profile(d, version);
+  if (!prof) throw new Error("Profile not found.");
   const ids = form.getAll("photo").map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x));
-  const rows = await d.query<{ photo_id: string; batch_id: string }>(
-    `SELECT DISTINCT ON (photo_id) photo_id, params->>'batchId' batch_id FROM photo_versions
+  const pads = await d.query<{ id: string; photo_id: string; batch_id: string; style: string | null; live: boolean }>(
+    `SELECT id, photo_id, params->>'batchId' batch_id, params->>'shadowStyle' style, provider LIKE 'photoroom-live-%' live FROM photo_versions
      WHERE provider IN ('photoroom-live-hd-shadow-padded', 'photoroom-sandbox-hd-shadow-padded', 'photoroom-live-hd-shadow-transparent')
-       ${ids.length ? "AND photo_id = ANY($1::uuid[])" : ""} ORDER BY photo_id, (provider LIKE 'photoroom-live-%') DESC, created_at DESC`, ids.length ? [ids] : []);
+       ${ids.length ? "AND photo_id = ANY($1::uuid[])" : ""} ORDER BY photo_id, live DESC, created_at DESC`, ids.length ? [ids] : []);
+  // the Photoroom result whose shadow style the profile asks for, per studio (shadow.byBackground), else the default
+  const sh = prof.params.shadow ?? {};
+  const bgs = prof.params.backgrounds ?? [];
+  const wantFor = (bg: string) => sh.byBackground?.[bg] ?? sh.default ?? null;
   const run = Date.now();
-  for (const r of rows) await enqueue(d, "photo.live_analysis", { batchId: r.batch_id, photoId: r.photo_id, run, profileVersion: version },
-    { key: `profile:${version}:${r.photo_id}:${run}`, maxAttempts: 1 });
-  await audit("profile.render", String(version), { photos: rows.length });
+  let n = 0;
+  for (const photoId of [...new Set(pads.map((p) => p.photo_id))]) {
+    const mine = pads.filter((p) => p.photo_id === photoId);
+    const groups = new Map<string, string[]>(); // pad id -> studios rendered from it
+    for (const bg of bgs.length ? bgs : [""]) {
+      const want = wantFor(bg);
+      const pad = (want && mine.find((p) => p.style === want)) || mine.find((p) => !p.style || p.style === "auto") || mine[0];
+      groups.set(pad.id, [...(groups.get(pad.id) ?? []), bg]);
+    }
+    for (const [padId, only] of groups) {
+      const pad = mine.find((p) => p.id === padId)!;
+      await enqueue(d, "photo.live_analysis", { batchId: pad.batch_id, photoId, run: run + n, profileVersion: version, padId,
+        ...(only[0] ? { onlyBackgrounds: only } : {}) }, { key: `profile:${version}:${photoId}:${padId}:${run}`, maxAttempts: 1 });
+      n++;
+    }
+  }
+  await audit("profile.render", String(version), { jobs: n });
   revalidatePath("/studio/profiles");
 }
 
