@@ -977,8 +977,9 @@ export function groundSpeckles({ v, rgb, w, h, ref, removed, feet, bbox }) {
   // cand 1: ground-coloured; 2: any colour (accepted only if the fragment is an island enclosed by removed ground)
   const cand = new Uint8Array(n);
   for (let y = Math.max(0, yMin); y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x; if (v[i] < 128 || removed[i] || ref[i] >= 64) continue;
+    const i = y * w + x; if (v[i] < 128 || removed[i] || ref[i] >= 100) continue;
     const c = lab(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]), dist = Math.hypot(c[0] - mL, c[1] - ma, c[2] - mb);
+    if (ref[i] >= 64 && dist > 24) continue; // where the second model is unsure, only clearly ground-coloured pixels
     // around a tyre only clear ground: the second model firmly says "not vehicle" AND it has the ground's colour
     if (tyre[i]) { // (lit ground is lighter than the shaded ground sampled above: neutral and not tyre-dark also counts)
       if (ref[i] < 16 && (dist <= 22 || (Math.hypot(c[1], c[2]) < 12 && c[0] > 45))) cand[i] = 1;
@@ -1107,6 +1108,48 @@ export function fillShadowHoles(dark, cw, ch, holes, w, h, cx, cy, radius, vehic
     const k = hole[i] ? 1 : Math.min(1, holeShare * 2); // feather just outside the hole
     dark[i] = Math.round(dark[i] * (1 - k) + fill * k);
   }
+}
+
+/** Small pieces of outline NOT attached to the vehicle that the independent outline does not contain at all (a speck
+ *  of a pole, sign or background left floating in the studio). Each must be under 0.2% of the vehicle. Attached parts
+ *  (mirrors, antennas) are never touched: they belong to the main component. Returns pixels removed. */
+export function removeDetachedSpecks(v, w, h, ref) {
+  const n = w * h, lab2 = new Int32Array(n), sizes = [0], refMax = [0];
+  let id = 0;
+  for (let i = 0; i < n; i++) {
+    if (v[i] < 16 || lab2[i]) continue;
+    id++; let size = 0, rm = 0; const st = [i]; lab2[i] = id;
+    while (st.length) { const j = st.pop(); size++; rm = Math.max(rm, ref[j]); const x = j % w;
+      for (const k of [j - 1, j + 1, j - w, j + w, j - w - 1, j - w + 1, j + w - 1, j + w + 1]) {
+        if (k < 0 || k >= n || Math.abs((k % w) - x) > 1 || lab2[k] || v[k] < 16) continue; lab2[k] = id; st.push(k); } }
+    sizes.push(size); refMax.push(rm);
+  }
+  if (id < 2) return 0;
+  let main = 1; for (let k = 2; k <= id; k++) if (sizes[k] > sizes[main]) main = k;
+  const limit = sizes[main] * 0.002;
+  let removed = 0;
+  for (let i = 0; i < n; i++) { const k = lab2[i]; if (k && k !== main && sizes[k] < limit && refMax[k] < 16) { v[i] = 0; removed++; } }
+  return removed;
+}
+
+/** Shadow belongs on the floor around the vehicle: anything the split called "shadow" far from the car (text, a
+ *  sign, a sandbox watermark, a distant dark patch) is faded out. Zone: from 40% down the vehicle to 35% of its height
+ *  below it, 30% of its width to each side, with a soft 10% falloff. Returns the share of shadow removed. */
+export function limitShadowZone(dark, cw, ch, bbox, cx, cy) {
+  const x0 = bbox.x0 + cx - bbox.bw * 0.3, x1 = bbox.x1 + cx + bbox.bw * 0.3;
+  const y0 = bbox.y0 + cy + bbox.bh * 0.4, y1 = bbox.y1 + cy + bbox.bh * 0.35;
+  const fx = bbox.bw * 0.1, fy = bbox.bh * 0.1;
+  let before = 0, removed = 0;
+  for (let y = 0; y < ch; y++) {
+    const wy = y < y0 ? 1 - smooth(y0 - fy, y0, y) : y > y1 ? smooth(y1, y1 + fy, y) : 0; // 0 inside, 1 outside
+    for (let x = 0; x < cw; x++) {
+      const i = y * cw + x; if (!dark[i]) continue; before += dark[i];
+      const wx = x < x0 ? 1 - smooth(x0 - fx, x0, x) : x > x1 ? smooth(x1, x1 + fx, x) : 0;
+      const out = Math.max(wx, wy); if (out <= 0) continue;
+      const nv = Math.round(dark[i] * (1 - out)); removed += dark[i] - nv; dark[i] = nv;
+    }
+  }
+  return before ? +(removed / before).toFixed(3) : 0;
 }
 
 /** Where a shadow was cut off by the edge of what Photoroom saw, fade it out instead of a hard line (background
@@ -1273,6 +1316,7 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
     }
     fr.stats.pinholes = fillPinholes(dark, cw, ch, v, w, h, cx, cy, geoV.bbox);
   }
+  if (ref && !geoV.empty && corrections?.detachedSpecks !== false) report.detachedSpecksRemoved = removeDetachedSpecks(v, w, h, ref);
   if (!geoV.empty && corrections?.edgeShadow !== false) {
     // soft (partly covered) outline pixels in the lower half get no shadow from the split, so the floor seen through
     // them would be unshaded: a light halo around tyres and sills. Give them the shadow around them.
@@ -1296,6 +1340,7 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
       for (let i = 0; i < w * h; i++) if (v[i] >= 128) near[i] = 0;
       fillShadowHoles(dark, cw, ch, near, w, h, cx, cy, Math.max(6, Math.round(geoV.bbox.bw * 0.015)), v, true); }
   }
+  if (!geoV.empty && corrections?.shadowZone !== false) report.shadowOutsideZone = limitShadowZone(dark, cw, ch, geoV.bbox, cx, cy);
   report.fadedShadowSides = fadeClippedShadow(dark, cw, ch);
   if (report.fadedShadowSides.length) flag("shadow_clipped", "warning", `Photoroom's shadow reached the ${report.fadedShadowSides.join(", ")} edge of what it was sent; faded out there (padding avoids this)`);
   // change report: Photoroom's cutout and native result vs the original, over the vehicle

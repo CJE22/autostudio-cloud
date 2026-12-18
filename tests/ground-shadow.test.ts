@@ -70,3 +70,23 @@ describe("planFrame headroom (v6)", () => {
     expect(950 / f.H).toBeLessThanOrEqual(0.785);
   });
 });
+
+describe("detached specks and shadow zone", () => {
+  it("removes a small floating speck the second model rejects, keeps an attached mirror", () => {
+    const w = 60, h = 40, v = new Uint8Array(w * h), ref = new Uint8Array(w * h);
+    const fill = (x0: number, y0: number, x1: number, y1: number, r: number) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { v[y * w + x] = 255; ref[y * w + x] = r; } };
+    fill(5, 10, 55, 38, 255);  // body
+    fill(55, 15, 57, 17, 255); // mirror, attached
+    v[2 * w + 30] = 60;        // floating speck above the roof, not in the independent outline
+    expect(engine.removeDetachedSpecks(v, w, h, ref)).toBe(1);
+    expect(v[2 * w + 30]).toBe(0);
+    expect(v[15 * w + 56]).toBe(255);
+  });
+  it("fades shadow far from the vehicle but keeps the shadow under it", () => {
+    const cw = 100, ch = 100, dark = new Uint8Array(cw * ch).fill(100);
+    const r = engine.limitShadowZone(dark, cw, ch, { x0: 30, y0: 30, x1: 70, y1: 60, bw: 40, bh: 30 }, 0, 0);
+    expect(dark[62 * cw + 50]).toBe(100); // just under the car
+    expect(dark[2 * cw + 50]).toBe(0);    // far above
+    expect(r).toBeGreaterThan(0.3);
+  });
+});
