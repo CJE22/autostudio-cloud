@@ -93,6 +93,18 @@ describe("detached specks and shadow zone", () => {
     expect(engine.removeDetachedSpecks(v, w, h, ref)).toBe(2);
     expect(v[1 * w + 8]).toBe(0); expect(v[8 * w + 40]).toBe(0); expect(v[8 * w + 20]).toBe(255);
   });
+  it("v5.2: removes a translucent ghost attached to the roof, keeps soft edges, translucent glass and opaque parts", () => {
+    const w = 60, h = 50, v = new Uint8Array(w * h), ref = new Uint8Array(w * h);
+    for (let y = 20; y < 48; y++) for (let x = 5; x < 55; x++) { v[y * w + x] = 255; ref[y * w + x] = 255; }
+    for (let y = 26; y < 32; y++) for (let x = 20; x < 30; x++) { v[y * w + x] = 90; ref[y * w + x] = 0; } // see-through glass, enclosed
+    for (let y = 5; y < 20; y++) for (let x = 40; x < 44; x++) v[y * w + x] = 70;                          // ghost wisp on the roof
+    v[19 * w + 10] = 120;                                                                                    // soft edge pixel next to the roof
+    for (let y = 8; y < 20; y++) v[y * w + 15] = 255;                                                        // opaque antenna, not in the second mask
+    const r = engine.removeTranslucentGhosts(v, w, h, ref);
+    expect(v[6 * w + 41]).toBe(0); expect(v[18 * w + 41]).toBe(70); // far part removed, the part within 4 px kept
+    expect(v[28 * w + 25]).toBe(90); expect(v[19 * w + 10]).toBe(120); expect(v[9 * w + 15]).toBe(255);
+    expect(r).toBeGreaterThan(30);
+  });
   it("fades shadow far from the vehicle but keeps the shadow under it", () => {
     const cw = 100, ch = 100, dark = new Uint8Array(cw * ch).fill(100);
     const r = engine.limitShadowZone(dark, cw, ch, { x0: 30, y0: 30, x1: 70, y1: 60, bw: 40, bh: 30 }, 0, 0);

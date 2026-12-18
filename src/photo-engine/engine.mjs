@@ -1147,6 +1147,26 @@ export function removeDetachedSpecks(v, w, h, ref) {
   return removed;
 }
 
+/** v5.2: a faint "ghost" attached to the outline (a translucent wisp of wall or ceiling, opacity under ~60%) that the
+ *  independent second mask does not include. Only pixels OUTSIDE the confident body (not enclosed by it, so see-through
+ *  glass is never touched) and more than 4 px from it (normal soft edges stay) are removed. Opaque parts are never
+ *  touched, and neither is anything the second mask calls vehicle. Returns the number of pixels removed. */
+export function removeTranslucentGhosts(v, w, h, ref) {
+  const n = w * h, core = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (v[i] >= 160 || ref[i] >= 128) core[i] = 1;
+  const near = dilate(core, w, h, 4), out = new Uint8Array(n), st = [];
+  for (let x = 0; x < w; x++) for (const y of [0, h - 1]) { const i = y * w + x; if (!core[i] && !out[i]) { out[i] = 1; st.push(i); } }
+  for (let y = 0; y < h; y++) for (const x of [0, w - 1]) { const i = y * w + x; if (!core[i] && !out[i]) { out[i] = 1; st.push(i); } }
+  while (st.length) { const j = st.pop(), x = j % w;
+    for (const k of [j - 1, j + 1, j - w, j + w]) { if (k < 0 || k >= n || Math.abs((k % w) - x) > 1 || out[k] || core[k]) continue; out[k] = 1; st.push(k); } }
+  // upper half of the vehicle only: the lower edge (bumper fade, ground contact) belongs to the ground/shadow steps
+  let top = h, bot = 0; for (let i = 0; i < n; i++) if (core[i] && v[i] >= 160) { const y = (i / w) | 0; if (y < top) top = y; if (y > bot) bot = y; }
+  const yMax = top + (bot - top) * 0.5;
+  let removed = 0;
+  for (let i = 0; i < n; i++) if (v[i] >= 16 && v[i] < 160 && ref[i] < 16 && out[i] && !near[i] && i / w < yMax) { v[i] = 0; removed++; }
+  return removed;
+}
+
 /** Shadow belongs on the floor around the vehicle: anything the split called "shadow" far from the car (text, a
  *  sign, a sandbox watermark, a distant dark patch) is faded out. Zone: from 40% down the vehicle to 35% of its height
  *  below it, 30% of its width to each side, with a soft 10% falloff. Returns the share of shadow removed. */
@@ -1331,7 +1351,7 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
     }
     fr.stats.pinholes = fillPinholes(dark, cw, ch, v, w, h, cx, cy, geoV.bbox);
   }
-  if (ref && !geoV.empty && corrections?.detachedSpecks !== false) report.detachedSpecksRemoved = removeDetachedSpecks(v, w, h, ref);
+  if (ref && !geoV.empty && corrections?.detachedSpecks !== false) { report.ghostRemoved = removeTranslucentGhosts(v, w, h, ref); report.detachedSpecksRemoved = removeDetachedSpecks(v, w, h, ref); }
   if (!geoV.empty && corrections?.edgeShadow !== false) {
     // soft (partly covered) outline pixels in the lower half get no shadow from the split, so the floor seen through
     // them would be unshaded: a light halo around tyres and sills. Give them the shadow around them.
