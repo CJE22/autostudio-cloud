@@ -2,6 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { checkGallery, galleries, galleryItems } from "@/lib/photo/gallery";
 import { Badge, Card, Empty, Page } from "../../ui";
+import { harmonizeGallery } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,8 @@ export default async function Galleries({ searchParams }: { searchParams: Promis
         const checks = checkGallery(items);
         return (
           <Card key={t} title={`${t.replace("gallery:", "")} · ${items.length} angle(s)`}>
+            <form action={harmonizeGallery} className="small" style={{ marginBottom: 6 }}><input type="hidden" name="tag" value={t} /><input type="hidden" name="studio" value={studio} />
+              <button title="Local, $0: same studio horizon height for every angle (75% toward the set's median; part of each camera's own height is kept)">Harmonize this set in {studio} ($0)</button></form>
             <ul className="small">{checks.map((c) => <li key={c.code}><Badge tone={c.severity === "warning" ? "warn" : "ok"}>{c.severity}</Badge> {c.text}</li>)}</ul>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 8 }}>
               {items.map((i) => (

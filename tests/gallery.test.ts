@@ -7,7 +7,7 @@ const m = (o: Partial<{ width: number; height: number; ground: number; horizon: 
 
 describe("gallery consistency", () => {
   it("a consistent set passes", () => {
-    const c = checkGallery([{ m: m(), studio: "a", shadowStyle: "s", angle: "front" }, { m: m({ height: 0.55 }), studio: "a", shadowStyle: "s", angle: "rear" }]);
+    const c = checkGallery([{ m: m(), studio: "a", shadowStyle: "s", angle: "front" }, { m: m({ height: 0.35 }), studio: "a", shadowStyle: "s", angle: "side" }]);
     expect(c.map((x) => x.code)).toEqual(["consistent"]);
   });
   it("flags a moving floor line, mixed studios and a tight margin", () => {

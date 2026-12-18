@@ -329,7 +329,10 @@ export function croppedByFrame(alpha, w, h, frame, minAlpha = 16) {
 export function renderStudio(frame, geo, g, params, seed = 7) {
   const { ox, oy, W, H } = frame, { bbox } = geo;
   const gy = (geo.feet.length ? geo.feet.reduce((s, f) => s + f.y, 0) / geo.feet.length : bbox.y1) - oy;
-  const horizon = clamp(gy - (params.horizonAbove ?? 0.58) * bbox.bh, H * 0.18, H * 0.72);
+  let horizon = clamp(gy - (params.horizonAbove ?? 0.58) * bbox.bh, H * 0.18, H * 0.72);
+  // gallery harmony: pull the studio horizon toward the set's common height, keeping part of this angle's own
+  // camera-height difference (opts.horizonBlend 0..1, default 0.75)
+  if (params.horizonFrac) { const b = params.horizonBlend ?? 0.75; horizon = clamp(horizon * (1 - b) + params.horizonFrac * H * b, H * 0.18, Math.min(H * 0.72, gy - bbox.bh * 0.15)); }
   const cx = (bbox.x0 + bbox.x1) / 2 - ox, bw = bbox.bw;
   const wall = params.wall, wallTop = params.wallTop ?? params.wall, fn = params.floorNear, ff = params.floorFar;
   const coveH = Math.max(2, (params.cove ?? 0.04) * H);
@@ -465,7 +468,7 @@ export async function compose(img, alpha, params, opts = {}) {
   if (geo.empty) throw new Error("The mask contains no vehicle.");
   const g = groundLine(geo, w);
   const frame = planFrame(geo, w, h, opts);
-  const { bg, horizon } = renderStudio(frame, geo, g, params, opts.seed ?? 7);
+  const { bg, horizon } = renderStudio(frame, geo, g, opts.horizonFrac ? { ...params, horizonFrac: opts.horizonFrac, horizonBlend: opts.horizonBlend } : params, opts.seed ?? 7);
   await addReflection(bg, frame, rgb, alpha, w, h, g, geo, params.gloss ?? 0);
   // shadow: our own, or an external shadow layer (e.g. Photoroom's AI shadow isolated from its cutout), given in
   // original-image coordinates as darkness 0..255

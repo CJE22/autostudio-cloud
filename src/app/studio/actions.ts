@@ -388,3 +388,26 @@ export async function draftFromSuggestion(form: FormData) {
   await audit("profile.draft", String(next), { from: from.version, suggestion: label });
   revalidatePath("/studio/profiles");
 }
+
+/** Gallery harmony ($0, local): re-renders every angle of one set in one studio with the studio horizon pulled toward
+ *  the set's median height (75%), so the booth looks like one room while each angle keeps part of its own camera height. */
+export async function harmonizeGallery(form: FormData) {
+  const tag = String(form.get("tag")), studio = String(form.get("studio"));
+  if (!/^gallery:[a-z0-9-]+$/.test(tag) || !/^[a-z0-9-]+$/.test(studio)) throw new Error("Invalid set.");
+  const { galleryItems } = await import("@/lib/photo/gallery");
+  const d = await db();
+  const draft = (await d.query<{ v: number | null }>("SELECT max(version)::int v FROM photo_profiles WHERE status = 'draft'"))[0]?.v ?? null;
+  const items = (await galleryItems(d, tag, studio, draft)).filter((i) => i.m && i.versionId);
+  if (items.length < 2) throw new Error("Render at least two angles of this set first.");
+  const hs = items.map((i) => i.m!.horizon).sort((a, b) => a - b), target = hs[Math.floor(hs.length / 2)];
+  const run = Date.now();
+  for (const [n, i] of items.entries()) {
+    const v = (await d.query<{ params: { batchId?: string; padId?: string } }>("SELECT params FROM photo_versions WHERE id = $1", [i.versionId]))[0];
+    if (!v?.params.batchId) continue;
+    await enqueue(d, "photo.live_analysis", { batchId: v.params.batchId, photoId: i.photoId, run: run + n, ...(draft ? { profileVersion: draft } : {}),
+      ...(v.params.padId ? { padId: v.params.padId } : {}), onlyBackgrounds: [studio], horizonFrac: +target.toFixed(3), horizonBlend: 0.75, gallery: tag },
+      { key: `harmony:${tag}:${studio}:${i.photoId}:${run}`, maxAttempts: 1, priority: 4 });
+  }
+  await audit("gallery.harmonize", tag, { studio, target, photos: items.length });
+  redirect(`/studio/galleries?studio=${studio}`);
+}

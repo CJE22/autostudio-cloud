@@ -23,8 +23,10 @@ export function checkGallery(items: Pick<GalleryItem, "m" | "studio" | "shadowSt
   const g = stats(ok.map((i) => i.m!.ground)), hz = stats(ok.map((i) => i.m!.horizon));
   if (g.spread > 0.04) out.push({ code: "ground_varies", severity: "warning", text: `The floor line (tyres) moves ${Math.round(g.spread * 100)}% of the height between angles: the set looks like different camera heights.` });
   if (hz.spread > 0.04) out.push({ code: "horizon_varies", severity: "warning", text: `The studio horizon moves ${Math.round(hz.spread * 100)}% of the height between angles.` });
-  const ht = stats(ok.map((i) => i.m!.height));
-  if (ht.spread > 0.15) out.push({ code: "size_varies", severity: "warning", text: `Vehicle height varies by ${Math.round(ht.spread * 100)}% of the frame between angles (one angle looks much closer).` });
+  // a side view is naturally lower than a front 3/4 view: compare how much of the WIDTH each angle fills (framing),
+  // not the height (that difference is real perspective and is kept)
+  const wd = stats(ok.map((i) => i.m!.width));
+  if (wd.spread > 0.1) out.push({ code: "size_varies", severity: "warning", text: `Vehicle fills ${Math.round(Math.min(...ok.map((i) => i.m!.width)) * 100)}–${Math.round(Math.max(...ok.map((i) => i.m!.width)) * 100)}% of the width between angles: framing is not consistent.` });
   const tight = ok.filter((i) => Math.min(i.m!.left, i.m!.right) < 0.04 || i.m!.top < 0.05);
   if (tight.length) out.push({ code: "tight_margin", severity: "warning", text: `${tight.length} angle(s) have less than 4% side margin or 5% headroom (${tight.map((i) => i.angle).join(", ")}).` });
   if (!out.length) out.push({ code: "consistent", severity: "info", text: "Floor line, horizon, size, studio and shadow are consistent across the set." });
