@@ -7,7 +7,7 @@ import { liveState, plannedCalls } from "@/lib/photo/live-trial";
 import { limits } from "@/lib/spend";
 import { UNKNOWN_PLAN_EXCEPTION_BATCHES } from "@/lib/providers/photoroom-live";
 import { Badge, Card, Page } from "../../../ui";
-import { SHADOW_STYLES } from "@/lib/providers/photoroom";
+import { ENVIRONMENTS, SHADOW_STYLES } from "@/lib/providers/photoroom";
 
 export default async function Batch({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -35,7 +35,12 @@ export default async function Batch({ params }: { params: Promise<{ id: string }
               {b.operations.some((o) => o.startsWith("shadow_style:")) && <>; and Photoroom&apos;s own AI shadow on flat gray in {b.operations.filter((o) => o.startsWith("shadow_style:")).length} documented styles per photo
                 ({b.operations.filter((o) => o.startsWith("shadow_style:")).map((o) => SHADOW_STYLES[o.slice(13)]?.label ?? o).join(" / ")}), to compare shadow softness, strength and direction (image-api.photoroom.com, sandbox)</>}.</li>
             <li>Up to <b>{b.calls_planned}</b> call(s). Free calls used today: {used} of 100.</li>
-            <li>Not requested: relighting, beautify, upscaling, AI expansion, AI backgrounds or any other change to the vehicle.</li>
+            {b.operations.includes("full_test") && <li>Full pipeline test: the same request as live processing (HD background removal + Photoroom AI shadow,
+              transparent, photo at 1:1 on a larger canvas), 1 call per photo; AutoStudio then builds its studio results from it locally. Watermarked: test only.</li>}
+            {b.operations.some((o) => o.startsWith("environment:")) && <li>Photoroom AI Backgrounds (image-api.photoroom.com, sandbox): Photoroom generates an environment around the vehicle —{" "}
+              {b.operations.filter((o) => o.startsWith("environment:")).map((o) => ENVIRONMENTS[o.slice(12)]?.label ?? o).join(" / ")} — 1 call per photo each.
+              AutoStudio copies every vehicle pixel back from your original afterwards.</li>}
+            <li>Not requested: relighting, beautify, upscaling, AI expansion{b.operations.some((o) => o.startsWith("environment:")) ? "" : ", AI backgrounds"} or any other change to the vehicle.</li>
             <li>Photoroom states that images sent through its API are not used to train its models.</li>
             <li>Cost: $0 (sandbox). A production key is refused by the app.</li>
           </ul>
