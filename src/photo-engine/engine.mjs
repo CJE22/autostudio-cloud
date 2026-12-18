@@ -256,6 +256,8 @@ export function planFrame(geo, w, h, opts = {}) {
   let W = Math.round(kw / fill), H = Math.round(W / aspect);
   const above = gy - keep.y0; // vehicle height above ground
   if (above > H * groundAt * 0.86) { H = Math.round(above / (groundAt * 0.86)); W = Math.round(H * aspect); }
+  // headroom (v6): a tall vehicle (pickup, van, high camera) may not fill more than this share of the height
+  if (opts.maxHeightShare && kh > H * opts.maxHeightShare) { H = Math.round(kh / opts.maxHeightShare); W = Math.round(H * aspect); }
   let ox = Math.round((keep.x0 + keep.x1) / 2 - W / 2), oy = Math.round(gy - H * groundAt);
   // hard guarantee: nothing of the vehicle is cropped and every uncut side keeps a margin;
   // grow the frame (keeping the aspect) until the keep box fits, then re-centre

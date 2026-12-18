@@ -62,3 +62,11 @@ describe("localBackground (edge decontamination)", () => {
     expect(bg.at(39, 10, 0)).toBe(-1);             // deep inside the vehicle: no background known
   });
 });
+
+describe("planFrame headroom (v6)", () => {
+  it("a tall vehicle fills at most maxHeightShare of the frame height", () => {
+    const geo = { bbox: { x0: 100, y0: 50, x1: 1100, y1: 1000, bw: 1000, bh: 950 }, feet: [{ x: 300, y: 1000 }, { x: 900, y: 990 }], cutOff: [], fragments: [] };
+    const f = engine.planFrame(geo, 1200, 1100, { fill: 0.86, groundAt: 0.86, maxHeightShare: 0.78 });
+    expect(950 / f.H).toBeLessThanOrEqual(0.785);
+  });
+});
