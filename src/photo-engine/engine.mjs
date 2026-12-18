@@ -507,7 +507,7 @@ export async function compose(img, alpha, params, opts = {}) {
     const o = ((sy - oy) * W + (sx - ox)) * 3, si = ai * 3;
     if (out[o] === rgb[si] && out[o + 1] === rgb[si + 1] && out[o + 2] === rgb[si + 2]) preserved++; else changed++;
   }
-  return { out, W, H, frame, geo, g, horizon, preservation: { vehiclePixels: geo.solidPixels, inFrame, preserved, changed,
+  return { out, W, H, frame, geo, g, horizon, oldBg, preservation: { vehiclePixels: geo.solidPixels, inFrame, preserved, changed,
     outsideFrame: geo.solidPixels - inFrame, croppedByFrame: croppedByFrame(alpha, w, h, frame) } };
 }
 
@@ -529,7 +529,7 @@ export const FLAW_TYPES = {
   cropped_by_frame: "Part of the vehicle or its accessories falls outside the studio frame",
 };
 
-export function inspect({ geo, preservation, W, H, alpha, rgb, w, h, frame, bgFn, maskInfo }) {
+export function inspect({ geo, preservation, W, H, alpha, rgb, w, h, frame, bgFn, maskInfo, oldBg }) {
   const flags = [];
   const add = (code, severity, detail) => flags.push({ code, severity, label: FLAW_TYPES[code], detail });
   if (preservation.changed > 0) add("preservation_failed", "critical", `${preservation.changed} vehicle pixels changed`);
@@ -542,8 +542,9 @@ export function inspect({ geo, preservation, W, H, alpha, rgb, w, h, frame, bgFn
     `${small.length} separate region(s), largest ${(small[0].share * 100).toFixed(1)}% of the vehicle`);
   if (geo.glassShare > 0.03) add("see_through_glass", "warning", `${(geo.glassShare * 100).toFixed(1)}% of the outline is semi-transparent`);
   if (geo.holeShare > 0.01) add("holes", "warning", `${(geo.holeShare * 100).toFixed(1)}% of the outline is empty`);
-  const halo = edgeHalo(alpha, rgb, w, h, frame, bgFn);
-  if (halo.score > 12) add("edge_halo", "warning", `score ${halo.score.toFixed(0)} (threshold not yet calibrated on Photoroom masks: check the "worst edge" close-up)`);
+  const halo = edgeHalo(alpha, rgb, w, h, frame, bgFn, oldBg);
+  // with edge decontamination the score is the RESIDUAL (how far the old-background estimate is off), not the risk
+  if (halo.score > 12) add("edge_halo", "warning", `score ${halo.score.toFixed(0)}${oldBg ? " (residual after decontamination)" : ""}: check the "worst edge" close-up`);
   if (geo.feet.length < 2 || geo.feet.some((f) => !f.tyreLike)) add("ground_contact_estimated", "warning",
     `${geo.feet.length} contact point(s) found${geo.feet.some((f) => !f.tyreLike) ? ", not clearly a tyre" : ""}`);
   if (W < 1600) add("low_resolution", "warning", `${W}×${H}`);
@@ -557,7 +558,7 @@ export function inspect({ geo, preservation, W, H, alpha, rgb, w, h, frame, bgFn
 
 /** Fringe risk: partly-covered edge pixels still contain the OLD background. Where the old background (nearest fully
  *  transparent pixel on the same row) differs from the new one, that leftover shows as a light or dark outline. */
-function edgeHalo(alpha, rgb, w, h, frame, bgFn) {
+function edgeHalo(alpha, rgb, w, h, frame, bgFn, oldBg = null) {
   let sum = 0, n = 0, best = { v: -1, x: 0, y: 0 };
   const cell = Math.max(24, Math.round(Math.max(w, h) / 40)), cells = new Map();
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -568,8 +569,11 @@ function edgeHalo(alpha, rgb, w, h, frame, bgFn) {
       if (sx >= 0 && sx < w && alpha[y * w + sx] === 0) { const j = (y * w + sx) * 3; old = [rgb[j], rgb[j + 1], rgb[j + 2]]; break; }
     }
     if (!old) continue;
-    const b = bgFn(x, y);
-    const d = Math.abs(luma(old[0], old[1], old[2]) - luma(b[0], b[1], b[2])) * (1 - a / 255);
+    let d;
+    if (oldBg && oldBg.at(x, y, 0) >= 0) { // residual: the old background actually next to the edge vs the estimate removed
+      const e = [oldBg.at(x, y, 0), oldBg.at(x, y, 1), oldBg.at(x, y, 2)];
+      d = Math.abs(luma(old[0], old[1], old[2]) - luma(e[0], e[1], e[2])) * (1 - a / 255);
+    } else { const b = bgFn(x, y); d = Math.abs(luma(old[0], old[1], old[2]) - luma(b[0], b[1], b[2])) * (1 - a / 255); }
     sum += d; n++;
     const key = `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
     cells.set(key, (cells.get(key) ?? 0) + d);
