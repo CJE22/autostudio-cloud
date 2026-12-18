@@ -2,7 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { computeValidation, profiles, validationProblems, type Profile } from "@/lib/photo/profiles";
 import { Badge, Card, Empty, Page } from "../../ui";
-import { activateProfile, renderProfile, reviewVersion } from "../actions";
+import { activateProfile, draftWithPart, renderProfile, reviewVersion } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +65,10 @@ async function Draft({ p, activeVersion }: { p: Profile; activeVersion: number }
         <ProfileHead p={p} />
         <form action={renderProfile} className="row"><input type="hidden" name="version" value={p.version} />
           <button>Render this draft on every photo with Photoroom data ($0, local)</button></form>
+        <form action={draftWithPart} className="row small" style={{ marginTop: 6 }}><input type="hidden" name="from" value={p.version} />
+          <span>Try one change on its own:</span>
+          <select name="part"><option value="framing">framing only</option><option value="backgrounds">studios only</option><option value="shadowStyle">shadow style only</option></select>
+          <button>Make a separate draft</button></form>
         <p className="small">Validation: <b>{v.approved}</b> new photo(s) approved · {v.rejected} rejected · regression cases: {v.regressionChecked} checked, {v.regressionFailed} not passing{v.note ? ` (${v.note})` : ""}.
           {p.design_photo_ids.length > 0 && ` ${p.design_photo_ids.length} photo(s) were used to design it and do not count.`}</p>
         {problems.length ? <ul className="small">{problems.map((x, i) => <li key={i}>{x}</li>)}</ul>

@@ -303,3 +303,21 @@ export async function setPhotoCategory(form: FormData) {
   if (fb) await d.query("UPDATE photos SET screening_feedback = $2 WHERE id = $1", [id, fb === "clear" ? null : fb]);
   revalidatePath(`/studio/photos/${id}`); revalidatePath("/studio");
 }
+
+/** Individual change: a new draft that is the version in use with ONE part (framing, studios or shadow style) taken
+ *  from another version. Lets you keep or undo single changes instead of whole versions. */
+export async function draftWithPart(form: FormData) {
+  const { activeProfile, profile } = await import("@/lib/photo/profiles");
+  const d = await db();
+  const from = await profile(d, Number(form.get("from")));
+  const part = String(form.get("part")) as "framing" | "backgrounds" | "shadowStyle";
+  if (!from || !["framing", "backgrounds", "shadowStyle"].includes(part)) throw new Error("Choose a version and a part.");
+  const base = await activeProfile(d);
+  const params = { ...base.params, [part]: from.params[part] };
+  const next = ((await d.query<{ m: number }>("SELECT max(version)::int m FROM photo_profiles"))[0]?.m ?? 5) + 1;
+  await d.query(`INSERT INTO photo_profiles (version, name, params, status, based_on, reason, design_photo_ids) VALUES ($1, $2, $3, 'draft', $4, $5, $6)`,
+    [next, `v${next}: v${base.version} with ${part} from v${from.version}`, JSON.stringify(params), base.version,
+      `Only one change: ${part} taken from v${from.version}.`, from.design_photo_ids]);
+  await audit("profile.draft", String(next), { base: base.version, part, from: from.version });
+  revalidatePath("/studio/profiles");
+}

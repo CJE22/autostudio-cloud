@@ -686,6 +686,40 @@ function dilate(m, w, h, r) {
     last = 1e9; for (let y = h - 1; y >= 0; y--) { if (t[y * w + x]) last = y; if (last - y <= r) o[y * w + x] = 1; } }
   return o;
 }
+/**
+ * Independent completeness check of the vehicle outline: parts that a second, independent segmentation calls
+ * "vehicle" but our outline leaves out (mirrors, antennas, roof racks, spare wheels, tow bars...). Boundary
+ * disagreements (within r px of our outline), see-through glass (enclosed by the outline), the ground below the
+ * tyres and anything far outside the vehicle are ignored. Pixel preservation inside a mask cannot show this.
+ */
+export function missingParts(v, ref, w, h, bbox, feet) {
+  const r = Math.max(3, Math.round(bbox.bw * 0.004));
+  const vb = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) vb[i] = v[i] >= 128 ? 1 : 0;
+  const near = dilate(vb, w, h, r), outside = enclosed(v, w, h);
+  const gy = feet?.length ? Math.max(...feet.map((f) => f.y)) - bbox.bh * 0.01 : bbox.y1;
+  const mx = bbox.bw * 0.04, my = bbox.bh * 0.04;
+  const cand = new Uint8Array(w * h);
+  for (let y = Math.max(0, Math.round(bbox.y0 - my)); y < Math.min(h, Math.round(Math.min(gy, bbox.y1 + my))); y++)
+    for (let x = Math.max(0, Math.round(bbox.x0 - mx)); x < Math.min(w, Math.round(bbox.x1 + mx)); x++) {
+      const i = y * w + x;
+      if (ref[i] >= 128 && !near[i] && outside[i]) cand[i] = 1;
+    }
+  const minPx = Math.max(30, Math.round(bbox.bw * bbox.bh * 0.0004));
+  const seen = new Uint8Array(w * h), parts = [];
+  for (let i = 0; i < w * h; i++) {
+    if (!cand[i] || seen[i]) continue;
+    let n = 0, x0 = w, y0 = h, x1 = 0, y1 = 0; const q = [i]; seen[i] = 1;
+    while (q.length) {
+      const j = q.pop(), x = j % w, y = (j / w) | 0; n++;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (const k of [j - 1, j + 1, j - w, j + w]) if (k >= 0 && k < w * h && cand[k] && !seen[k] && Math.abs((k % w) - x) <= 1) { seen[k] = 1; q.push(k); }
+    }
+    if (n >= minPx) parts.push({ px: n, box: [x0, y0, x1, y1] });
+  }
+  parts.sort((a, b) => b.px - a.px);
+  return { parts: parts.slice(0, 12), cand, r, minPx };
+}
+
 /** Pixels enclosed by the vehicle outline (glass, holes), not reachable from the photo border through non-vehicle pixels. */
 function enclosed(v, w, h) {
   const out = new Uint8Array(w * h), q = [];
@@ -1001,6 +1035,22 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
   const groundShadow = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) if (A[i * 4 + 3] >= 200 && base.dark[i] > 0) groundShadow[i] = 1; // solid ground Photoroom turned into shadow
   if (ref) report.maskCheck = maskAgreement(v, ref, w, h);
+  if (ref && !geoV.empty) {
+    const mp = missingParts(v, ref, w, h, geoV.bbox, geoV.feet);
+    report.missingParts = mp.parts;
+    if (mp.parts.length) {
+      flag("possible_missing_part", "warning", `The independent outline includes ${mp.parts.length} area(s) our outline leaves out (mirror, antenna, rack, accessory?): please look at the red areas`);
+      // red overlay on the original, cropped to the vehicle, for a quick visual check
+      const b = geoV.bbox, pad = Math.round(b.bw * 0.05);
+      const X0 = Math.max(0, b.x0 - pad), Y0 = Math.max(0, b.y0 - pad), X1 = Math.min(w - 1, b.x1 + pad), Y1 = Math.min(h - 1, b.y1 + pad);
+      const CW = X1 - X0 + 1, CH = Y1 - Y0 + 1, ov = Buffer.alloc(CW * CH * 3);
+      for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
+        const si = ((y + Y0) * w + x + X0), o = (y * CW + x) * 3, red = mp.cand[si];
+        ov[o] = red ? 255 : rgb[si * 3]; ov[o + 1] = red ? Math.round(rgb[si * 3 + 1] * 0.3) : rgb[si * 3 + 1]; ov[o + 2] = red ? Math.round(rgb[si * 3 + 2] * 0.3) : rgb[si * 3 + 2];
+      }
+      await sharp(ov, { raw: { width: CW, height: CH, channels: 3 } }).jpeg({ quality: 85 }).toFile(path.join(outDir, "missing-parts.jpg"));
+    }
+  }
   const fr = corrections?.fringe === false || geoV.empty ? null : fringeCorrection({ v, rgb, w, h, groundShadow, feet: geoV.feet, bbox: geoV.bbox, ref });
   if (!ref && corrections?.fringe !== false) flag("ground_check_unavailable", "warning", "No independent second segmentation: ground under the car was not checked");
   report.fringe = fr?.stats ?? { disabled: true };

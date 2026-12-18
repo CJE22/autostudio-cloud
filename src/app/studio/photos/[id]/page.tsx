@@ -177,7 +177,10 @@ function SimpleView({ p, best, reviews }: { p: { id: string; original_path: stri
             : <img src={`/api/files/${best.path}?w=1600`} alt="result" style={{ width: "100%", borderRadius: 8 }} />}
           <p className="small"><a href={`/api/files/${best.path}`} target="_blank">Full resolution</a> · <a href={`/api/files/${best.path}?download=1`}>Download</a></p>
           {editIssues.length > 0 ? <><p className="small"><b>Editing check</b> (things to look at in the result):</p>
-            <ul className="small">{editIssues.map((f, k) => <li key={k}><Badge tone={f.severity === "critical" ? "bad" : "warn"}>{f.severity === "critical" ? "problem" : "check"}</Badge> {f.label}</li>)}</ul></>
+            <ul className="small">{editIssues.map((f, k) => <li key={k}><Badge tone={f.severity === "critical" ? "bad" : "warn"}>{f.severity === "critical" ? "problem" : "check"}</Badge> {f.label}</li>)}</ul>
+            {(best.checks as { analysis?: { missingPartsPath?: string } }).analysis?.missingPartsPath && (
+              <a href={`/api/files/${(best.checks as { analysis?: { missingPartsPath?: string } }).analysis!.missingPartsPath}`} target="_blank">
+                <img src={`/api/files/${(best.checks as { analysis?: { missingPartsPath?: string } }).analysis!.missingPartsPath}?w=900`} alt="possibly missing parts in red" style={{ width: "100%", borderRadius: 6 }} /></a>)}</>
             : <p className="small">No automatic findings. Still look closely: automatic checks cannot see everything.</p>}
           {last && <p className="small">Your last decision: <Badge tone={last.verdict === "acceptable" ? "ok" : last.verdict === "unacceptable" ? "bad" : "warn"}>{last.verdict === "acceptable" ? "approved" : last.verdict.replace("_", " ")}</Badge></p>}
           <form action={reviewVersion} className="row" style={{ marginTop: 6 }}>

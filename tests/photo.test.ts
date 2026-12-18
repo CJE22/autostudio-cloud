@@ -321,3 +321,17 @@ describe("textured studio environments", () => {
     expect(hi - lo).toBeLessThan(30);   // but subtle
   });
 });
+
+describe("independent outline completeness (missing parts)", () => {
+  it("finds a mirror the outline left out, but ignores edge disagreements and glass", () => {
+    const w = 1000, h = 600, v = new Uint8Array(w * h), ref = new Uint8Array(w * h);
+    for (let y = 200; y < 500; y++) for (let x = 200; x < 800; x++) { v[y * w + x] = 255; ref[y * w + x] = 255; }
+    for (let y = 198; y < 502; y++) for (let x = 197; x < 803; x++) ref[y * w + x] = 255; // 2-3 px edge disagreement
+    for (let y = 250; y < 320; y++) for (let x = 400; x < 600; x++) v[y * w + x] = 60;      // see-through window inside the outline
+    for (let y = 230; y < 270; y++) for (let x = 803; x < 850; x++) ref[y * w + x] = 255;    // mirror only in the independent outline
+    const bbox = { x0: 200, y0: 200, x1: 799, y1: 499, bw: 600, bh: 300 };
+    const r = engine.missingParts(v, ref, w, h, bbox, [{ x: 300, y: 499 }, { x: 700, y: 499 }]);
+    expect(r.parts.length).toBe(1);
+    expect(r.parts[0].box[0]).toBeGreaterThanOrEqual(803);
+  });
+});

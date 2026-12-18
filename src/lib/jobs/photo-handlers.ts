@@ -261,6 +261,8 @@ async function runEnvironment({ db, job, fetch: f }: Ctx) {
   await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
     VALUES ($1, $2, 'composite', $3, 'hybrid-photoroom-environment', true, $4, $5, 'flagged')`,
     [id, photoId, rel(c.file), JSON.stringify({ batchId, environment, backgroundName: ENVIRONMENTS[environment].label, shadowStyle: style, profileVersion: prof.version }),
-      JSON.stringify({ flags: [...flags, ...c.flags], verdict: "flagged", frame: c.frame, preservation: c.preservation, ms: callMs + c.ms })]);
+      JSON.stringify({ flags: [...flags, ...c.flags, { code: "generated_environment", severity: "warning",
+        label: "Generated environment: check for extra vehicles, distracting objects, unrealistic architecture and floor perspective" }],
+        verdict: "flagged", frame: c.frame, preservation: c.preservation, ms: callMs + c.ms })]);
   return { versionId: id };
 }

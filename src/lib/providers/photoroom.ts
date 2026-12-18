@@ -79,6 +79,12 @@ export const SHADOW_STYLES: Record<string, { label: string; fields: Record<strin
   soft_studio: { label: "Soft studio: soft edges, medium strength, short, light from above-front", fields: {
     "shadow.softnessOverride": "0.85", "shadow.intensityOverride": "0.45", "shadow.spreadOverride": "short",
     "shadow.directionOverride": "behind", "shadow.subjectPoseOverride": "upright" } },
+  soft_light: { label: "Soft light: very soft, faint, short", fields: {
+    "shadow.softnessOverride": "0.9", "shadow.intensityOverride": "0.3", "shadow.spreadOverride": "short",
+    "shadow.directionOverride": "behind", "shadow.subjectPoseOverride": "upright" } },
+  medium_studio: { label: "Medium studio: soft, medium strength, medium length", fields: {
+    "shadow.softnessOverride": "0.7", "shadow.intensityOverride": "0.55", "shadow.spreadOverride": "medium",
+    "shadow.directionOverride": "behind", "shadow.subjectPoseOverride": "upright" } },
   contact: { label: "Contact: tight, darker shadow under the vehicle only", fields: {
     "shadow.softnessOverride": "0.55", "shadow.intensityOverride": "0.7", "shadow.spreadOverride": "5",
     "shadow.directionOverride": "behind", "shadow.subjectPoseOverride": "upright" } },
