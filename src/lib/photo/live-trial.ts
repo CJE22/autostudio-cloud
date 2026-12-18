@@ -222,7 +222,7 @@ export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
   for (const bg of bgs) {
     const dir = resultDir(photoId, crypto.randomUUID());
     const r = await engineCall<Record<string, unknown>>("runComposite", { originalPath: abs(p.original_path), maskPath: maskFile, params: { ...bg.params, gloss: 0 }, outDir: dir, maskInfo: {},
-      opts: { shadowDarkPath: path.join(aDir, "shadow-dark.png"), ...(applied.glass ? { edgeRgbPath: path.join(aDir, "edge-rgb.png") } : {}), ...(prof.params.framing ?? {}) } });
+      opts: { decontaminate: true, shadowDarkPath: path.join(aDir, "shadow-dark.png"), ...(applied.glass ? { edgeRgbPath: path.join(aDir, "edge-rgb.png") } : {}), ...(prof.params.framing ?? {}) } });
     await add("hybrid-photoroom-shadow", path.join(dir, "result.jpg"), { background: bg.slug, backgroundName: bg.name, maskProvider: "photoroom-live", maskId: m[0].id,
       engine: ENGINE_TAG, corrections: applied, correctionsRequested: corrections ?? {}, shadow: pad ? "photoroom-isolated-padded" : "photoroom-isolated" }, { ...r, analysis: rep });
   }

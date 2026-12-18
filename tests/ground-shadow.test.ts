@@ -51,3 +51,14 @@ describe("groundSpeckles", () => {
     for (const i of flap) expect(r.mask[i]).toBe(0);
   });
 });
+
+describe("localBackground (edge decontamination)", () => {
+  it("returns the original's own background colour next to the vehicle edge", () => {
+    const w = 40, h = 20, rgb = new Uint8Array(w * h * 3), alpha = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x;
+      if (x >= 20) { alpha[i] = 255; rgb[i * 3] = 200; } else { rgb[i * 3] = rgb[i * 3 + 1] = rgb[i * 3 + 2] = 90; } }
+    const bg = engine.localBackground(rgb, alpha, w, h, 4);
+    expect(Math.round(bg.at(21, 10, 0))).toBe(90); // just inside the vehicle edge: the asphalt beside it
+    expect(bg.at(39, 10, 0)).toBe(-1);             // deep inside the vehicle: no background known
+  });
+});

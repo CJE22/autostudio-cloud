@@ -432,6 +432,25 @@ export async function shadowMap(frame, geo, g, strength) {
 }
 
 // ----------------------------------------------------------------------------------------------- compositing
+/** The original photo's own background colour near each pixel: average of fully uncovered pixels (alpha 0) in a
+ *  window, on a grid reduced by f, sampled bilinearly. Returns { at(x, y, c) } giving -1 where none is near. */
+export function localBackground(rgb, alpha, w, h, f = 4) {
+  const gw = Math.ceil(w / f), gh = Math.ceil(h / f), sum = new Float32Array(gw * gh * 3), cnt = new Float32Array(gw * gh);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (alpha[i] !== 0) continue;
+    const g = ((y / f) | 0) * gw + ((x / f) | 0); cnt[g]++; sum[g * 3] += rgb[i * 3]; sum[g * 3 + 1] += rgb[i * 3 + 1]; sum[g * 3 + 2] += rgb[i * 3 + 2]; }
+  // spread into the vehicle's edge band: 3 passes of a 3x3 average over cells, keeping the known cells
+  for (let pass = 0; pass < 3; pass++) {
+    const s2 = Float32Array.from(sum), c2 = Float32Array.from(cnt);
+    for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) { const g = gy * gw + gx; if (cnt[g] > 0) continue;
+      let n = 0, r = 0, gg = 0, b = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = gx + dx, yy = gy + dy; if (xx < 0 || yy < 0 || xx >= gw || yy >= gh) continue;
+        const k = yy * gw + xx; if (cnt[k] > 0) { n += cnt[k]; r += sum[k * 3]; gg += sum[k * 3 + 1]; b += sum[k * 3 + 2]; } }
+      if (n) { c2[g] = n; s2[g * 3] = r; s2[g * 3 + 1] = gg; s2[g * 3 + 2] = b; } }
+    sum.set(s2); cnt.set(c2);
+  }
+  return { at(x, y, c) { const g = Math.min(gh - 1, (y / f) | 0) * gw + Math.min(gw - 1, (x / f) | 0); return cnt[g] > 0 ? sum[g * 3 + c] / cnt[g] : -1; } };
+}
+
 /**
  * Builds the studio photograph. Returns the output buffer plus measurements.
  * @param {{rgb:Uint8Array,w:number,h:number}} img original pixels
@@ -453,6 +472,10 @@ export async function compose(img, alpha, params, opts = {}) {
   const edge = opts.edgeRgb ?? rgb;
   const { ox, oy, W, H } = frame;
   const out = new Uint8Array(W * H * 3);
+  // edge decontamination (v5.1): a partly covered edge pixel is a mix of the vehicle and the OLD background; swap the
+  // old background's share for the new one: out = C + (1 - a)(newBg - oldBg). oldBg = the original's own background
+  // next to the edge (normalized average of fully uncovered pixels around it). Fully covered pixels are never touched.
+  const oldBg = opts.decontaminate ? localBackground(rgb, alpha, w, h, Math.max(4, Math.round(Math.max(w, h) / 600))) : null;
   let preserved = 0, changed = 0;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x, o = i * 3, sx = x + ox, sy = y + oy;
@@ -466,7 +489,11 @@ export async function compose(img, alpha, params, opts = {}) {
     }
     for (let c = 0; c < 3; c++) {
       const b = clamp(Math.round(bg[o + c] * shade), 0, 255);
-      out[o + c] = a === 0 ? b : Math.round((a * edge[(sy * w + sx) * 3 + c] + (255 - a) * b) / 255);
+      if (a === 0) { out[o + c] = b; continue; }
+      if (oldBg && !opts.edgeRgb) { // original edge colour with the old background's share replaced by the new one
+        const si = (sy * w + sx) * 3 + c, ob = oldBg.at(sx, sy, c);
+        out[o + c] = ob < 0 ? Math.round((a * edge[si] + (255 - a) * b) / 255) : clamp(Math.round(rgb[si] + ((255 - a) / 255) * (b - ob)), 0, 255);
+      } else out[o + c] = Math.round((a * edge[(sy * w + sx) * 3 + c] + (255 - a) * b) / 255);
     }
   }
   // verify: every fully-covered vehicle pixel that falls inside the frame is bit-identical to the original
