@@ -1336,9 +1336,28 @@ export function screenPhoto({ alpha, rgb, w, h }, limits = SCREEN_LIMITS) {
   const m = { vehicleWidth: bbox.bw, vehicleHeight: bbox.bh, fillWidth: +(bbox.bw / w).toFixed(3), cutOff, feet: feet.length };
 
   // 1. vehicle cut off by the photo edge (a missing bumper/roof/wheel can only be invented)
-  for (const side of cutOff) add(`cut_off_${side}`, "retake",
-    side === "bottom" ? "Wheels or bumper cut off at the bottom of the photo" : `Vehicle (or something joined to it) cut off at the ${side} edge of the photo`,
-    `the outline touches the ${side} edge`);
+  //    A side contact that lies only in the UPPER part of the vehicle (no contact where bumpers and wheels are) is
+  //    almost always another vehicle parked behind and joined to the outline: that needs a look, not a retake.
+  const contactRows = (x) => { const ys = []; for (let y = 0; y < h; y++) if (alpha[y * w + x] > 128) ys.push(y); return ys; };
+  const lowLine = bbox.y0 + bbox.bh * 0.6;
+  const neighbourSides = [];
+  for (const side of cutOff) if (side === "left" || side === "right") {
+    const ys = contactRows(side === "left" ? 0 : w - 1);
+    if (ys.length && Math.max(...ys) < lowLine) neighbourSides.push(side);
+  }
+  m.neighbourSides = neighbourSides;
+  for (const side of cutOff) {
+    let neighbour = neighbourSides.includes(side);
+    if (side === "top" && neighbourSides.length) { // top contact only within the neighbour's corner
+      let x0 = w, x1 = -1; for (let x = 0; x < w; x++) if (alpha[x] > 128) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
+      neighbour = (neighbourSides.includes("left") && x1 < w * 0.35) || (neighbourSides.includes("right") && x0 > w * 0.65);
+    }
+    if (neighbour) add(`neighbour_${side}`, "warning", `Another vehicle (or object) behind seems joined to the outline at the ${side} edge: check the outline`,
+      `the outline touches the ${side} edge only above the bumper line`);
+    else add(`cut_off_${side}`, "retake",
+      side === "bottom" ? "Wheels or bumper cut off at the bottom of the photo" : `Vehicle (or something joined to it) cut off at the ${side} edge of the photo`,
+      `the outline touches the ${side} edge`);
+  }
 
   // 2. a second vehicle (or large object) kept as a separate region
   const big = fragments.filter((f) => f.share >= limits.secondVehicleShare && (f.box[3] - f.box[1]) >= bbox.bh * 0.35);
