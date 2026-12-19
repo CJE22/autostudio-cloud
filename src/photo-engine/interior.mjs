@@ -18,7 +18,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { loadMask, loadRgb, localBackground, renderStudio, PROTECT } from "./engine.mjs";
 
-export const INTERIOR_ENGINE = "interior-background-1.0";
+export const INTERIOR_ENGINE = "interior-background-1.2";
 
 /** Photo types (shot types). Exterior photos use the exterior studio process; every other type uses this engine. */
 export const SHOT_TYPES = {
@@ -42,19 +42,53 @@ export const SHOT_TYPES = {
 export const CLOSE_UP_TYPES = new Set(["instrument_cluster", "infotainment", "detail", "engine"]);
 
 /**
- * Consensus outside mask. Inputs are VEHICLE alphas (255 = vehicle) from two independent outlines of the same photo.
- * outside = min(outside1, outside2): a pixel counts as outside only as far as both agree. `disputed` marks pixels one
- * outline calls clearly outside (>= 200) while the other calls clearly vehicle (>= 200): they are kept as vehicle.
+ * Outside mask from the two Photoroom outlines (v1.1, after the first real interior test).
+ *  - primary: the text-guided interior outline (keep = vehicle interior). It decides WHERE the outside is.
+ *  - secondary: Photoroom's default segmentation. Measured on 16 interiors: it marks windshield/window glass as
+ *    semi-transparent (alpha ~90-120) and solid vehicle parts (mirror, pillars, trim, objects on the dash) as opaque.
+ *    It is used as a VETO: wherever it says opaque (>= 215) the pixel is vehicle, whatever the other outline says.
+ *    Its semi-transparent glass value is NOT treated as vehicle (v1.0 took the minimum of both outlines, which left
+ *    40% of the old scenery showing through every replaced window: "ghosting").
+ * `disputed` = the text outline says outside but the default outline says solid vehicle: kept as photographed.
  */
 export function outsideConsensus(primary, secondary, n) {
   const out = new Uint8Array(n), disputed = new Uint8Array(n);
   let nd = 0;
   for (let i = 0; i < n; i++) {
-    const o1 = 255 - primary[i], o2 = secondary ? 255 - secondary[i] : o1;
-    out[i] = Math.min(o1, o2);
-    if (secondary && ((o1 >= 200 && secondary[i] >= 200) || (o2 >= 200 && primary[i] >= 200))) { disputed[i] = 1; nd++; }
+    const o1 = 255 - primary[i];
+    if (!secondary) { out[i] = o1; continue; }
+    const veto = Math.max(0, Math.min(1, (215 - secondary[i]) / 30));
+    // inside glass (default outline below 185) a partly-kept text outline value is not a vehicle edge: it is the
+    // sandbox watermark printed into the outline, or a soft fringe around scenery. Treated as fully outside, so the
+    // old scenery never shows through as faint letters or halos.
+    const o = secondary[i] < 185 && primary[i] <= 160 ? 255 : o1;
+    out[i] = Math.round(o * veto);
+    if (o1 >= 200 && secondary[i] >= 215) { disputed[i] = 1; nd++; }
   }
   return { outside: out, disputed, disputedShare: nd / n };
+}
+
+/** Small enclosed spots inside a window that the text outline kept (people, signs and shelves seen through the glass)
+ *  but that the default outline calls glass, not solid (no pixel >= 215, mean < 180), become outside too. Anything
+ *  with a solid pixel (sticker, mirror, dash ornament) stays. Returns the number of pixels filled. */
+export function fillGlassIslands(outside, secondary, w, h, maxShare = 0.03) {
+  if (!secondary) return 0;
+  const n = w * h, lab = new Int32Array(n);
+  let filled = 0, id = 0;
+  for (let i = 0; i < n; i++) {
+    if (outside[i] >= 128 || lab[i]) continue;
+    id++; const st = [i], px = []; lab[i] = id;
+    let border = false, solid = false, sum = 0;
+    while (st.length) {
+      const j = st.pop(), x = j % w, y = (j / w) | 0; px.push(j); sum += secondary[j];
+      if (secondary[j] >= 215) solid = true;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) border = true;
+      if (px.length > n * maxShare) { border = true; }
+      for (const k of [j - 1, j + 1, j - w, j + w]) { if (k < 0 || k >= n || Math.abs((k % w) - x) > 1 || lab[k] || outside[k] >= 128) continue; lab[k] = id; st.push(k); }
+    }
+    if (!border && !solid && sum / px.length < 180) { for (const j of px) outside[j] = 255; filled += px.length; }
+  }
+  return filled;
 }
 
 function components(mask, w, h, thr) {
@@ -104,8 +138,12 @@ export function verifyRegions(outside, w, h, shotType, opts = {}) {
     else if (["dashboard", "seats_front", "seats_rear", "steering_console"].includes(shotType) && c.cy > 0.7 && !c.border.left && !c.border.right) {
       decision = "kept"; reason = "low in the cabin, where windows are not: needs review"; flags.add("unexpected_opening");
     }
+    const paint = decision === "replace" && opts.rgb ? paintBlob(opts.rgb, lab, c.id, w, h, c.bbox) : 0;
+    if (paint >= (opts.paintShare ?? 0.004)) {
+      decision = "kept"; reason = "contains a large smooth area of strong colour, like painted body work: left unchanged for review"; flags.add("possible_body_panel");
+    }
     if (decision === "replace") keep.add(c.id);
-    decisions.push({ decision, reason, share: +share.toFixed(4), bbox: c.bbox });
+    decisions.push({ decision, reason, share: +share.toFixed(4), bbox: c.bbox, paint: +paint.toFixed(4) });
   }
   // accepted alpha: the consensus value inside accepted regions, plus their soft rim (pixels below the threshold that
   // touch an accepted region), so boundary pixels are blended instead of cut
@@ -121,6 +159,25 @@ export function verifyRegions(outside, w, h, shotType, opts = {}) {
     for (const i of add) accepted[i] = outside[i];
   }
   return { accepted, decisions, flags: [...flags] };
+}
+
+/** Largest connected patch (share of the photo) of strongly coloured, smooth pixels inside region `id`: painted body
+ *  work (a door edge, a pillar, a tailgate) that both outlines wrongly called outside. Scenery behind glass is rarely
+ *  one large, evenly saturated surface. Computed on a 1/4 grid for speed. */
+function paintBlob(rgb, lab, id, w, h, bbox) {
+  const st = 4, gw = Math.ceil(w / st), gh = Math.ceil(h / st), g = new Uint8Array(gw * gh);
+  const [x0, y0, x1, y1] = bbox;
+  const sat = (i) => { const r = rgb[i * 3], gg = rgb[i * 3 + 1], b = rgb[i * 3 + 2], mx = Math.max(r, gg, b), mn = Math.min(r, gg, b); return mx < 60 ? 0 : (mx - mn) / mx; };
+  for (let y = y0; y <= y1; y += st) for (let x = x0; x <= x1; x += st) {
+    const i = y * w + x; if (lab[i] !== id || sat(i) < 0.55) continue;
+    // smooth: the neighbour st px away has a similar colour
+    const j = Math.min(w * h - 1, i + st), k = Math.min(w * h - 1, i + st * w);
+    const d = (a, b) => Math.abs(rgb[a * 3] - rgb[b * 3]) + Math.abs(rgb[a * 3 + 1] - rgb[b * 3 + 1]) + Math.abs(rgb[a * 3 + 2] - rgb[b * 3 + 2]);
+    if (d(i, j) < 45 && d(i, k) < 45) g[((y / st) | 0) * gw + ((x / st) | 0)] = 255;
+  }
+  const { comps } = components(g, gw, gh, 128);
+  let best = 0; for (const c of comps) best = Math.max(best, c.area);
+  return best / (gw * gh);
 }
 
 /** Where the studio horizon goes for a through-the-glass view: just below the lowest edge of the largest accepted
@@ -177,7 +234,8 @@ export function composeInterior({ rgb, w, h }, accepted, studio, opts = {}) {
 export function processInterior({ rgb, w, h }, { primary, secondary }, shotType, studio, opts = {}) {
   const n = w * h;
   const cons = outsideConsensus(primary, secondary, n);
-  const ver = verifyRegions(cons.outside, w, h, shotType, opts);
+  const islands = fillGlassIslands(cons.outside, secondary, w, h);
+  const ver = verifyRegions(cons.outside, w, h, shotType, { ...opts, rgb });
   const flags = new Set(ver.flags);
   if (!secondary) flags.add("single_outline"); // only one outline: never delivered without a person looking
   if (cons.disputedShare > 0.01) flags.add("outline_disagreement");
@@ -186,7 +244,7 @@ export function processInterior({ rgb, w, h }, { primary, secondary }, shotType,
   if (!res.unchanged) flags.add("glass_review"); // reflections and tint on the replaced glass need a person's check
   const verdict = res.unchanged ? "unchanged" : res.preservation.changed ? "failed_preservation" : flags.size > 1 ? "flagged" : "needs_review";
   return { ...res, report: { engine: INTERIOR_ENGINE, shotType, verdict, flags: [...flags], disputedShare: +cons.disputedShare.toFixed(4),
-    outsideShare: res.outsideShare, horizonFrac: +horizonFrac.toFixed(3), gain: res.gain ?? null, regions: ver.decisions, preservation: res.preservation } };
+    outsideShare: res.outsideShare, islandsFilled: islands, horizonFrac: +horizonFrac.toFixed(3), gain: res.gain ?? null, regions: ver.decisions, preservation: res.preservation } };
 }
 
 /** Files in, files out (runs in the engine worker). If nothing may change, the ORIGINAL FILE is copied byte for byte. */

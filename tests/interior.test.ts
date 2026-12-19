@@ -74,7 +74,8 @@ describe("interior background-only engine", () => {
 
   it("boundary pixels only swap the old background's share (decontamination), interior side kept", () => {
     const d = dashboard();
-    const r = interior.processInterior(d, { primary: d.vehicle, secondary: d.vehicle }, "dashboard", STUDIO);
+    const seg = Uint8Array.from(d.vehicle); for (let i = 0; i < seg.length; i++) if (d.vehicle[i] === 128) seg[i] = 200; // soft edge of a solid part
+    const r = interior.processInterior(d, { primary: d.vehicle, secondary: seg }, "dashboard", STUDIO);
     expect(r.preservation.blended).toBeGreaterThan(0);
     expect(r.preservation.replaced).toBeGreaterThan(0);
   });
@@ -85,5 +86,38 @@ describe("interior background-only engine", () => {
     const hz = interior.interiorHorizon(acc, d.w, d.h, "dashboard", 0.5);
     expect(hz).toBeGreaterThan(0.38); expect(hz).toBeLessThan(0.48);
     expect(interior.interiorHorizon(acc, d.w, d.h, "cargo", 0.55)).toBe(0.55);
+  });
+
+  it("v1.1: glass that Photoroom marks semi-transparent is fully replaced (no ghosting); solid parts and stickers stay", () => {
+    const d = dashboard();
+    const seg = Uint8Array.from(d.vehicle); for (let i = 0; i < seg.length; i++) if (d.vehicle[i] < 255) seg[i] = 100; // glass ~ 100
+    for (let y = 5; y < 10; y++) for (let x = 20; x < 26; x++) seg[y * d.w + x] = 255; // sticker on the glass: solid
+    const txt = Uint8Array.from(d.vehicle);
+    for (let y = 12; y < 18; y++) for (let x = 60; x < 66; x++) txt[y * d.w + x] = 255; // person seen through glass, kept by the text outline
+    const r = interior.processInterior(d, { primary: txt, secondary: seg }, "dashboard", STUDIO);
+    const o = (x: number, y: number) => (y * d.w + x) * 3;
+    const studioPx = r.out[o(40, 20)];
+    expect(Math.abs(r.out[o(45, 25)] - studioPx)).toBeLessThan(25); // replaced like the rest of the glass, not a ghost mix
+    expect(r.out[o(22, 7)]).toBe(d.rgb[o(22, 7)]);   // sticker kept
+    expect(r.out[o(62, 15)]).not.toBe(d.rgb[o(62, 15)]); // island behind glass replaced
+    expect(r.report.islandsFilled).toBeGreaterThan(0);
+    expect(r.preservation.changed).toBe(0);
+  });
+  it("v1.2: a large smooth red area both outlines call outside (an open door's painted edge) is left unchanged and flagged", () => {
+    const w = 160, h = 120, rgb = new Uint8Array(w * h * 3), vehicle = new Uint8Array(w * h).fill(255);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, o = i * 3;
+      const opening = x >= 130; // the photo's right edge: painted door frame (red) wrongly marked outside by both
+      const glass = y < 40 && x > 10 && x < 120;
+      if (opening) { rgb[o] = 200; rgb[o + 1] = 25; rgb[o + 2] = 30; vehicle[i] = 0; }
+      else if (glass) { const v = 180 + ((x * 7 + y * 3) % 40); rgb[o] = v; rgb[o + 1] = v - 10; rgb[o + 2] = v - 20; vehicle[i] = 0; }
+      else { rgb[o] = 50; rgb[o + 1] = 48; rgb[o + 2] = 46; }
+    }
+    const r = interior.processInterior({ rgb, w, h }, { primary: vehicle, secondary: vehicle }, "seats_front", STUDIO);
+    expect(r.report.flags).toContain("possible_body_panel");
+    const at = (x: number, y: number) => r.out[(y * w + x) * 3];
+    expect(at(150, 60)).toBe(200);          // the red panel is untouched
+    expect(at(60, 10)).not.toBe(rgb[(10 * w + 60) * 3]); // the windshield was still replaced
+    expect(r.report.verdict).toBe("flagged");
   });
 });
