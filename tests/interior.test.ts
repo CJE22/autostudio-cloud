@@ -103,7 +103,7 @@ describe("interior background-only engine", () => {
     expect(r.report.islandsFilled).toBeGreaterThan(0);
     expect(r.preservation.changed).toBe(0);
   });
-  it("v1.2: a large smooth red area both outlines call outside (an open door's painted edge) is left unchanged and flagged", () => {
+  it("v1.3: a large smooth red area both outlines call outside (an open door's painted edge): the whole photo is kept and flagged", () => {
     const w = 160, h = 120, rgb = new Uint8Array(w * h * 3), vehicle = new Uint8Array(w * h).fill(255);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, o = i * 3;
@@ -115,9 +115,17 @@ describe("interior background-only engine", () => {
     }
     const r = interior.processInterior({ rgb, w, h }, { primary: vehicle, secondary: vehicle }, "seats_front", STUDIO);
     expect(r.report.flags).toContain("possible_body_panel");
-    const at = (x: number, y: number) => r.out[(y * w + x) * 3];
-    expect(at(150, 60)).toBe(200);          // the red panel is untouched
-    expect(at(60, 10)).not.toBe(rgb[(10 * w + 60) * 3]); // the windshield was still replaced
+    // v1.3: no half-edited photo: the whole original is kept (the windshield too) and flagged for review
+    expect(r.unchanged).toBe(true);
+    expect(r.report.flags).toContain("left_unchanged_for_safety");
     expect(r.report.verdict).toBe("flagged");
+  });
+  it("v1.3: an object completely surrounded by replaced glass is kept and flagged object_in_window", () => {
+    const d = dashboard();
+    const prim = Uint8Array.from(d.vehicle);
+    for (let y = 12; y < 20; y++) for (let x = 55; x < 65; x++) prim[y * d.w + x] = 255; // sticker / ornament on the glass
+    const r = interior.processInterior(d, { primary: prim, secondary: prim }, "dashboard", STUDIO);
+    expect(r.report.flags).toContain("object_in_window");
+    expect(r.out[(15 * d.w + 60) * 3]).toBe(d.rgb[(15 * d.w + 60) * 3]);
   });
 });

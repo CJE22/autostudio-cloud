@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 const config: NextConfig = {
   // PGlite and the Postgres driver run only on the server; keep them out of the bundler.
-  serverExternalPackages: ["@electric-sql/pglite", "postgres"],
+  serverExternalPackages: ["@electric-sql/pglite", "postgres", "@huggingface/transformers", "onnxruntime-node"],
   poweredByHeader: false,
   async headers() {
     return [{

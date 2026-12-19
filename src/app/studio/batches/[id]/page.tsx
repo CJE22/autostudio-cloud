@@ -41,6 +41,7 @@ export default async function Batch({ params, searchParams }: { params: Promise<
               (one per style: {b.operations.filter((o) => o.startsWith("style_test:")).map((o) => SHADOW_STYLES[o.slice(11)]?.label.split(":")[0] ?? o).join(" / ")}) for Photoroom HD background
               removal + Photoroom&apos;s own AI shadow with that documented setting, transparent, photo at 1:1 on a larger canvas (image-api.photoroom.com, sandbox). AutoStudio then builds
               every studio environment from each result locally. Watermarked: test only.</li>}
+            {b.operations.includes("interior_reflection") && <li>Reflection test (research): Photoroom text-guided segmentation told to keep only reflections and glare on the glass, one call per photo. The default outline already exists, so it is reused (no call). Nothing is rendered from these masks until a local test shows reflections can be preserved without keeping the old scenery.</li>}
             {b.operations.includes("interior_outline") && <li>Interior outline: Photoroom text-guided segmentation (documented preview feature, image-api.photoroom.com, sandbox) told to keep the
               vehicle interior (dashboard, seats, pillars, headliner, screens, trunk...) and drop outside scenery, on the photo&apos;s own frame; 1 call per photo. No background, shadow,
               relight or any other AI operation is requested. AutoStudio replaces a pixel only where both outlines agree it is outside the vehicle; everything else stays as photographed.

@@ -191,13 +191,24 @@ export const INTERIOR_NEGATIVE_PROMPT = "outdoor scenery, building, sky, tree, p
 /** SANDBOX interior outline: background removal guided by the prompts above, on the photo's own frame (no crop, no
  *  shadow, no background, no relight, no other AI operation). Returns a transparent PNG; its alpha is the vehicle
  *  outline. Large photos are scaled inside Photoroom's output only (max 4999 px); the original is never changed. */
-export async function interiorOutline(f: typeof fetch, image: Buffer, filename: string, dims: { width: number; height: number }): Promise<Buffer> {
+/** Reflection test (research): the same text-guided segmentation, told to keep only reflections and glare on the glass.
+ *  The result is a mask of what Photoroom considers a reflection; it says nothing about whether the reflection can be
+ *  separated from the scenery behind it (that is tested locally afterwards). */
+export const REFLECTION_KEEP_PROMPT = "reflection on the windshield glass, reflection of the dashboard in the window, glare, light reflection on car window";
+export const REFLECTION_NEGATIVE_PROMPT = "dashboard, steering wheel, seat, door panel, pillar, headliner, rearview mirror, building, tree, sky, person, parking lot, street, showroom";
+
+export function reflectionOutline(f: typeof fetch, image: Buffer, filename: string, dims: { width: number; height: number }): Promise<Buffer> {
+  return interiorOutline(f, image, filename, dims, { prompt: REFLECTION_KEEP_PROMPT, negativePrompt: REFLECTION_NEGATIVE_PROMPT });
+}
+
+export async function interiorOutline(f: typeof fetch, image: Buffer, filename: string, dims: { width: number; height: number },
+  prompts: { prompt: string; negativePrompt: string } = { prompt: INTERIOR_KEEP_PROMPT, negativePrompt: INTERIOR_NEGATIVE_PROMPT }): Promise<Buffer> {
   const scale = Math.min(1, 4999 / Math.max(dims.width, dims.height));
   const form = new FormData();
   form.append("imageFile", new Blob([new Uint8Array(image)]), filename);
   const fields: Record<string, string> = { removeBackground: "true", referenceBox: "originalImage", padding: "0",
     outputSize: `${Math.floor(dims.width * scale)}x${Math.floor(dims.height * scale)}`, "export.format": "png",
-    "segmentation.prompt": INTERIOR_KEEP_PROMPT, "segmentation.negativePrompt": INTERIOR_NEGATIVE_PROMPT };
+    "segmentation.prompt": prompts.prompt, "segmentation.negativePrompt": prompts.negativePrompt };
   for (const [k, v] of Object.entries(fields)) form.append(k, v);
   const res = await post(f, editUrl(), form);
   return Buffer.from(await res.arrayBuffer());

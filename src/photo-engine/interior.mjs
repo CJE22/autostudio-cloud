@@ -18,7 +18,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { loadMask, loadRgb, localBackground, renderStudio, PROTECT } from "./engine.mjs";
 
-export const INTERIOR_ENGINE = "interior-background-1.2";
+export const INTERIOR_ENGINE = "interior-background-1.3";
 
 /** Photo types (shot types). Exterior photos use the exterior studio process; every other type uses this engine. */
 export const SHOT_TYPES = {
@@ -237,14 +237,26 @@ export function processInterior({ rgb, w, h }, { primary, secondary }, shotType,
   const islands = fillGlassIslands(cons.outside, secondary, w, h);
   const ver = verifyRegions(cons.outside, w, h, shotType, { ...opts, rgb });
   const flags = new Set(ver.flags);
+  // v1.3: no half-edited photos. When a sizeable region had to be kept for safety (possible body work, an opening
+  // where no window should be), the other windows are not replaced either: the original photo is returned whole and
+  // flagged, instead of a mix of studio and showroom in one picture.
+  const safetyKept = ver.decisions.filter((d) => d.decision === "kept" && /body work|where windows are/.test(d.reason) && d.share >= 0.01);
+  if (safetyKept.length) { ver.accepted.fill(0); flags.add("left_unchanged_for_safety"); }
+  // objects completely surrounded by replaced glass (a sticker, a hanging ornament... or a piece of the old scenery
+  // that an outline kept): never removed automatically, but a person must look
+  const inv = new Uint8Array(n); for (let i = 0; i < n; i++) inv[i] = ver.accepted[i] >= 128 ? 0 : 255;
+  const enclosed = components(inv, w, h, 128).comps
+    .filter((c) => !c.border.top && !c.border.bottom && !c.border.left && !c.border.right && c.area / n >= 0.0005)
+    .map((c) => ({ share: +(c.area / n).toFixed(4), bbox: c.bbox }));
+  if (enclosed.length) flags.add("object_in_window");
   if (!secondary) flags.add("single_outline"); // only one outline: never delivered without a person looking
   if (cons.disputedShare > 0.01) flags.add("outline_disagreement");
   const horizonFrac = interiorHorizon(ver.accepted, w, h, shotType, opts.galleryHorizon);
   const res = composeInterior({ rgb, w, h }, ver.accepted, studio, { ...opts, horizonFrac });
   if (!res.unchanged) flags.add("glass_review"); // reflections and tint on the replaced glass need a person's check
-  const verdict = res.unchanged ? "unchanged" : res.preservation.changed ? "failed_preservation" : flags.size > 1 ? "flagged" : "needs_review";
+  const verdict = res.unchanged ? (flags.has("left_unchanged_for_safety") ? "flagged" : "unchanged") : res.preservation.changed ? "failed_preservation" : flags.size > 1 ? "flagged" : "needs_review";
   return { ...res, report: { engine: INTERIOR_ENGINE, shotType, verdict, flags: [...flags], disputedShare: +cons.disputedShare.toFixed(4),
-    outsideShare: res.outsideShare, islandsFilled: islands, horizonFrac: +horizonFrac.toFixed(3), gain: res.gain ?? null, regions: ver.decisions, preservation: res.preservation } };
+    outsideShare: res.outsideShare, islandsFilled: islands, enclosedObjects: enclosed, safetyKept, horizonFrac: +horizonFrac.toFixed(3), gain: res.gain ?? null, regions: ver.decisions, preservation: res.preservation } };
 }
 
 /** Files in, files out (runs in the engine worker). If nothing may change, the ORIGINAL FILE is copied byte for byte. */

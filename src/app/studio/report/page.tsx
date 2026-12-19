@@ -2,7 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { FLAWS } from "@/lib/photo/flaws";
 import { Badge, Card, Empty, Page } from "../../ui";
-import { rebuildEnvironments, resumeUnreachable } from "../actions";
+import { prepareReflectionBatch, rebuildEnvironments, resumeUnreachable } from "../actions";
 
 export default async function Report() {
   const d = await db();
@@ -34,6 +34,9 @@ export default async function Report() {
         <Card title="Reviewed"><div className="stat">{reviewed.length}/{rows.length}</div>
           <p className="small muted">{reviewed.filter((r) => r.review === "acceptable").length} acceptable · {reviewed.filter((r) => r.review === "needs_correction").length} need correction · {reviewed.filter((r) => r.review === "unacceptable").length} unacceptable</p></Card>
       </div>
+      <div style={{ marginTop: 16 }}><Card title="Interior research: reflections">
+        <p className="small muted">Prepares a batch (waits for your approval, free sandbox) asking Photoroom to outline only reflections and glare on the glass, one call per interior photo that already has both outlines.</p>
+        <form action={prepareReflectionBatch}><button>Prepare reflection test batch for approval</button></form></Card></div>
       <div className="grid two" style={{ marginTop: 16 }}>
         <Card title="Automatic findings (studio results)">
           {autoCodes.length ? <table><tbody>{autoCodes.map((c) => <tr key={c.code}><td className="small">{c.label}</td><td>{c.n}</td></tr>)}</tbody></table> : <Empty>None yet.</Empty>}

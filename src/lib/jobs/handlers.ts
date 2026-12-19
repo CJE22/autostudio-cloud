@@ -6,6 +6,7 @@ import { redact } from "@/lib/env";
 
 import { PermanentError } from "@/lib/jobs/errors";
 import { PHOTO_HANDLERS } from "@/lib/jobs/photo-handlers";
+import { SIGLIP_HANDLERS } from "@/lib/jobs/siglip-handlers";
 export { PermanentError };
 
 export type Handler = (ctx: { db: Db; job: Job; fetch: typeof fetch }) => Promise<unknown>;
@@ -49,4 +50,5 @@ export const HANDLERS: Record<string, Handler> = {
   },
 
   ...PHOTO_HANDLERS,
+  ...SIGLIP_HANDLERS,
 };

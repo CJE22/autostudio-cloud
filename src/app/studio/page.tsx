@@ -173,7 +173,7 @@ export default async function Studio({ searchParams }: { searchParams: Promise<{
             <p className="small">{jobs.running} running · {jobs.queued} waiting · {jobs.failed} failed · <b>{versions[0].n}</b> results made</p>
             <p className="small">Free sandbox calls used today: <b>{used}</b> of 100{prReady ? "" : " (no sandbox key)"}.</p>
             <form action={rescreenAll}><button>Re-run the free photo check on all photos ($0)</button></form>
-            <p className="small"><Link href="/studio/report">Test report →</Link> · <Link href="/studio/profiles">Photography versions (AutoLearn) →</Link> · <Link href="/studio/galleries">Complete vehicle sets →</Link></p>
+            <p className="small"><Link href="/studio/report">Test report →</Link> · <Link href="/studio/profiles">Photography versions (AutoLearn) →</Link> · <Link href="/studio/galleries">Complete vehicle sets →</Link> · <Link href="/studio/classify">Photo-type recognition lab →</Link></p>
           </Card>
         </div>
         {batches.length > 0 && (

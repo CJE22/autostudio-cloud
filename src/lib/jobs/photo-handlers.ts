@@ -41,6 +41,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.style_test": (ctx) => runStyleTest(ctx),
   "photo.environment": (ctx) => runEnvironment(ctx),
   "photo.interior_outline": (ctx) => runInteriorOutline(ctx),
+  "photo.interior_reflection": (ctx) => runReflectionOutline(ctx),
   "photo.environment_recompose": (ctx) => runEnvironmentRecompose(ctx),
   "photo.interior_render": (ctx) => runInteriorRender(ctx),
   async "photo.classify"({ db, job }) {
@@ -93,6 +94,8 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
       // interior photos: the default outline is one of the two outlines of the interior process; no exterior step runs
       if (b[0]?.operations.includes("interior_outline"))
         await enqueue(db, "photo.interior_outline", { batchId, photoId }, { key: `interior_outline:${batchId}:${photoId}`, maxAttempts: 2 });
+      if (b[0]?.operations.includes("interior_reflection"))
+        await enqueue(db, "photo.interior_reflection", { batchId, photoId }, { key: `interior_reflection:${batchId}:${photoId}`, maxAttempts: 2 });
       return { maskId, reused: existing.length > 0, interior: true };
     }
     await enqueue(db, "photo.screen", { photoId }, { key: `screen:${maskId}`, maxAttempts: 2 });
@@ -373,6 +376,32 @@ async function runInteriorOutline({ db, job, fetch: f }: Ctx) {
   }
   await queueInteriorRenders(db, photoId);
   return { reused: existing.length > 0 };
+}
+
+/** Research: Photoroom's idea of where the reflections on the glass are (approved sandbox batch only). Stored as a
+ *  separate mask; nothing is rendered from it until the local reflection test has shown it can be used safely. */
+async function runReflectionOutline({ db, job, fetch: f }: Ctx) {
+  const { batchId, photoId } = job.payload as { batchId: string; photoId: string };
+  const p = await photo(db, photoId) as PhotoRow & { shot_type: string | null };
+  if (!p.shot_type || p.shot_type === "exterior") throw new PermanentPhotoError("Not an interior photo: nothing was sent.");
+  const existing = await db.query<{ id: string }>("SELECT id FROM masks WHERE photo_id = $1 AND provider = 'photoroom-reflection'", [photoId]);
+  if (existing.length) return { reused: true };
+  await requireApproval(db, batchId, p, "interior_reflection");
+  await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
+  const { reflectionOutline } = await import("@/lib/providers/photoroom");
+  let png: Buffer;
+  try {
+    png = await reflectionOutline(f, fs.readFileSync(abs(p.original_path)), p.original_name, { width: Number(p.width), height: Number(p.height) });
+    await recordUsage(db, { provider: "photoroom", operation: "interior_reflection", ok: true, sandbox: true, jobId: job.id });
+  } catch (e) {
+    await recordUsage(db, { provider: "photoroom", operation: "interior_reflection", ok: false, sandbox: true, units: 0, jobId: job.id, detail: e instanceof Error ? e.message : String(e) });
+    wrapPhotoroom(e);
+  }
+  const file = path.join(DIRS.masks(), photoId, "photoroom-reflection.png");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, png);
+  await db.query("INSERT INTO masks (photo_id, provider, path, sandbox) VALUES ($1, 'photoroom-reflection', $2, true)", [photoId, rel(file)]);
+  return { reused: false };
 }
 
 /** $0 local renders of an interior photo in the studios of the newest photography draft (the same studios as the

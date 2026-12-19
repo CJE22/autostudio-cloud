@@ -460,6 +460,26 @@ export async function prepareInteriorBatch(form: FormData) {
   redirect(`/studio/batches/${r[0].id}`);
 }
 
+/** Reflection research batch: one text-guided "reflection" outline per interior photo that has glass and already
+ *  has both interior outlines (so the default outline step makes no new call). Waits for your approval. */
+export async function prepareReflectionBatch() {
+  const d = await db();
+  const rows = await d.query<PhotoRow & { shot_type: string }>(
+    `SELECT p.* FROM photos p WHERE p.shot_type IS NOT NULL AND p.shot_type <> 'exterior' AND p.shot_type_source = 'manual'
+       AND p.shot_type NOT IN ('instrument_cluster', 'infotainment', 'engine', 'detail')
+       AND EXISTS (SELECT 1 FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom-interior')
+       AND EXISTS (SELECT 1 FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom')
+       AND NOT EXISTS (SELECT 1 FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom-reflection') ORDER BY p.original_name`);
+  const ok: string[] = [];
+  for (const p of rows) if ((await externalAllowed(d, p)).ok) ok.push(p.id);
+  if (!ok.length) throw new Error("No interior photo is ready for the reflection test.");
+  const r = await d.query<{ id: string }>(
+    "INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id",
+    [ok, ["segment", "interior_reflection"], ok.length, photoroomIsSandbox()]);
+  await audit("batch.prepared", r[0].id, { photos: ok.length, calls: ok.length, kind: "reflection_test" });
+  redirect(`/studio/batches/${r[0].id}`);
+}
+
 /** Photo types for a whole vehicle set at once (your confirmation): one select per photo, saved as set by you. */
 export async function setShotTypes(form: FormData) {
   const { SHOT_TYPES } = await import("@/lib/photo/classify");
@@ -497,4 +517,12 @@ export async function rebuildEnvironments() {
   for (const r of raws) await enqueue(d, "photo.environment_recompose", { rawVersionId: r.id }, { key: `env_recompose:${r.id}:${run}`, maxAttempts: 1, priority: 2 });
   await audit("environment.rebuild", "all", { count: raws.length });
   redirect("/studio/report");
+}
+
+/** Local SigLIP benchmark on every photo whose type you confirmed ($0; downloads the pinned model once). */
+export async function runSiglipBenchmark() {
+  const d = await db();
+  await enqueue(d, "siglip.benchmark", {}, { key: `siglip_bench:${Date.now()}`, maxAttempts: 1, priority: 3 });
+  await audit("siglip.benchmark", "all", {});
+  redirect("/studio/classify");
 }
