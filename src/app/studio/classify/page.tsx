@@ -20,8 +20,8 @@ export default async function Classify() {
   const d = await db();
   const r = (await d.query<{ report: Report; created_at: string }>("SELECT report, created_at FROM classifier_benchmarks ORDER BY created_at DESC LIMIT 1"))[0];
   const enabled = !!(await d.query<{ value: { enabled?: boolean } }>("SELECT value FROM app_settings WHERE key = 'siglip'"))[0]?.value.enabled;
-  const mon = (await d.query<{ n: number; day: number; ms: number | null; p95: number | null; loop: number | null }>(
-    `SELECT count(*)::int n, count(*) FILTER (WHERE created_at > now() - interval '1 day')::int day, avg(ms)::float ms,
+  const mon = (await d.query<{ n: number; day_n: number; ms: number | null; p95: number | null; loop: number | null }>(
+    `SELECT count(*)::int n, count(*) FILTER (WHERE created_at > now() - interval '1 day')::int day_n, avg(ms)::float ms,
        percentile_cont(0.95) WITHIN GROUP (ORDER BY ms)::float p95, max(loop_delay_ms)::float loop
      FROM (SELECT * FROM photo_embeddings ORDER BY created_at DESC LIMIT 200) e`))[0];
   const pending = (await d.query<{ n: number }>("SELECT count(*)::int n FROM photos WHERE shot_type_source = 'auto' AND (shot_type_confidence IS NULL OR shot_type_confidence < 0.8)"))[0].n;
@@ -35,7 +35,7 @@ export default async function Classify() {
         <form action={setSiglipEnabled}><input type="hidden" name="on" value={enabled ? "no" : "yes"} /><button>{enabled ? "Turn SigLIP off" : "Turn SigLIP on"}</button></form>
       </Card>
       <Card title="Monitoring">
-        <p className="small">{mon.n} photos analysed and cached ({mon.day} in the last 24 h) · {mon.ms ? Math.round(mon.ms) : "–"} ms average, p95 {mon.p95 ? Math.round(mon.p95) : "–"} ms (last 200) · longest website hold-up while analysing {mon.loop != null ? Math.round(mon.loop) : "–"} ms · server memory now {rss} MB · model {siglipRunning() ? "loaded" : "not loaded"} · {pending} suggestion(s) waiting for your confirmation</p>
+        <p className="small">{mon.n} photos analysed and cached ({mon.day_n} in the last 24 h) · {mon.ms ? Math.round(mon.ms) : "–"} ms average, p95 {mon.p95 ? Math.round(mon.p95) : "–"} ms (last 200) · longest website hold-up while analysing {mon.loop != null ? Math.round(mon.loop) : "–"} ms · server memory now {rss} MB · model {siglipRunning() ? "loaded" : "not loaded"} · {pending} suggestion(s) waiting for your confirmation</p>
       </Card>
       <form action={runSiglipBenchmark}><button disabled={running > 0}>{running ? "Benchmark running…" : "Run SigLIP benchmark on all confirmed photos"}</button></form>
       {!r ? <Empty>No benchmark yet. The first run downloads the pinned model files once (about 211 MB).</Empty> : (<>
