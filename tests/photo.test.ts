@@ -94,7 +94,7 @@ describe("deterministic studio compositor", () => {
 describe("Photoroom gates and pipeline (network mocked)", () => {
   async function setup(basis: "test_image" | "dealer_written_permission" = "test_image") {
     const { jpg, png } = await makeCar();
-    const p = await addPhoto(db, { buf: jpg, name: "car.jpg", basis, tags: ["test"] });
+    const p = await addPhoto(db, { buf: jpg, name: "car.jpg", basis, tags: ["test"], shotType: "exterior" });
     const calls: string[] = [];
     const fake = (async (url: string) => {
       calls.push(String(url));
@@ -163,8 +163,8 @@ describe("Photoroom gates and pipeline (network mocked)", () => {
 
   it("stores originals read-only and recognises duplicates", async () => {
     const { jpg } = await makeCar();
-    const a = await addPhoto(db, { buf: jpg, name: "a.jpg", basis: "own_photos" });
-    const b = await addPhoto(db, { buf: jpg, name: "b.jpg", basis: "own_photos" });
+    const a = await addPhoto(db, { buf: jpg, name: "a.jpg", basis: "own_photos", shotType: "exterior" });
+    const b = await addPhoto(db, { buf: jpg, name: "b.jpg", basis: "own_photos", shotType: "exterior" });
     expect(b.created).toBe(false); expect(b.id).toBe(a.id);
     const p = await db.query<{ original_path: string }>("SELECT original_path FROM photos WHERE id = $1", [a.id]);
     const st = fs.statSync(path.join(TMP, "storage", p[0].original_path));

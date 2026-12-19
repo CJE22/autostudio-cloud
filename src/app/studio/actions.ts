@@ -423,3 +423,38 @@ export async function resumeUnreachable() {
   await audit("jobs.resume_unreachable", "jobs", { count: r.length });
   redirect("/studio/report");
 }
+
+/** Your photo type for a photo (exterior or which interior view). It decides the process; yours always wins. */
+export async function setShotType(form: FormData) {
+  const { SHOT_TYPES } = await import("@/lib/photo/classify");
+  const id = String(form.get("photo")), t = String(form.get("shot_type") ?? "");
+  if (!/^[0-9a-f-]{36}$/.test(id) || !(SHOT_TYPES as readonly string[]).includes(t)) throw new Error("Choose a photo type.");
+  const d = await db();
+  await d.query("UPDATE photos SET shot_type = $2, shot_type_source = 'manual', shot_type_confidence = 1, shot_type_reason = 'set by you' WHERE id = $1", [id, t]);
+  await audit("photo.shot_type", id, { type: t });
+  revalidatePath(`/studio/photos/${id}`); revalidatePath("/studio/galleries");
+}
+
+/** Interior test batch: two outlines per interior photo (Photoroom default segmentation + text-guided interior
+ *  outline, sandbox). Only photos whose type is set (by you or confidently) and is not exterior. Waits for approval. */
+export async function prepareInteriorBatch(form: FormData) {
+  const { typeSettled } = await import("@/lib/photo/classify");
+  const ids = form.getAll("photo").map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x));
+  const d = await db();
+  const photos = await d.query<PhotoRow & { shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null }>(
+    "SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
+  const ok: string[] = [], skipped: string[] = [];
+  for (const p of photos) {
+    if (!p.shot_type || p.shot_type === "exterior" || !typeSettled(p)) { skipped.push(p.original_name); continue; }
+    if (!(await externalAllowed(d, p)).ok) { skipped.push(p.original_name); continue; }
+    ok.push(p.id);
+  }
+  if (!ok.length) throw new Error("None of the selected photos is a confirmed interior photo allowed for outside services.");
+  const have = await d.query<{ photo_id: string; provider: string }>("SELECT photo_id, provider FROM masks WHERE provider IN ('photoroom', 'photoroom-interior') AND photo_id = ANY($1::uuid[])", [ok]);
+  const calls = ok.reduce((n, id) => n + (have.some((m) => m.photo_id === id && m.provider === "photoroom") ? 0 : 1) + (have.some((m) => m.photo_id === id && m.provider === "photoroom-interior") ? 0 : 1), 0);
+  const r = await d.query<{ id: string }>(
+    "INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id",
+    [ok, ["segment", "interior_outline"], calls, photoroomIsSandbox()]);
+  await audit("batch.prepared", r[0].id, { photos: ok.length, calls, kind: "interior_test", skipped });
+  redirect(`/studio/batches/${r[0].id}`);
+}

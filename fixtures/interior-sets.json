@@ -1,0 +1,740 @@
+{
+ "name": "Complete vehicle sets with interiors",
+ "note": "Exterior, interior, engine, cargo and detail photos of the same vehicles, plus extra interiors, openly licensed on Wikimedia Commons (CC BY-SA 4.0). Used to test photo classification and the interior background-only process. Tag class:<category> is the ground-truth category; gallery:<slug> groups a vehicle. Each download must match the SHA-1 published by Commons.",
+ "photos": [
+  {
+   "title": "2021 Toyota Raize 1.0 Turbo S GR Sport A250RA (20210521) 01.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/c/c3/2021_Toyota_Raize_1.0_Turbo_S_GR_Sport_A250RA_%2820210521%29_01.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Toyota_Raize_1.0_Turbo_S_GR_Sport_A250RA_(20210521)_01.jpg",
+   "sha1": "20abdff6f6586dcdcbe4e3cbee39ee2540ef5b91",
+   "width": 4877,
+   "height": 3123,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "exterior",
+    "class:exterior",
+    "gallery:toyota-raize-white"
+   ]
+  },
+  {
+   "title": "2021 Toyota Raize 1.0 Turbo S GR Sport A250RA (20210521) 02.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/4/47/2021_Toyota_Raize_1.0_Turbo_S_GR_Sport_A250RA_%2820210521%29_02.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Toyota_Raize_1.0_Turbo_S_GR_Sport_A250RA_(20210521)_02.jpg",
+   "sha1": "b01858bfa238715053acc43eafe228020d45bf44",
+   "width": 4076,
+   "height": 2770,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "exterior",
+    "class:exterior",
+    "gallery:toyota-raize-white"
+   ]
+  },
+  {
+   "title": "2021 Toyota Raize 1.0 Turbo S GR Sport A250RA 1KR-VET engine (20210521).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/8/80/2021_Toyota_Raize_1.0_Turbo_S_GR_Sport_A250RA_1KR-VET_engine_%2820210521%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Toyota_Raize_1.0_Turbo_S_GR_Sport_A250RA_1KR-VET_engine_(20210521).jpg",
+   "sha1": "651d3074c2f4ff1b061431c5525da004ac935ec2",
+   "width": 5152,
+   "height": 3016,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "interior",
+    "class:engine",
+    "gallery:toyota-raize-white"
+   ]
+  },
+  {
+   "title": "2021 Toyota Raize 1.0 Turbo S GR Sport A250RA alloy wheel (20210521).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/1/11/2021_Toyota_Raize_1.0_Turbo_S_GR_Sport_A250RA_alloy_wheel_%2820210521%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Toyota_Raize_1.0_Turbo_S_GR_Sport_A250RA_alloy_wheel_(20210521).jpg",
+   "sha1": "004433d30bbfd2c8244739ef3fea51a178f75ee5",
+   "width": 5152,
+   "height": 3864,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "interior",
+    "class:detail",
+    "gallery:toyota-raize-white"
+   ]
+  },
+  {
+   "title": "2021 Toyota Raize 1.0 Turbo S GR Sport A250RA interior (20210521).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/9/95/2021_Toyota_Raize_1.0_Turbo_S_GR_Sport_A250RA_interior_%2820210521%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Toyota_Raize_1.0_Turbo_S_GR_Sport_A250RA_interior_(20210521).jpg",
+   "sha1": "afef4d7aedaa05cbd3524ab341854a3405cf8731",
+   "width": 5152,
+   "height": 3864,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "interior",
+    "class:dashboard",
+    "gallery:toyota-raize-white"
+   ]
+  },
+  {
+   "title": "2021 Toyota Raize 1.0 Turbo S GR Sport A250RA trunk (20210521).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/e/eb/2021_Toyota_Raize_1.0_Turbo_S_GR_Sport_A250RA_trunk_%2820210521%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Toyota_Raize_1.0_Turbo_S_GR_Sport_A250RA_trunk_(20210521).jpg",
+   "sha1": "3e31ab8e1a8db18589b1ced7e125367e4ad9fc56",
+   "width": 3632,
+   "height": 2938,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "interior",
+    "class:cargo",
+    "gallery:toyota-raize-white"
+   ]
+  },
+  {
+   "title": "2020 Toyota Corolla Cross 1.8 ZSG10R (20201113) 01.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/e/e3/2020_Toyota_Corolla_Cross_1.8_ZSG10R_%2820201113%29_01.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Toyota_Corolla_Cross_1.8_ZSG10R_(20201113)_01.jpg",
+   "sha1": "5e7959ab3d6729ae9990ac3687a5c85d9a4486e6",
+   "width": 3857,
+   "height": 2902,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "exterior",
+    "class:exterior",
+    "gallery:toyota-corolla-cross-red"
+   ]
+  },
+  {
+   "title": "2020 Toyota Corolla Cross 1.8 ZSG10R (20201113) 02.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/a/a8/2020_Toyota_Corolla_Cross_1.8_ZSG10R_%2820201113%29_02.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Toyota_Corolla_Cross_1.8_ZSG10R_(20201113)_02.jpg",
+   "sha1": "901703ca746bce5a039c06f5a0b6389f0322f3a4",
+   "width": 4360,
+   "height": 3149,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "exterior",
+    "class:exterior",
+    "gallery:toyota-corolla-cross-red"
+   ]
+  },
+  {
+   "title": "2020 Toyota Corolla Cross 1.8 ZSG10R 2ZR-FE engine (20201113).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/d/d3/2020_Toyota_Corolla_Cross_1.8_ZSG10R_2ZR-FE_engine_%2820201113%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Toyota_Corolla_Cross_1.8_ZSG10R_2ZR-FE_engine_(20201113).jpg",
+   "sha1": "fbbb07abad677bf60bc4aeb84862995a98ab87ea",
+   "width": 5152,
+   "height": 3864,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "interior",
+    "class:engine",
+    "gallery:toyota-corolla-cross-red"
+   ]
+  },
+  {
+   "title": "2020 Toyota Corolla Cross 1.8 ZSG10R alloy wheel (20201113).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/8/89/2020_Toyota_Corolla_Cross_1.8_ZSG10R_alloy_wheel_%2820201113%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Toyota_Corolla_Cross_1.8_ZSG10R_alloy_wheel_(20201113).jpg",
+   "sha1": "105d09a9a9dd5f5f5135bfcd6ed99e046c5eabfd",
+   "width": 5152,
+   "height": 3864,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "interior",
+    "class:detail",
+    "gallery:toyota-corolla-cross-red"
+   ]
+  },
+  {
+   "title": "2020 Toyota Corolla Cross 1.8 ZSG10R interior (20201113).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/8/8b/2020_Toyota_Corolla_Cross_1.8_ZSG10R_interior_%2820201113%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Toyota_Corolla_Cross_1.8_ZSG10R_interior_(20201113).jpg",
+   "sha1": "91cb18208f17198d47e5f0b89ce30014d0c652d4",
+   "width": 5152,
+   "height": 3864,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "interior",
+    "class:dashboard",
+    "gallery:toyota-corolla-cross-red"
+   ]
+  },
+  {
+   "title": "2020 Toyota Corolla Cross 1.8 ZSG10R trunk (20201113).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/d/df/2020_Toyota_Corolla_Cross_1.8_ZSG10R_trunk_%2820201113%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2020_Toyota_Corolla_Cross_1.8_ZSG10R_trunk_(20201113).jpg",
+   "sha1": "66bc8daee671723e87290d41cf26eae3455aa31f",
+   "width": 4760,
+   "height": 3864,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "interior",
+    "class:cargo",
+    "gallery:toyota-corolla-cross-red"
+   ]
+  },
+  {
+   "title": "2021 Honda BR-V Prestige with Honda Sensing 1.5 DG3 (20211029) 01.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/a/a3/2021_Honda_BR-V_Prestige_with_Honda_Sensing_1.5_DG3_%2820211029%29_01.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Honda_BR-V_Prestige_with_Honda_Sensing_1.5_DG3_(20211029)_01.jpg",
+   "sha1": "2957a1742bcda828250db3aa3a5d38e0d1d6cd1f",
+   "width": 4396,
+   "height": 2893,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "exterior",
+    "class:exterior",
+    "gallery:honda-brv-silver"
+   ]
+  },
+  {
+   "title": "2021 Honda BR-V Prestige with Honda Sensing 1.5 DG3 (20211029) 02.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/a/ae/2021_Honda_BR-V_Prestige_with_Honda_Sensing_1.5_DG3_%2820211029%29_02.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Honda_BR-V_Prestige_with_Honda_Sensing_1.5_DG3_(20211029)_02.jpg",
+   "sha1": "715f7213911e873727ca89c126c9de60ab84a23d",
+   "width": 4223,
+   "height": 2706,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "exterior",
+    "class:exterior",
+    "gallery:honda-brv-silver"
+   ]
+  },
+  {
+   "title": "2021 Honda BR-V Prestige with Honda Sensing 1.5 DG3 L15ZF engine (20211029).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/8/80/2021_Honda_BR-V_Prestige_with_Honda_Sensing_1.5_DG3_L15ZF_engine_%2820211029%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Honda_BR-V_Prestige_with_Honda_Sensing_1.5_DG3_L15ZF_engine_(20211029).jpg",
+   "sha1": "5781624c15c6e47b17a9600d605d681088a6c55a",
+   "width": 5152,
+   "height": 3864,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "interior",
+    "class:engine",
+    "gallery:honda-brv-silver"
+   ]
+  },
+  {
+   "title": "2021 Honda BR-V Prestige with Honda Sensing 1.5 DG3 alloy wheel (20211029).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/8/87/2021_Honda_BR-V_Prestige_with_Honda_Sensing_1.5_DG3_alloy_wheel_%2820211029%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Honda_BR-V_Prestige_with_Honda_Sensing_1.5_DG3_alloy_wheel_(20211029).jpg",
+   "sha1": "031168cf8eb7167d3db25787acb77c45f966c9b9",
+   "width": 5152,
+   "height": 3864,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "interior",
+    "class:detail",
+    "gallery:honda-brv-silver"
+   ]
+  },
+  {
+   "title": "2021 Honda BR-V Prestige with Honda Sensing 1.5 DG3 interior (20211029).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/6/6b/2021_Honda_BR-V_Prestige_with_Honda_Sensing_1.5_DG3_interior_%2820211029%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Honda_BR-V_Prestige_with_Honda_Sensing_1.5_DG3_interior_(20211029).jpg",
+   "sha1": "e49080f86376eabba2cedab6c9e5fb00338c932d",
+   "width": 5152,
+   "height": 3864,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "interior",
+    "class:dashboard",
+    "gallery:honda-brv-silver"
+   ]
+  },
+  {
+   "title": "2021 Honda BR-V Prestige with Honda Sensing 1.5 DG3 trunk (20211029).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/1/1e/2021_Honda_BR-V_Prestige_with_Honda_Sensing_1.5_DG3_trunk_%2820211029%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2021_Honda_BR-V_Prestige_with_Honda_Sensing_1.5_DG3_trunk_(20211029).jpg",
+   "sha1": "e7f344a11e38c1504869a37ba6e3c8cdc1a6d259",
+   "width": 4674,
+   "height": 3864,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "オーバードライブ83",
+   "tags": [
+    "interior",
+    "class:cargo",
+    "gallery:honda-brv-silver"
+   ]
+  },
+  {
+   "title": "2018 HYUNDAI Creta facelift 1.6 Brunei (Front seats).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/3/3a/2018_HYUNDAI_Creta_facelift_1.6_Brunei_%28Front_seats%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_HYUNDAI_Creta_facelift_1.6_Brunei_(Front_seats).jpg",
+   "sha1": "fd0468cda55684f88c2075d5ae68b563b2d41b8c",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "AIMHO'S REBELLION 8490s",
+   "tags": [
+    "interior",
+    "class:seats_front",
+    "gallery:hyundai-creta-red"
+   ]
+  },
+  {
+   "title": "2018 HYUNDAI Creta facelift 1.6 Brunei (Improved rim wheels).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/e/e5/2018_HYUNDAI_Creta_facelift_1.6_Brunei_%28Improved_rim_wheels%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_HYUNDAI_Creta_facelift_1.6_Brunei_(Improved_rim_wheels).jpg",
+   "sha1": "0baff776c389914c6ae445dd3b9591960fd4de99",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "AIMHO'S REBELLION 8490s",
+   "tags": [
+    "interior",
+    "class:detail",
+    "gallery:hyundai-creta-red"
+   ]
+  },
+  {
+   "title": "2018 HYUNDAI Creta facelift 1.6 Brunei (Interior).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/f/fb/2018_HYUNDAI_Creta_facelift_1.6_Brunei_%28Interior%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_HYUNDAI_Creta_facelift_1.6_Brunei_(Interior).jpg",
+   "sha1": "007a9899ffd7fe377ca4bfd1ca1f08ab7dd37b09",
+   "width": 1200,
+   "height": 900,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "AIMHO'S REBELLION 8490s",
+   "tags": [
+    "interior",
+    "class:dashboard",
+    "gallery:hyundai-creta-red"
+   ]
+  },
+  {
+   "title": "2018 HYUNDAI Creta facelift 1.6 Brunei (Rear seats).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/0/02/2018_HYUNDAI_Creta_facelift_1.6_Brunei_%28Rear_seats%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_HYUNDAI_Creta_facelift_1.6_Brunei_(Rear_seats).jpg",
+   "sha1": "7c8c2415d7ea9a93f0aeddd3a8aae5aa65d062b8",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "AIMHO'S REBELLION 8490s",
+   "tags": [
+    "interior",
+    "class:seats_rear",
+    "gallery:hyundai-creta-red"
+   ]
+  },
+  {
+   "title": "2018 HYUNDAI Creta facelift 1.6 Brunei (Rear view).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/b/be/2018_HYUNDAI_Creta_facelift_1.6_Brunei_%28Rear_view%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_HYUNDAI_Creta_facelift_1.6_Brunei_(Rear_view).jpg",
+   "sha1": "2701dc69d4a2ba05f884bf85dc98865cf9ee25f6",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "AIMHO'S REBELLION 8490s",
+   "tags": [
+    "exterior",
+    "class:exterior",
+    "gallery:hyundai-creta-red"
+   ]
+  },
+  {
+   "title": "2018 HYUNDAI Creta facelift 1.6 Brunei (Trunk open view).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/8/8f/2018_HYUNDAI_Creta_facelift_1.6_Brunei_%28Trunk_open_view%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_HYUNDAI_Creta_facelift_1.6_Brunei_(Trunk_open_view).jpg",
+   "sha1": "f2e1f8d0aa67a37ea6ed10b69badff8a2cb963e0",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "AIMHO'S REBELLION 8490s",
+   "tags": [
+    "interior",
+    "class:cargo",
+    "gallery:hyundai-creta-red"
+   ]
+  },
+  {
+   "title": "2018 HYUNDAI Creta facelift 1.6 Brunei (front shot view).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/0/0a/2018_HYUNDAI_Creta_facelift_1.6_Brunei_%28front_shot_view%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_HYUNDAI_Creta_facelift_1.6_Brunei_(front_shot_view).jpg",
+   "sha1": "7eb2afb9da2eb0276247cdf2d82c5098c5148879",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "AIMHO'S REBELLION 8490s",
+   "tags": [
+    "exterior",
+    "class:exterior",
+    "gallery:hyundai-creta-red"
+   ]
+  },
+  {
+   "title": "2018 HYUNDAI Creta facelift 1.6 Brunei (side view).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/f/f2/2018_HYUNDAI_Creta_facelift_1.6_Brunei_%28side_view%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_HYUNDAI_Creta_facelift_1.6_Brunei_(side_view).jpg",
+   "sha1": "7f2afbe06ffe291e26fa2aaa4d7addf599f713cf",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "AIMHO'S REBELLION 8490s",
+   "tags": [
+    "exterior",
+    "class:exterior",
+    "gallery:hyundai-creta-red"
+   ]
+  },
+  {
+   "title": "2nd generation Subaru LEVORG GT-H EX.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/6/69/2nd_generation_Subaru_LEVORG_GT-H_EX.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2nd_generation_Subaru_LEVORG_GT-H_EX.jpg",
+   "sha1": "6c192b41e94d9f81ef51f6a55b245d14f0bef4f7",
+   "width": 1920,
+   "height": 2560,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Tokumeigakarinoaoshima",
+   "tags": [
+    "interior",
+    "class:infotainment",
+    "gallery:subaru-levorg-silver"
+   ]
+  },
+  {
+   "title": "2nd generation Subaru LEVORG GT-H EX (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/a/aa/2nd_generation_Subaru_LEVORG_GT-H_EX_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2nd_generation_Subaru_LEVORG_GT-H_EX_(1).jpg",
+   "sha1": "d0e9c5b8052c93a1f58bd30420bde3f5edcb74c4",
+   "width": 2560,
+   "height": 1920,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Tokumeigakarinoaoshima",
+   "tags": [
+    "exterior",
+    "class:exterior",
+    "gallery:subaru-levorg-silver"
+   ]
+  },
+  {
+   "title": "2nd generation Subaru LEVORG GT-H EX (2).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/a/a1/2nd_generation_Subaru_LEVORG_GT-H_EX_%282%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2nd_generation_Subaru_LEVORG_GT-H_EX_(2).jpg",
+   "sha1": "eee6809f569a03397898ed9b6527a8a6bd979be4",
+   "width": 2560,
+   "height": 1920,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Tokumeigakarinoaoshima",
+   "tags": [
+    "exterior",
+    "class:exterior",
+    "gallery:subaru-levorg-silver"
+   ]
+  },
+  {
+   "title": "2nd generation Subaru LEVORG GT-H EX (3).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/1/18/2nd_generation_Subaru_LEVORG_GT-H_EX_%283%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2nd_generation_Subaru_LEVORG_GT-H_EX_(3).jpg",
+   "sha1": "c5796b2fdd8f3cb4c5c3e3c7f38a98a51ceec777",
+   "width": 2560,
+   "height": 1920,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Tokumeigakarinoaoshima",
+   "tags": [
+    "exterior",
+    "class:exterior",
+    "gallery:subaru-levorg-silver"
+   ]
+  },
+  {
+   "title": "2nd generation Subaru LEVORG GT-H EX (4).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/6/6e/2nd_generation_Subaru_LEVORG_GT-H_EX_%284%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2nd_generation_Subaru_LEVORG_GT-H_EX_(4).jpg",
+   "sha1": "40b99dde20ed72428d6fd925154f2623e485a3c2",
+   "width": 2560,
+   "height": 1920,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Tokumeigakarinoaoshima",
+   "tags": [
+    "exterior",
+    "class:exterior",
+    "gallery:subaru-levorg-silver"
+   ]
+  },
+  {
+   "title": "2nd generation Subaru LEVORG GT-H EX (5).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/a/a1/2nd_generation_Subaru_LEVORG_GT-H_EX_%285%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2nd_generation_Subaru_LEVORG_GT-H_EX_(5).jpg",
+   "sha1": "883515d801b54d1e9b05dc150995b0f20e6ee285",
+   "width": 2560,
+   "height": 1920,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Tokumeigakarinoaoshima",
+   "tags": [
+    "exterior",
+    "class:exterior",
+    "gallery:subaru-levorg-silver"
+   ]
+  },
+  {
+   "title": "2nd generation Subaru LEVORG GT-H EX (6).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/0/03/2nd_generation_Subaru_LEVORG_GT-H_EX_%286%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2nd_generation_Subaru_LEVORG_GT-H_EX_(6).jpg",
+   "sha1": "6d81123a62864b53ba6d5cc943f1b81d79604435",
+   "width": 2560,
+   "height": 1920,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Tokumeigakarinoaoshima",
+   "tags": [
+    "exterior",
+    "class:exterior",
+    "gallery:subaru-levorg-silver"
+   ]
+  },
+  {
+   "title": "2nd generation Subaru LEVORG GT-H EX (7).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/6/66/2nd_generation_Subaru_LEVORG_GT-H_EX_%287%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2nd_generation_Subaru_LEVORG_GT-H_EX_(7).jpg",
+   "sha1": "c1b39cb7aee60c6f3ed420c105af9bb6748e956c",
+   "width": 2560,
+   "height": 1920,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Tokumeigakarinoaoshima",
+   "tags": [
+    "interior",
+    "class:detail",
+    "gallery:subaru-levorg-silver"
+   ]
+  },
+  {
+   "title": "2nd generation Subaru LEVORG GT-H EX (8).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/f/f3/2nd_generation_Subaru_LEVORG_GT-H_EX_%288%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2nd_generation_Subaru_LEVORG_GT-H_EX_(8).jpg",
+   "sha1": "c0b549e37c4628b9c2c974b3d75008872ea181fe",
+   "width": 2560,
+   "height": 1920,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Tokumeigakarinoaoshima",
+   "tags": [
+    "interior",
+    "class:detail",
+    "gallery:subaru-levorg-silver"
+   ]
+  },
+  {
+   "title": "2nd generation Subaru LEVORG GT-H EX (9).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/c/cb/2nd_generation_Subaru_LEVORG_GT-H_EX_%289%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2nd_generation_Subaru_LEVORG_GT-H_EX_(9).jpg",
+   "sha1": "48215508fe0d78040c8172efcd85205009c33c9d",
+   "width": 2560,
+   "height": 1920,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Tokumeigakarinoaoshima",
+   "tags": [
+    "interior",
+    "class:detail",
+    "gallery:subaru-levorg-silver"
+   ]
+  },
+  {
+   "title": "2nd generation Subaru LEVORG GT-H EX (10).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/6/61/2nd_generation_Subaru_LEVORG_GT-H_EX_%2810%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2nd_generation_Subaru_LEVORG_GT-H_EX_(10).jpg",
+   "sha1": "9e15a765d28ab5e574ebfffe25dcb4c254a77d2b",
+   "width": 2560,
+   "height": 1920,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Tokumeigakarinoaoshima",
+   "tags": [
+    "interior",
+    "class:detail",
+    "gallery:subaru-levorg-silver"
+   ]
+  },
+  {
+   "title": "2nd generation Subaru LEVORG GT-H EX (11).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/9/9a/2nd_generation_Subaru_LEVORG_GT-H_EX_%2811%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2nd_generation_Subaru_LEVORG_GT-H_EX_(11).jpg",
+   "sha1": "8a16ab4e6d673ff7c4c4c5f1644b95e84469c4a2",
+   "width": 2560,
+   "height": 1920,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Tokumeigakarinoaoshima",
+   "tags": [
+    "interior",
+    "class:cargo",
+    "gallery:subaru-levorg-silver"
+   ]
+  },
+  {
+   "title": "2nd generation Subaru LEVORG GT-H EX (12).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/b/b7/2nd_generation_Subaru_LEVORG_GT-H_EX_%2812%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2nd_generation_Subaru_LEVORG_GT-H_EX_(12).jpg",
+   "sha1": "b010b5abeeffcd2e87335c0f242ed3a446aba5fc",
+   "width": 2560,
+   "height": 1920,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Tokumeigakarinoaoshima",
+   "tags": [
+    "interior",
+    "class:cargo",
+    "gallery:subaru-levorg-silver"
+   ]
+  },
+  {
+   "title": "2nd generation Subaru LEVORG GT-H EX (13).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/7/77/2nd_generation_Subaru_LEVORG_GT-H_EX_%2813%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2nd_generation_Subaru_LEVORG_GT-H_EX_(13).jpg",
+   "sha1": "9788345ff15b8ed4b7e5ef64dd5acc21514aa11d",
+   "width": 2560,
+   "height": 1920,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Tokumeigakarinoaoshima",
+   "tags": [
+    "interior",
+    "class:dashboard",
+    "gallery:subaru-levorg-silver"
+   ]
+  },
+  {
+   "title": "2nd generation Subaru LEVORG GT-H EX (14).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/c/c1/2nd_generation_Subaru_LEVORG_GT-H_EX_%2814%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2nd_generation_Subaru_LEVORG_GT-H_EX_(14).jpg",
+   "sha1": "40a18d5ca569f176d545b567987c59488a0f5c9f",
+   "width": 2560,
+   "height": 1920,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Tokumeigakarinoaoshima",
+   "tags": [
+    "interior",
+    "class:instrument_cluster",
+    "gallery:subaru-levorg-silver"
+   ]
+  },
+  {
+   "title": "2nd generation Subaru LEVORG GT-H EX (15).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/3/33/2nd_generation_Subaru_LEVORG_GT-H_EX_%2815%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2nd_generation_Subaru_LEVORG_GT-H_EX_(15).jpg",
+   "sha1": "f79ebca60a9acc6a95bb841dcb186a42592ba952",
+   "width": 1920,
+   "height": 2560,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Tokumeigakarinoaoshima",
+   "tags": [
+    "interior",
+    "class:steering_console",
+    "gallery:subaru-levorg-silver"
+   ]
+  },
+  {
+   "title": "KGM Musso M9 Q300 Brown Interior (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/7/75/KGM_Musso_M9_Q300_Brown_Interior_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:KGM_Musso_M9_Q300_Brown_Interior_(1).jpg",
+   "sha1": "01c94dad9ae58a82b387e6cff01c9a03c112aec5",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Damian B Oh",
+   "tags": [
+    "interior",
+    "class:dashboard",
+    "gallery:kgm-musso-brown-interior"
+   ]
+  },
+  {
+   "title": "KGM Musso M9 Q300 Brown Interior (2).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/4/41/KGM_Musso_M9_Q300_Brown_Interior_%282%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:KGM_Musso_M9_Q300_Brown_Interior_(2).jpg",
+   "sha1": "be08f1288c75699f35d607632f720658f4ee055a",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Damian B Oh",
+   "tags": [
+    "interior",
+    "class:seats_front",
+    "gallery:kgm-musso-brown-interior"
+   ]
+  },
+  {
+   "title": "KGM Musso EV MX O100 Black Interior.jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/e/e6/KGM_Musso_EV_MX_O100_Black_Interior.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:KGM_Musso_EV_MX_O100_Black_Interior.jpg",
+   "sha1": "2f4b1e9bbd9a62646729f615c82d930200b9459b",
+   "width": 3945,
+   "height": 2959,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Damian B Oh",
+   "tags": [
+    "interior",
+    "class:dashboard"
+   ]
+  },
+  {
+   "title": "Kia Carnival 2.2 SX 2023 (interior).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/3/3f/Kia_Carnival_2.2_SX_2023_%28interior%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Kia_Carnival_2.2_SX_2023_(interior).jpg",
+   "sha1": "d2eec640c72234cb251d1f6beffb4d69cb6e3e7e",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Ethan Llamas",
+   "tags": [
+    "interior",
+    "class:dashboard"
+   ]
+  }
+ ]
+}

@@ -165,3 +165,25 @@ export async function sandboxPadded(f: typeof fetch, image: Buffer, filename: st
   const res = await post(f, editUrl(), form, headers);
   return { png: Buffer.from(await res.arrayBuffer()), padding: p };
 }
+
+// ------------------------------------------------------------------------------------------- interiors
+/** What the interior outline keeps (Photoroom text-guided segmentation, documented as a preview feature: singular
+ *  forms, comma-separated). Everything belonging to the vehicle is listed; the scenery seen through the glass is the
+ *  negative prompt. Used ONLY as one of two outlines: AutoStudio replaces a pixel only where both agree. */
+export const INTERIOR_KEEP_PROMPT = "car interior, dashboard, steering wheel, seat, seat belt, door panel, door frame, window frame, pillar, headliner, rearview mirror, sun visor, center console, gear shifter, screen, instrument cluster, air vent, trunk, cargo cover, car body";
+export const INTERIOR_NEGATIVE_PROMPT = "outdoor scenery, building, sky, tree, parking lot, street, person, wall, floor, showroom";
+
+/** SANDBOX interior outline: background removal guided by the prompts above, on the photo's own frame (no crop, no
+ *  shadow, no background, no relight, no other AI operation). Returns a transparent PNG; its alpha is the vehicle
+ *  outline. Large photos are scaled inside Photoroom's output only (max 4999 px); the original is never changed. */
+export async function interiorOutline(f: typeof fetch, image: Buffer, filename: string, dims: { width: number; height: number }): Promise<Buffer> {
+  const scale = Math.min(1, 4999 / Math.max(dims.width, dims.height));
+  const form = new FormData();
+  form.append("imageFile", new Blob([new Uint8Array(image)]), filename);
+  const fields: Record<string, string> = { removeBackground: "true", referenceBox: "originalImage", padding: "0",
+    outputSize: `${Math.floor(dims.width * scale)}x${Math.floor(dims.height * scale)}`, "export.format": "png",
+    "segmentation.prompt": INTERIOR_KEEP_PROMPT, "segmentation.negativePrompt": INTERIOR_NEGATIVE_PROMPT };
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  const res = await post(f, editUrl(), form);
+  return Buffer.from(await res.arrayBuffer());
+}

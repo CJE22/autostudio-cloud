@@ -1,6 +1,9 @@
 // Runs photo-engine work off the web server's main thread so pages stay responsive while photos are processed.
 import { parentPort } from "node:worker_threads";
-import * as engine from "./engine.mjs";
+import * as core from "./engine.mjs";
+import * as interior from "./interior.mjs";
+
+const engine = { ...core, ...interior };
 
 parentPort.on("message", async ({ id, fn, args }) => {
   try {

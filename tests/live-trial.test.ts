@@ -130,7 +130,7 @@ describe("live-trial rules", () => {
 describe("live-trial batch", () => {
   it("makes exactly the approved calls, splits vehicle and shadow, then switches live processing off", async () => {
     const car = await makeCar();
-    const p = await addPhoto(db, { buf: car.jpg, name: "black-car.jpg", basis: "own_photos" });
+    const p = await addPhoto(db, { buf: car.jpg, name: "black-car.jpg", basis: "own_photos", shotType: "exterior" });
     const fp = fakePhotoroom(car);
     const id = await approvedBatch([p.id]);
     await drain(fp.f);
@@ -161,7 +161,7 @@ describe("live-trial batch", () => {
 
   it("refuses before any photo is sent when the plan is not a free trial", async () => {
     const car = await makeCar();
-    const p = await addPhoto(db, { buf: car.jpg, name: "c.jpg", basis: "own_photos" });
+    const p = await addPhoto(db, { buf: car.jpg, name: "c.jpg", basis: "own_photos", shotType: "exterior" });
     const fp = fakePhotoroom(car, { plan: "plus", subscription: 1000, available: 1000 });
     const id = await approvedBatch([p.id]);
     await drain(fp.f);
@@ -172,7 +172,7 @@ describe("live-trial batch", () => {
 
   it("stops when the spending limit is not $0", async () => {
     const car = await makeCar();
-    const p = await addPhoto(db, { buf: car.jpg, name: "c.jpg", basis: "own_photos" });
+    const p = await addPhoto(db, { buf: car.jpg, name: "c.jpg", basis: "own_photos", shotType: "exterior" });
     await db.query("UPDATE spending_limits SET monthly_limit_usd = 5 WHERE provider = 'photoroom'");
     const fp = fakePhotoroom(car);
     const id = await approvedBatch([p.id]);
@@ -183,7 +183,7 @@ describe("live-trial batch", () => {
 
   it("does not retry a failed call and switches off", async () => {
     const car = await makeCar();
-    const p = await addPhoto(db, { buf: car.jpg, name: "c.jpg", basis: "own_photos" });
+    const p = await addPhoto(db, { buf: car.jpg, name: "c.jpg", basis: "own_photos", shotType: "exterior" });
     const fp = fakePhotoroom(car, { editStatus: 500 });
     const id = await approvedBatch([p.id]);
     await drain(fp.f);
@@ -198,7 +198,7 @@ describe("live-trial batch", () => {
 
   it("stops if the free balance does not drop by exactly one", async () => {
     const car = await makeCar();
-    const p = await addPhoto(db, { buf: car.jpg, name: "c.jpg", basis: "own_photos" });
+    const p = await addPhoto(db, { buf: car.jpg, name: "c.jpg", basis: "own_photos", shotType: "exterior" });
     const fp = fakePhotoroom(car, { decrement: 0 });
     const id = await approvedBatch([p.id]);
     await drain(fp.f);
@@ -208,7 +208,7 @@ describe("live-trial batch", () => {
 
   it("never repeats an interrupted call", async () => {
     const car = await makeCar();
-    const p = await addPhoto(db, { buf: car.jpg, name: "c.jpg", basis: "own_photos" });
+    const p = await addPhoto(db, { buf: car.jpg, name: "c.jpg", basis: "own_photos", shotType: "exterior" });
     const fp = fakePhotoroom(car);
     const id = await approvedBatch([p.id]);
     await db.query("UPDATE photo_batches SET calls_used = 1 WHERE id = $1", [id]); // reserved, result never saved
@@ -219,7 +219,7 @@ describe("live-trial batch", () => {
 
   it("does nothing when live processing is not armed for the batch", async () => {
     const car = await makeCar();
-    const p = await addPhoto(db, { buf: car.jpg, name: "c.jpg", basis: "own_photos" });
+    const p = await addPhoto(db, { buf: car.jpg, name: "c.jpg", basis: "own_photos", shotType: "exterior" });
     const fp = fakePhotoroom(car);
     const id = await approvedBatch([p.id]);
     await db.query("UPDATE live_trial_state SET armed_batch_id = NULL WHERE id");
@@ -240,7 +240,7 @@ describe("one-off unknown-plan exception", () => {
   });
   it("runs the authorized batch and clears the exception when it ends", async () => {
     const car = await makeCar();
-    const p = await addPhoto(db, { buf: car.jpg, name: "u.jpg", basis: "own_photos" });
+    const p = await addPhoto(db, { buf: car.jpg, name: "u.jpg", basis: "own_photos", shotType: "exterior" });
     const fp = fakePhotoroom(car, { plan: "unknown" });
     await approvedBatch([p.id], { id: EXC, plan: "unknown", exception: true });
     await drain(fp.f);
@@ -251,7 +251,7 @@ describe("one-off unknown-plan exception", () => {
   }, 60_000);
   it("any other batch with the exception flag is still refused", async () => {
     const car = await makeCar();
-    const p = await addPhoto(db, { buf: car.jpg, name: "u2.jpg", basis: "own_photos" });
+    const p = await addPhoto(db, { buf: car.jpg, name: "u2.jpg", basis: "own_photos", shotType: "exterior" });
     const fp = fakePhotoroom(car, { plan: "unknown" });
     const id = await approvedBatch([p.id], { plan: "unknown", exception: true });
     await drain(fp.f);
@@ -260,7 +260,7 @@ describe("one-off unknown-plan exception", () => {
   }, 30_000);
   it("billing information appearing after a call stops at once", async () => {
     const car = await makeCar();
-    const p = await addPhoto(db, { buf: car.jpg, name: "u3.jpg", basis: "own_photos" });
+    const p = await addPhoto(db, { buf: car.jpg, name: "u3.jpg", basis: "own_photos", shotType: "exterior" });
     const fp = fakePhotoroom(car, { billingAfter: 9 });
     const id = await approvedBatch([p.id]);
     await drain(fp.f);
@@ -269,7 +269,7 @@ describe("one-off unknown-plan exception", () => {
   }, 30_000);
   it("an answer that is not a PNG stops without retry", async () => {
     const car = await makeCar();
-    const p = await addPhoto(db, { buf: car.jpg, name: "u4.jpg", basis: "own_photos" });
+    const p = await addPhoto(db, { buf: car.jpg, name: "u4.jpg", basis: "own_photos", shotType: "exterior" });
     const fp = fakePhotoroom(car, { notPng: true });
     const id = await approvedBatch([p.id]);
     await drain(fp.f);
@@ -281,7 +281,7 @@ describe("one-off unknown-plan exception", () => {
 describe("padded shadow test", () => {
   it("sends one padded call per photo and uses it for an unclipped shadow", async () => {
     const car = await makeCar();
-    const p = await addPhoto(db, { buf: car.jpg, name: "pad.jpg", basis: "own_photos" });
+    const p = await addPhoto(db, { buf: car.jpg, name: "pad.jpg", basis: "own_photos", shotType: "exterior" });
     // first an ordinary comparison batch (gives the same-size cutout), then the padded batch
     const fp = fakePhotoroom(car);
     await approvedBatch([p.id]); await drain(fp.f);
@@ -310,7 +310,7 @@ describe("padded shadow test", () => {
 describe("padded-only photos", () => {
   it("analyses a photo that only has a padded result (no glass second pass)", async () => {
     const car = await makeCar();
-    const p = await addPhoto(db, { buf: car.jpg, name: "only-padded.jpg", basis: "own_photos" });
+    const p = await addPhoto(db, { buf: car.jpg, name: "only-padded.jpg", basis: "own_photos", shotType: "exterior" });
     const fp = fakePhotoroom(car);
     const r = await db.query<{ id: string }>(
       `INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox, mode, status, account_check)

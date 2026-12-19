@@ -3,7 +3,8 @@ import path from "node:path";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { FLAWS } from "@/lib/photo/flaws";
-import { rebuildWithoutCorrection, reviewVersion, setPhotoCategory } from "../../actions";
+import { rebuildWithoutCorrection, reviewVersion, setPhotoCategory, setShotType } from "../../actions";
+import { CONFIDENT, SHOT_LABELS, SHOT_TYPES } from "@/lib/photo/classify";
 import { Compare } from "../../compare";
 import { Badge, Card, Empty, Page } from "../../../ui";
 import { SCREEN_TEXT, type Screening } from "@/lib/photo/screening";
@@ -18,7 +19,8 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const d = await db();
   const p = (await d.query<{ id: string; original_name: string; original_path: string; width: number; height: number; tags: string[];
-    attribution: string | null; authorization_basis: string; status: string; screening: Screening | null; category: string | null; screening_feedback: string | null }>("SELECT * FROM photos WHERE id = $1", [id]))[0];
+    attribution: string | null; authorization_basis: string; status: string; screening: Screening | null; category: string | null; screening_feedback: string | null;
+    shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null; shot_type_reason: string | null }>("SELECT * FROM photos WHERE id = $1", [id]))[0];
   if (!p) notFound();
   const [masks, versions, reviews] = await Promise.all([
     d.query<{ provider: string; path: string; sandbox: boolean; uncertainty: string | null }>("SELECT provider, path, sandbox, uncertainty FROM masks WHERE photo_id = $1 ORDER BY created_at", [id]),
@@ -31,7 +33,7 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
   return (
     <Page title={p.original_name} sub={`${p.width}×${p.height} · ${p.tags.join(", ") || "no tags"}`}>
       <p className="small"><Link href="/studio">← Studio</Link>{p.attribution && <span className="muted"> · {p.attribution}</span>}</p>
-      <SimpleView p={p} best={pickBest(versions)} reviews={reviews} />
+      <SimpleView p={p} best={pickBest(versions)} reviews={reviews} versions={versions} />
 
       <details style={{ marginTop: 18 }}>
         <summary className="small"><b>Technical details</b> (all results, outlines, automatic inspections, close-ups)</summary>
@@ -143,7 +145,8 @@ function pickBest(vs: V[]): V | null {
     ?? real.find((v) => v.provider === "hybrid-photoroom-shadow") ?? real[0] ?? null;
 }
 
-function SimpleView({ p, best, reviews }: { p: { id: string; original_path: string; width: number; height: number; screening: Screening | null; category: string | null; screening_feedback: string | null };
+function SimpleView({ p, best, reviews, versions }: { versions: V[]; p: { id: string; original_path: string; width: number; height: number; screening: Screening | null; category: string | null; screening_feedback: string | null;
+  shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null; shot_type_reason: string | null };
   best: V | null; reviews: { version_id: string; verdict: string; created_at: string }[] }) {
   const s = p.screening;
   const photoIssues = s?.issues ?? [];
@@ -160,6 +163,16 @@ function SimpleView({ p, best, reviews }: { p: { id: string; original_path: stri
         {photoIssues.length > 0 && <ul className="small">{photoIssues.map((i, k) => <li key={k}><Badge tone={i.severity === "retake" ? "bad" : "warn"}>{i.severity === "retake" ? "retake" : "check"}</Badge> {i.label}</li>)}</ul>}
         {s?.verdict === "retake" && <p className="small">This is a problem with the original photo, not with editing: it cannot be fixed without inventing parts of the vehicle. Please retake the photo.</p>}
         <img src={`/api/files/${p.original_path}?w=1200`} alt="Original" style={{ width: "100%", borderRadius: 8, marginTop: 6 }} />
+        <form action={setShotType} className="row small" style={{ marginTop: 6, flexWrap: "wrap" }}>
+          <input type="hidden" name="photo" value={p.id} />
+          <span>Photo type:</span>
+          <select name="shot_type" defaultValue={p.shot_type ?? ""}>
+            <option value="" disabled>not set</option>
+            {SHOT_TYPES.map((t) => <option key={t} value={t}>{SHOT_LABELS[t]}</option>)}</select>
+          <button>{p.shot_type_source === "manual" ? "Save" : "Confirm"}</button>
+          <span className="muted">{p.shot_type_source === "manual" ? "set by you" : p.shot_type ? `automatic suggestion (${Math.round((p.shot_type_confidence ?? 0) * 100)}%${(p.shot_type_confidence ?? 0) < CONFIDENT ? ", needs your confirmation before processing" : ""}): ${p.shot_type_reason ?? ""}` : "not classified yet"}</span>
+        </form>
+        {p.shot_type && p.shot_type !== "exterior" && <p className="small">Interior photo: only the surroundings seen through windows, the windshield, sunroof or open doors may be replaced; every vehicle pixel stays as photographed. The exterior extraction is never applied.</p>}
         <form action={setPhotoCategory} className="row small" style={{ marginTop: 6, flexWrap: "wrap" }}>
           <input type="hidden" name="photo" value={p.id} />
           <span>Category:</span>
@@ -172,6 +185,23 @@ function SimpleView({ p, best, reviews }: { p: { id: string; original_path: stri
           <button>Save</button>
         </form>
       </Card>
+      {p.shot_type && p.shot_type !== "exterior" && (
+        <Card title="Interior results (background only)">
+          {versions.filter((v) => v.provider === "interior-background").length ? versions.filter((v) => v.provider === "interior-background").map((v) => {
+            const r = v.checks as unknown as { verdict: string; flags: string[]; outsideShare: number; disputedShare: number; regions: { decision: string; reason: string; share: number }[]; preservation: { vehiclePixels: number; preserved: number; changed: number }; files: { overlay?: string; unchanged?: boolean } };
+            return (<div key={v.id} style={{ marginBottom: 14 }}>
+              <div className="row small" style={{ flexWrap: "wrap" }}><Badge tone={r.verdict === "failed_preservation" ? "bad" : r.verdict === "unchanged" ? "ok" : "warn"}>{r.verdict}</Badge>
+                <span>{v.params.background}</span>{v.sandbox && <Badge tone="warn">sandbox outline: test only</Badge>}
+                <span>replaced {Math.round((r.outsideShare ?? 0) * 1000) / 10}% of the photo · vehicle pixels identical: {r.preservation?.preserved}/{r.preservation?.vehiclePixels}</span></div>
+              {r.files?.unchanged ? <p className="small">No external surroundings could be confirmed: the original file is returned unchanged.</p> : (
+                <div className="grid two" style={{ marginTop: 6 }}>
+                  <img src={`/api/files/${v.path}?w=1200`} alt="Result" style={{ width: "100%", borderRadius: 8 }} />
+                  <img src={`/api/files/${v.path.replace(/result\.jpg$/, "changed-area.jpg")}?w=1200`} alt="Changed area" title="Blue: replaced. Orange: the two outlines disagree, kept as photographed." style={{ width: "100%", borderRadius: 8 }} />
+                </div>)}
+              <ul className="small">{(r.flags ?? []).map((f) => <li key={f}>{f}</li>)}{(r.regions ?? []).filter((g) => g.decision === "kept" && g.share > 0.003).map((g, i) => <li key={i}>kept as photographed: {g.reason} ({Math.round(g.share * 1000) / 10}%)</li>)}</ul>
+            </div>);
+          }) : <Empty>No interior result yet. It needs two outlines from Photoroom (an approved interior batch).</Empty>}
+        </Card>)}
       <Card title="Studio result">
         {best ? (<>
           {best.checks.frame ? <Compare original={`/api/files/${p.original_path}?w=1600`} result={`/api/files/${best.path}?w=1600`} frame={best.checks.frame} ow={p.width} oh={p.height} />

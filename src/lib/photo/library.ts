@@ -11,7 +11,7 @@ export type Basis = (typeof BASES)[number];
 const MAX_BYTES = 50 * 1024 * 1024;
 
 export async function addPhoto(db: Db, p: { buf: Buffer; name: string; basis: Basis; tags?: string[]; attribution?: string | null;
-  legacyId?: number | null; clientId?: string | null; source?: Record<string, unknown> | null }): Promise<{ id: string; created: boolean }> {
+  legacyId?: number | null; clientId?: string | null; source?: Record<string, unknown> | null; shotType?: string }): Promise<{ id: string; created: boolean }> {
   if (!BASES.includes(p.basis)) throw new Error("Choose how this photo is authorized.");
   if (p.buf.length > MAX_BYTES) throw new Error(`${p.name}: larger than 50 MB.`);
   let meta;
@@ -33,6 +33,13 @@ export async function addPhoto(db: Db, p: { buf: Buffer; name: string; basis: Ba
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
     [p.clientId ?? null, stored.rel, p.name.slice(0, 200), sha, w ?? null, h ?? null, p.basis, p.tags ?? [], p.attribution ?? null,
       p.legacyId ?? null, p.buf.length, p.source ? JSON.stringify(p.source) : null]);
+  if (p.shotType) { // type given by you when adding (e.g. "these are exterior photos")
+    await db.query("UPDATE photos SET shot_type = $2, shot_type_source = 'manual', shot_type_confidence = 1, shot_type_reason = 'set when added' WHERE id = $1", [r[0].id, p.shotType]);
+    return { id: r[0].id, created: true };
+  }
+  // automatic photo-type suggestion (local, $0): exterior or which interior view
+  const { enqueue } = await import("@/lib/jobs/queue");
+  await enqueue(db, "photo.classify", { photoId: r[0].id }, { key: `classify:${r[0].id}`, maxAttempts: 2, priority: 5 });
   return { id: r[0].id, created: true };
 }
 
@@ -99,13 +106,14 @@ export async function importDealerLotSet(db: Db, f: typeof fetch, fixtureFile = 
 }
 
 /** One dealer-lot photo, bytes supplied by the caller (e.g. downloaded by the browser): must be in the fixture and match its SHA-1. */
-export async function addLotPhoto(db: Db, title: string, buf: Buffer, fixtureFiles = ["dealer-lot-set.json", "gallery-sets.json"].map((f) => path.join(/*turbopackIgnore: true*/ process.cwd(), "fixtures", f))) {
+export async function addLotPhoto(db: Db, title: string, buf: Buffer, fixtureFiles = ["dealer-lot-set.json", "gallery-sets.json", "interior-sets.json"].map((f) => path.join(/*turbopackIgnore: true*/ process.cwd(), "fixtures", f))) {
   const all = fixtureFiles.filter((f) => fs.existsSync(f)).flatMap((f) => (JSON.parse(fs.readFileSync(f, "utf8")) as { photos: LotPhoto[] }).photos);
   const ph = all.find((p) => p.title === title);
   if (!ph) throw new Error("Not a photo of the test library.");
   const crypto = await import("node:crypto");
   if (crypto.createHash("sha1").update(buf).digest("hex") !== ph.sha1) throw new Error(`${title}: fingerprint mismatch`);
-  return addPhoto(db, { buf, name: ph.title, basis: "test_image", tags: ["dealer lot", ...ph.tags],
+  const curatedExterior = !ph.tags.some((t) => t.startsWith("class:")); // older library sets are all exterior photos
+  return addPhoto(db, { buf, name: ph.title, basis: "test_image", tags: ["dealer lot", ...ph.tags], ...(curatedExterior ? { shotType: "exterior" } : {}),
     attribution: `${ph.license}, ${ph.author}, Wikimedia Commons: ${ph.source}`,
     source: { site: "Wikimedia Commons", page: ph.source, fileUrl: ph.url, author: ph.author, license: ph.license, licenseUrl: ph.licenseUrl ?? null,
       sha1: ph.sha1, title: ph.title, importedAt: new Date().toISOString() } });

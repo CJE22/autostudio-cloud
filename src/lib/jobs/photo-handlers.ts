@@ -33,13 +33,22 @@ function wrapPhotoroom(e: unknown): never {
   throw e;
 }
 
-export const PHOTO_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
+const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.live_trial": (ctx) => runLiveTrial(ctx),
   "photo.live_analysis": (ctx) => runLiveAnalysis(ctx),
   "photo.shadow_style": (ctx) => runShadowStyle(ctx),
   "photo.sandbox_full": (ctx) => runSandboxFull(ctx),
   "photo.style_test": (ctx) => runStyleTest(ctx),
   "photo.environment": (ctx) => runEnvironment(ctx),
+  "photo.interior_outline": (ctx) => runInteriorOutline(ctx),
+  "photo.interior_render": (ctx) => runInteriorRender(ctx),
+  async "photo.classify"({ db, job }) {
+    const { photoId } = job.payload as { photoId: string };
+    const p = await photo(db, photoId);
+    const { classifyPhoto } = await import("@/lib/photo/classify");
+    const f = await engineCall<import("@/lib/photo/classify").Features>("shotFeatures", { path: abs(p.original_path) }).catch(() => null);
+    return classifyPhoto(db, photoId, f);
+  },
 
   async "photo.screen"({ db, job }) {
     const { photoId } = job.payload as { photoId: string };
@@ -53,6 +62,10 @@ export const PHOTO_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const p = await photo(db, photoId);
     const existing = await db.query<{ id: string }>("SELECT id FROM masks WHERE photo_id = $1 AND provider = 'photoroom'", [photoId]);
     let maskId = existing[0]?.id;
+    const { typeSettled } = await import("@/lib/photo/classify");
+    const pt = p as PhotoRow & { shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null };
+    if (!typeSettled(pt)) throw new PermanentPhotoError("The photo type is not confirmed yet (exterior or which interior view): confirm it first. Nothing was sent.");
+    const isInterior = pt.shot_type !== "exterior";
     if (!maskId) {
       await requireApproval(db, batchId, p, "segment");
       await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
@@ -74,9 +87,15 @@ export const PHOTO_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
         [photoId, rel(file), out.uncertainty]);
       maskId = r[0].id;
     }
+    const b = await db.query<{ operations: string[] }>("SELECT operations FROM photo_batches WHERE id = $1", [batchId]);
+    if (isInterior) {
+      // interior photos: the default outline is one of the two outlines of the interior process; no exterior step runs
+      if (b[0]?.operations.includes("interior_outline"))
+        await enqueue(db, "photo.interior_outline", { batchId, photoId }, { key: `interior_outline:${batchId}:${photoId}`, maxAttempts: 2 });
+      return { maskId, reused: existing.length > 0, interior: true };
+    }
     await enqueue(db, "photo.screen", { photoId }, { key: `screen:${maskId}`, maxAttempts: 2 });
     await queueComposites(db, photoId, maskId);
-    const b = await db.query<{ operations: string[] }>("SELECT operations FROM photo_batches WHERE id = $1", [batchId]);
     for (const op of b[0]?.operations ?? []) {
       if (op.startsWith("style_test:"))
         await enqueue(db, "photo.style_test", { batchId, photoId, style: op.slice(11) }, { key: `style_test:${batchId}:${photoId}:${op}`, maxAttempts: 2 });
@@ -154,6 +173,24 @@ export const PHOTO_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     return { versionId, preservation };
   },
 };
+
+/** Exterior-only job kinds: they extract the vehicle from its surroundings. They never run on a photo whose type is
+ *  not exterior (dashboard, seats, cargo, engine...): those go through the interior background-only process. A photo
+ *  with an unsettled automatic type is refused too, so a guess can never send an interior through extraction. */
+export const EXTERIOR_ONLY = new Set(["photo.live_trial", "photo.live_analysis", "photo.shadow_style", "photo.sandbox_full", "photo.style_test",
+  "photo.environment", "photo.screen", "photo.composite", "photo.pr_edit"]);
+export async function assertExterior(db: Db, photoId: string | undefined): Promise<void> {
+  if (!photoId) return;
+  const p = (await db.query<{ shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null }>(
+    "SELECT shot_type, shot_type_source, shot_type_confidence FROM photos WHERE id = $1", [photoId]))[0];
+  if (!p) return;
+  const { typeSettled } = await import("@/lib/photo/classify");
+  if (p.shot_type && p.shot_type !== "exterior") throw new PermanentPhotoError(`This is a ${p.shot_type} photo: the exterior extraction is never applied to it (interior process only). Nothing was sent.`);
+  if (!typeSettled(p)) throw new PermanentPhotoError("The photo type is not confirmed yet: confirm it is an exterior photo first. Nothing was sent.");
+}
+
+export const PHOTO_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = Object.fromEntries(Object.entries(RAW_HANDLERS).map(([k, h]) =>
+  [k, EXTERIOR_ONLY.has(k) ? async (ctx: Ctx) => { await assertExterior(ctx.db, (ctx.job.payload as { photoId?: string }).photoId); return h(ctx); } : h]));
 
 /** Compose the photo once per active studio background (each combination only once). */
 export async function queueComposites(db: Db, photoId: string, maskId: string) {
@@ -306,4 +343,71 @@ async function runStyleTest({ db, job, fetch: f }: Ctx) {
   await enqueue(db, "photo.live_analysis", { batchId, photoId, padId: versionId, run, ...(draft ? { profileVersion: draft } : {}) },
     { key: `live_analysis:${batchId}:${photoId}:${style}`, maxAttempts: 1 });
   return { versionId };
+}
+
+
+// ------------------------------------------------------------------------------------------- interiors
+/** Second outline for an interior photo (Photoroom text-guided segmentation, sandbox). Approved batches only. */
+async function runInteriorOutline({ db, job, fetch: f }: Ctx) {
+  const { batchId, photoId } = job.payload as { batchId: string; photoId: string };
+  const p = await photo(db, photoId) as PhotoRow & { shot_type: string | null };
+  if (!p.shot_type || p.shot_type === "exterior") throw new PermanentPhotoError("Not an interior photo: nothing was sent.");
+  const existing = await db.query<{ id: string }>("SELECT id FROM masks WHERE photo_id = $1 AND provider = 'photoroom-interior'", [photoId]);
+  if (!existing.length) {
+    await requireApproval(db, batchId, p, "interior_outline");
+    await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
+    const { interiorOutline } = await import("@/lib/providers/photoroom");
+    let png: Buffer;
+    try {
+      png = await interiorOutline(f, fs.readFileSync(abs(p.original_path)), p.original_name, { width: Number(p.width), height: Number(p.height) });
+      await recordUsage(db, { provider: "photoroom", operation: "interior_outline", ok: true, sandbox: true, jobId: job.id });
+    } catch (e) {
+      await recordUsage(db, { provider: "photoroom", operation: "interior_outline", ok: false, sandbox: true, units: 0, jobId: job.id, detail: e instanceof Error ? e.message : String(e) });
+      wrapPhotoroom(e);
+    }
+    const file = path.join(DIRS.masks(), photoId, "photoroom-interior.png");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, png);
+    await db.query("INSERT INTO masks (photo_id, provider, path, sandbox) VALUES ($1, 'photoroom-interior', $2, true)", [photoId, rel(file)]);
+  }
+  await queueInteriorRenders(db, photoId);
+  return { reused: existing.length > 0 };
+}
+
+/** $0 local renders of an interior photo in the studios of the newest photography draft (the same studios as the
+ *  vehicle's exterior photos), with the exterior set's horizon where the view needs it. */
+export async function queueInteriorRenders(db: Db, photoId: string, studios?: string[]) {
+  const prof = (await db.query<{ version: number; params: { backgrounds?: string[] } }>(
+    "SELECT version, params FROM photo_profiles WHERE status IN ('draft', 'active') ORDER BY (status = 'draft') DESC, version DESC LIMIT 1"))[0];
+  const list = studios?.length ? studios : prof?.params.backgrounds?.length ? prof.params.backgrounds : ["soft-gray-booth"];
+  const run = Date.now();
+  for (const bg of list) await enqueue(db, "photo.interior_render", { photoId, background: bg, profileVersion: prof?.version ?? null },
+    { key: `interior_render:${photoId}:${bg}:${run}`, maxAttempts: 1 });
+}
+
+async function runInteriorRender({ db, job }: Ctx) {
+  const { photoId, background, profileVersion } = job.payload as { photoId: string; background: string; profileVersion: number | null };
+  const p = await photo(db, photoId) as PhotoRow & { shot_type: string | null; tags: string[] };
+  if (!p.shot_type || p.shot_type === "exterior") throw new PermanentPhotoError("Not an interior photo.");
+  const masks = await db.query<{ provider: string; path: string }>("SELECT provider, path FROM masks WHERE photo_id = $1 AND provider IN ('photoroom', 'photoroom-interior') ORDER BY created_at DESC", [photoId]);
+  const primary = masks.find((m) => m.provider === "photoroom-interior"), secondary = masks.find((m) => m.provider === "photoroom");
+  if (!primary && !secondary) throw new PermanentPhotoError("No outline for this photo yet.");
+  const bg = (await db.query<{ slug: string; params: Record<string, unknown> }>("SELECT slug, params FROM backgrounds WHERE slug = $1", [background]))[0];
+  if (!bg) throw new PermanentPhotoError(`Unknown studio ${background}`);
+  // the vehicle's exterior horizon in this studio (median of its exterior renders), used for views into the vehicle
+  let galleryHorizon: number | null = null;
+  const tag = (p.tags ?? []).find((t) => t.startsWith("gallery:"));
+  if (tag) {
+    const { galleryItems } = await import("@/lib/photo/gallery");
+    const hs = (await galleryItems(db, tag, background, profileVersion)).filter((i) => i.m && !i.m.critical).map((i) => i.m!.horizon).sort((a, b) => a - b);
+    if (hs.length) galleryHorizon = hs[Math.floor(hs.length / 2)];
+  }
+  const versionId = crypto.randomUUID(), outDir = resultDir(photoId, versionId);
+  const report = await engineCall<{ verdict: string; flags: string[]; files: { result: string; unchanged?: boolean } }>("runInterior", {
+    originalPath: abs(p.original_path), primaryPath: abs((primary ?? secondary)!.path), secondaryPath: primary && secondary ? abs(secondary.path) : null,
+    shotType: p.shot_type, studio: bg.params, outDir, galleryHorizon });
+  await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
+    VALUES ($1, $2, 'composite', $3, 'interior-background', true, $4, $5, 'flagged')`,
+    [versionId, photoId, rel(path.join(outDir, report.files.result)), JSON.stringify({ background, shotType: p.shot_type, profileVersion, galleryHorizon, engine: "interior-background-1.0" }), JSON.stringify(report)]);
+  return { verdict: report.verdict, flags: report.flags };
 }
