@@ -110,6 +110,8 @@ export const SIGLIP_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     // re-check: you may have set the type while this job ran
     await db.query("UPDATE photos SET shot_type = $2, shot_type_source = 'auto', shot_type_confidence = $3, shot_type_reason = $4 WHERE id = $1 AND shot_type_source IS DISTINCT FROM 'manual'",
       [photoId, d.type, d.confidence, d.reason]);
+    const { enqueue } = await import("@/lib/jobs/queue");
+    await enqueue(db, "photo.triage", { photoId }, { key: `triage:${photoId}:${Date.now()}`, maxAttempts: 2, priority: 7 });
     return d;
   },
 

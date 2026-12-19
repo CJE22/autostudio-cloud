@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { checkGallery, galleries, galleryInteriors, galleryItems } from "@/lib/photo/gallery";
 import { CONFIDENT, SHOT_LABELS, SHOT_TYPES } from "@/lib/photo/classify";
 import { Badge, Card, Empty, Page } from "../../ui";
-import { harmonizeGallery, prepareInteriorBatch, renderInteriors, setShotTypes } from "../actions";
+import { harmonizeGallery, prepareInteriorBatch, renderInteriors, setShotTypes, triageAll } from "../actions";
+import { TRIAGE_LABEL, type TriageDecision } from "@/lib/photo/triage";
 
 export const dynamic = "force-dynamic";
 
@@ -16,8 +17,14 @@ export default async function Galleries({ searchParams }: { searchParams: Promis
   const version = sp.v ? Number(sp.v) : null;
   const d = await db();
   const tags = await galleries(d);
+  const tri = await d.query<{ decision: string | null; n: number }>("SELECT triage->>'decision' decision, count(*)::int n FROM photos GROUP BY 1 ORDER BY 2 DESC");
   return (
     <Page title="Complete vehicle sets" sub="Every exterior angle and interior view of the same vehicle in one studio. Exteriors keep the floor, horizon, camera-height impression, framing and shadow consistent; interiors keep every vehicle pixel and only show the same studio through the glass and openings.">
+      <Card title="Inventory triage: what each photo needs ($0, local)">
+        <p className="small">{tri.map((t) => `${t.decision ? TRIAGE_LABEL[t.decision as TriageDecision] : "Not triaged yet"}: ${t.n}`).join(" · ")}</p>
+        <p className="small muted">Photos marked "already suitable", "no outside background" or "new photo needed" are never put in an editing batch. Uncertain photos go to a person.</p>
+        <form action={triageAll}><button>Triage all photos again ($0)</button></form>
+      </Card>
       <p className="small">Studio: {STUDIOS.map((s) => <Link key={s} href={`?studio=${s}${version ? `&v=${version}` : ""}`} style={{ marginRight: 10, fontWeight: s === studio ? 700 : 400 }}>{s}</Link>)}
         {" · "}Version: <Link href={`?studio=${studio}`}>newest</Link>{[5, 6].map((v) => <Link key={v} href={`?studio=${studio}&v=${v}`} style={{ marginLeft: 8 }}>v{v}</Link>)}</p>
       {!tags.length && <Empty>No complete sets in the library yet.</Empty>}

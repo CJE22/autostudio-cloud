@@ -34,6 +34,7 @@ export default async function Report() {
         <Card title="Reviewed"><div className="stat">{reviewed.length}/{rows.length}</div>
           <p className="small muted">{reviewed.filter((r) => r.review === "acceptable").length} acceptable · {reviewed.filter((r) => r.review === "needs_correction").length} need correction · {reviewed.filter((r) => r.review === "unacceptable").length} unacceptable</p></Card>
       </div>
+      {(await (await db()).query<{ n: number }>("SELECT count(*)::int n FROM usage_events WHERE state <> 'done'"))[0].n > 0 && <p className="small"><Badge tone="warn">uncertain calls</Badge> {(await (await db()).query<{ n: number }>("SELECT count(*)::int n FROM usage_events WHERE state <> 'done'"))[0].n} call(s) were interrupted (sleep, restart) before an answer arrived: counted against the free allowance to be safe, and re-sent only when no result was saved.</p>}
       <div style={{ marginTop: 16 }}><Card title="Interior research: reflections">
         <p className="small muted">Prepares a batch (waits for your approval, free sandbox) asking Photoroom to outline only reflections and glare on the glass, one call per interior photo that already has both outlines.</p>
         <form action={prepareReflectionBatch}><button>Prepare reflection test batch for approval</button></form></Card>

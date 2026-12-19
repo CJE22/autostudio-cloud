@@ -5,7 +5,7 @@ import os from "node:os";
 import type { Db } from "@/lib/db";
 import { claim, fail, recoverStale, succeed } from "@/lib/jobs/queue";
 import { HANDLERS, PermanentError } from "@/lib/jobs/handlers";
-import { BudgetError } from "@/lib/spend";
+import { BudgetError, jobScope, markUncertain } from "@/lib/spend";
 
 /** A network failure before any answer from the provider ("fetch failed", DNS, connection refused/reset). */
 export function isUnreachable(e: unknown): boolean {
@@ -19,7 +19,7 @@ export async function runOnce(db: Db, worker: string, f: typeof fetch = fetch): 
   const h = HANDLERS[job.kind];
   if (!h) { await fail(db, job.id, `No handler for job kind "${job.kind}"`, { retryable: false }); return true; }
   try {
-    await succeed(db, job.id, await h({ db, job, fetch: f }));
+    await succeed(db, job.id, await jobScope.run({ jobId: job.id }, () => h({ db, job, fetch: f })));
   } catch (e) {
     if (e instanceof BudgetError && e.waitUntil) {
       // free daily sandbox allowance used up: nothing was sent; the approved call waits for tomorrow's free allowance
@@ -36,6 +36,9 @@ export async function runOnce(db: Db, worker: string, f: typeof fetch = fetch): 
     }
     // budget and permanent problems are not retried automatically: they need a decision from you
     await fail(db, job.id, e, { retryable: !(e instanceof BudgetError || e instanceof PermanentError) });
+  } finally {
+    // a reservation the handler never settled (an error between reserving and recording): outcome unknown, counted
+    await markUncertain(db, [job.id]).catch(() => 0);
   }
   return true;
 }

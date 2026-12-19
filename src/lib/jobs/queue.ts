@@ -73,6 +73,8 @@ export async function recoverStale(db: Db, staleMinutes = 10): Promise<number> {
     `UPDATE jobs SET status = 'queued', locked_at = NULL, locked_by = NULL,
        last_error = COALESCE(last_error, 'recovered after an interruption')
      WHERE status = 'running' AND locked_at < now() - make_interval(mins => $1) RETURNING id`, [staleMinutes]);
+  const { markUncertain } = await import("@/lib/spend");
+  await markUncertain(db, (rows as { id: number }[]).map((r) => r.id));
   return rows.length;
 }
 

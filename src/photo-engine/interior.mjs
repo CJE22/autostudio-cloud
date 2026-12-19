@@ -314,3 +314,21 @@ export async function shotFeatures({ path: file }) {
   return { top: band(0, 0.3), mid: band(0.3, 0.7), bottom: band(0.7, 1), center: band(0.25, 0.75, 0.25, 0.75), border: (band(0, 0.15) + band(0.85, 1)) / 2,
     edges: edges / n, dark: dark / n, bright: bright / n, sat: sat / n, aspect: W / H };
 }
+
+/** Local, $0: how "studio-like" the photo's surroundings already are. Looks only at a border frame (top 18%, left and
+ *  right 10%), where a dealer lot shows its texture (cars, buildings, trees) and a studio shows a smooth, neutral,
+ *  evenly lit backdrop. Used to skip photos that need no background replacement. */
+export async function borderStats({ path: file }) {
+  const W = 240, H = 180;
+  const { data } = await sharp(file).rotate().resize(W, H, { fit: "fill" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  let n = 0, sum = 0, sum2 = 0, sat = 0, edges = 0;
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    if (!(y < H * 0.18 || x < W * 0.1 || x > W * 0.9)) continue;
+    const i = (y * W + x) * 3, L = (k) => 0.2126 * data[k] + 0.7152 * data[k + 1] + 0.0722 * data[k + 2];
+    const l = L(i), mx = Math.max(data[i], data[i + 1], data[i + 2]), mn = Math.min(data[i], data[i + 1], data[i + 2]);
+    n++; sum += l; sum2 += l * l; sat += mx ? (mx - mn) / mx : 0;
+    if (Math.abs(L(i + 3) - L(i - 3)) + Math.abs(L(i + W * 3) - L(i - W * 3)) > 24) edges++;
+  }
+  const mean = sum / n;
+  return { mean: +mean.toFixed(1), sd: +Math.sqrt(Math.max(0, sum2 / n - mean * mean)).toFixed(1), sat: +(sat / n).toFixed(3), edges: +(edges / n).toFixed(3) };
+}

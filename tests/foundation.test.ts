@@ -3,7 +3,7 @@ import { openDb, type Db } from "@/lib/db";
 import { migrate, splitSql } from "@/lib/db/migrate";
 import { cancel, claim, enqueue, fail, recoverStale, stats } from "@/lib/jobs/queue";
 import { runOnce } from "@/lib/jobs/runner";
-import { assertAllowed, BudgetError, recordUsage, setMonthlyLimit } from "@/lib/spend";
+import { assertAllowed, BudgetError, jobScope, recordUsage, setMonthlyLimit } from "@/lib/spend";
 import { PROVIDERS } from "@/lib/providers";
 import { redact, stripeKeyProblem } from "@/lib/env";
 import { allowedAutomation } from "@/lib/automation";
@@ -90,6 +90,41 @@ describe("job queue", () => {
     expect((await stats(db)).cancelled).toBe(1);
     await enqueue(db, "does.not.exist"); await runOnce(db, "t");
     expect((await stats(db)).failed).toBe(1);
+  });
+});
+
+describe("interrupted calls (sleep / restart / crash)", () => {
+  const sandboxToday = async () => (await db.query<{ n: number }>("SELECT COALESCE(SUM(units),0)::int n FROM usage_events WHERE provider = 'photoroom' AND sandbox AND created_at >= date_trunc('day', now())"))[0].n;
+  it("a reserved call that was answered is counted once (no duplicate usage row)", async () => {
+    const before = await sandboxToday();
+    await jobScope.run({ jobId: 9001 }, async () => {
+      await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
+      expect(await sandboxToday()).toBe(before + 1);          // counted as soon as it is sent
+      await recordUsage(db, { provider: "photoroom", operation: "segment", ok: true, sandbox: true });
+    });
+    expect(await sandboxToday()).toBe(before + 1);
+    const rows = await db.query<{ state: string }>("SELECT state FROM usage_events WHERE job_id = 9001");
+    expect(rows.map((r) => r.state)).toEqual(["done"]);
+  });
+  it("a call interrupted by a crash stays counted as 'uncertain'; the recovered job re-queues once", async () => {
+    const { job } = await enqueue(db, "system.selftest");
+    await claim(db, "sleeping-pc");
+    await jobScope.run({ jobId: job.id }, () => assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true }));
+    const before = await sandboxToday();
+    await db.query("UPDATE jobs SET locked_at = now() - interval '30 minutes' WHERE id = $1", [job.id]);
+    expect(await recoverStale(db, 10)).toBe(1);
+    expect(await recoverStale(db, 10)).toBe(0);                // not re-queued twice
+    const r = await db.query<{ state: string; units: number }>("SELECT state, units FROM usage_events WHERE job_id = $1", [job.id]);
+    expect(r).toEqual([{ state: "uncertain", units: 1 }]);
+    expect(await sandboxToday()).toBe(before);                 // still counted (conservative)
+  });
+  it("a failed answer from the provider settles the reservation with 0 units", async () => {
+    const before = await sandboxToday();
+    await jobScope.run({ jobId: 9002 }, async () => {
+      await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
+      await recordUsage(db, { provider: "photoroom", operation: "segment", ok: false, sandbox: true, units: 0 });
+    });
+    expect(await sandboxToday()).toBe(before);
   });
 });
 

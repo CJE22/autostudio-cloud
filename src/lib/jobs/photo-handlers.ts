@@ -42,6 +42,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.environment": (ctx) => runEnvironment(ctx),
   "photo.interior_outline": (ctx) => runInteriorOutline(ctx),
   "photo.interior_reflection": (ctx) => runReflectionOutline(ctx),
+  "photo.triage": (ctx) => runTriage(ctx),
   "photo.environment_recompose": (ctx) => runEnvironmentRecompose(ctx),
   "photo.interior_render": (ctx) => runInteriorRender(ctx),
   async "photo.classify"({ db, job }) {
@@ -53,6 +54,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     // optional local SigLIP engine: a second, image-based suggestion in its own background job
     const { siglipSetting } = await import("@/lib/jobs/siglip-handlers");
     if ((await siglipSetting(db)).enabled) await enqueue(db, "siglip.classify", { photoId }, { key: `siglip_classify:${photoId}`, maxAttempts: 2, priority: 4 });
+    else await enqueue(db, "photo.triage", { photoId }, { key: `triage:${photoId}:${Date.now()}`, maxAttempts: 2, priority: 7 });
     return r;
   },
 
@@ -380,6 +382,26 @@ async function runInteriorOutline({ db, job, fetch: f }: Ctx) {
   }
   await queueInteriorRenders(db, photoId);
   return { reused: existing.length > 0 };
+}
+
+/** $0 inventory triage of one photo (see lib/photo/triage.ts). */
+async function runTriage({ db, job }: Ctx) {
+  const { photoId } = job.payload as { photoId: string };
+  const p = (await db.query<{ original_path: string; shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null;
+    screening: { verdict: "suitable" | "review" | "retake" } | null; category: string | null }>(
+    "SELECT original_path, shot_type, shot_type_source, shot_type_confidence, screening, category FROM photos WHERE id = $1", [photoId]))[0];
+  if (!p) throw new PermanentPhotoError("Photo not found");
+  const { typeSettled, CLOSE_UPS } = await import("@/lib/photo/classify");
+  const { triage } = await import("@/lib/photo/triage");
+  const settled = typeSettled({ shot_type: p.shot_type, shot_type_source: p.shot_type_source, shot_type_confidence: p.shot_type_confidence });
+  const iv = (await db.query<{ checks: { verdict?: string; outsideShare?: number } }>(
+    "SELECT checks FROM photo_versions WHERE photo_id = $1 AND provider = 'interior-background' ORDER BY created_at DESC LIMIT 1", [photoId]))[0];
+  const border = p.shot_type === "exterior" ? await engineCall<{ sd: number; sat: number; edges: number; mean: number }>("borderStats", { path: abs(p.original_path) }) : null;
+  const r = triage({ shotType: p.shot_type, typeSettled: settled, closeUp: !!p.shot_type && (CLOSE_UPS as readonly string[]).includes(p.shot_type),
+    screening: p.screening, category: p.category, border,
+    interior: iv ? { verdict: iv.checks.verdict ?? "needs_review", outsideShare: iv.checks.outsideShare ?? 0 } : null });
+  await db.query("UPDATE photos SET triage = $2 WHERE id = $1", [photoId, JSON.stringify({ ...r, border, at: new Date().toISOString() })]);
+  return r;
 }
 
 /** Research: Photoroom's idea of where the reflections on the glass are (approved sandbox batch only). Stored as a

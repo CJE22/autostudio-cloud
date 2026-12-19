@@ -44,7 +44,19 @@ export async function freeCallsToday(db: Db, provider: string): Promise<number> 
 }
 
 /** Throws BudgetError if the call would exceed the monthly limit, or the free daily allowance for sandbox calls. */
+import { AsyncLocalStorage } from "node:async_hooks";
+/** The job being run (set by the job runner), so a call can be reserved under it. */
+export const jobScope = new AsyncLocalStorage<{ jobId: number }>();
+
 export async function assertAllowed(db: Db, provider: string, call: { estCostUsd: number; sandbox?: boolean; units?: number }): Promise<void> {
+  await checkAllowed(db, provider, call);
+  // reserve the call (counted from now on); settled by recordUsage, or marked uncertain if the job is interrupted
+  const scope = jobScope.getStore();
+  if (scope) await db.query("INSERT INTO usage_events (provider, operation, sandbox, units, cost_usd, ok, job_id, state) VALUES ($1, 'reserved', $2, $3, 0, false, $4, 'in_flight')",
+    [provider, call.sandbox ?? false, call.units ?? 1, scope.jobId]);
+}
+
+async function checkAllowed(db: Db, provider: string, call: { estCostUsd: number; sandbox?: boolean; units?: number }): Promise<void> {
   const l = await limits(db, provider);
   if (call.sandbox) {
     if (l.daily_free_calls !== null && (await freeCallsToday(db, provider)) + (call.units ?? 1) > l.daily_free_calls) {
@@ -62,6 +74,14 @@ export async function assertAllowed(db: Db, provider: string, call: { estCostUsd
 
 export async function recordUsage(db: Db, e: { provider: string; operation: string; ok: boolean; sandbox?: boolean;
   units?: number; costUsd?: number; detail?: string; jobId?: number }): Promise<void> {
+  const jobId = e.jobId ?? jobScope.getStore()?.jobId;
+  if (jobId != null) { // settle the oldest reservation of this job
+    const r = await db.query<{ id: string }>(
+      `UPDATE usage_events SET operation = $3, units = $4, cost_usd = $5, ok = $6, detail = $7, state = 'done', created_at = created_at
+       WHERE id = (SELECT id FROM usage_events WHERE job_id = $1 AND provider = $2 AND state = 'in_flight' ORDER BY created_at, id LIMIT 1) RETURNING id`,
+      [jobId, e.provider, e.operation, e.units ?? 1, e.costUsd ?? 0, e.ok, e.detail ? redact(e.detail).slice(0, 500) : null]);
+    if (r.length) return;
+  }
   await db.query(
     `INSERT INTO usage_events (provider, operation, sandbox, units, cost_usd, ok, detail, job_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
@@ -77,4 +97,12 @@ export async function setMonthlyLimit(db: Db, provider: string, usd: number): Pr
     [provider, Math.round(usd * 100) / 100]);
   await db.query("INSERT INTO audit_log (actor, action, target, details) VALUES ('casey', 'spending_limit.set', $1, $2)",
     [provider, JSON.stringify({ monthly_limit_usd: usd })]);
+}
+
+/** After an interruption: reservations of the job that were never settled may or may not have reached the provider.
+ *  They stay counted (state 'uncertain'); returns how many. */
+export async function markUncertain(db: Db, jobIds: number[]): Promise<number> {
+  if (!jobIds.length) return 0;
+  const r = await db.query("UPDATE usage_events SET state = 'uncertain', detail = 'interrupted: outcome unknown, counted' WHERE job_id = ANY($1) AND state = 'in_flight' RETURNING id", [jobIds]);
+  return r.length;
 }

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { enqueue } from "@/lib/jobs/queue";
 import { importTestSet } from "@/lib/photo/library";
-import { externalAllowed, type PhotoRow } from "@/lib/photo/policy";
+import { externalAllowed, skipByTriage, type PhotoRow } from "@/lib/photo/policy";
 import { photoroomIsSandbox, isSet } from "@/lib/env";
 import { freeCallsThisMonth, freeCallsToday, limits, SANDBOX_MONTHLY_FREE } from "@/lib/spend";
 import { FLAWS } from "@/lib/photo/flaws";
@@ -31,7 +31,7 @@ export async function prepareBatch(form: FormData) {
   const d = await db();
   const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
   const ok: string[] = [];
-  for (const p of photos) if ((await externalAllowed(d, p)).ok) ok.push(p.id);
+  for (const p of photos) if ((await externalAllowed(d, p)).ok && !skipByTriage(p)) ok.push(p.id);
   if (!ok.length) throw new Error("None of the selected photos may be sent to an outside service.");
   const masked = await d.query<{ photo_id: string }>("SELECT photo_id FROM masks WHERE provider = 'photoroom' AND photo_id = ANY($1::uuid[])", [ok]);
   const calls = ok.length - masked.length + (withShadow ? ok.length : 0);
@@ -51,7 +51,7 @@ export async function prepareShadowStyleBatch(form: FormData) {
   const d = await db();
   const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
   const ok: string[] = [];
-  for (const p of photos) if ((await externalAllowed(d, p)).ok && (p as PhotoRow & { screening?: { verdict?: string } }).screening?.verdict !== "retake") ok.push(p.id);
+  for (const p of photos) if ((await externalAllowed(d, p)).ok && !skipByTriage(p) && (p as PhotoRow & { screening?: { verdict?: string } }).screening?.verdict !== "retake") ok.push(p.id);
   if (!ok.length) throw new Error("None of the selected photos can be used (not authorized for outside services, or marked Retake).");
   // every documented style, transparent, reused for all studios (style_test); the older flat-gray comparison stays readable
   const styles = Object.keys(SHADOW_STYLES).map((k) => `style_test:${k}`);
@@ -163,7 +163,7 @@ export async function prepareLiveTrialBatch(form: FormData) {
   if (ids.length * ops.length > LIVE_TRIAL_MAX_CALLS) throw new Error(`A live-trial batch uses at most ${LIVE_TRIAL_MAX_CALLS} free images (${ops.length} per photo).`);
   const d = await db();
   const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
-  for (const p of photos) if (!(await externalAllowed(d, p)).ok) throw new Error(`${p.original_name} may not be sent to an outside service.`);
+  for (const p of photos) if (!(await externalAllowed(d, p)).ok && !skipByTriage(p)) throw new Error(`${p.original_name} may not be sent to an outside service.`);
   // paid/free-trial credits only for photos that passed the free photo check
   for (const p of photos as (PhotoRow & { screening?: { verdict?: string; issues?: { label: string; severity: string }[] } | null })[]) {
     if (!p.screening) throw new Error(`${p.original_name} has not had the free photo check yet (it needs a free sandbox outline first).`);
@@ -281,7 +281,7 @@ export async function prepareSandboxTestBatch(form: FormData) {
   const d = await db();
   const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
   const ok: string[] = [];
-  for (const p of photos) if ((await externalAllowed(d, p)).ok && p.screening?.verdict !== "retake") ok.push(p.id);
+  for (const p of photos) if ((await externalAllowed(d, p)).ok && !skipByTriage(p) && p.screening?.verdict !== "retake") ok.push(p.id);
   if (!ok.length) throw new Error("None of the selected photos can be used (not authorized for outside services, or marked Retake).");
   const masked = await d.query<{ photo_id: string }>("SELECT photo_id FROM masks WHERE provider = 'photoroom' AND photo_id = ANY($1::uuid[])", [ok]);
   const ops = ["segment", ...(full ? ["full_test"] : []), ...envs.map((e) => `environment:${e}`)];
@@ -465,7 +465,7 @@ export async function prepareInteriorBatch(form: FormData) {
   for (const p of photos) {
     if (!p.shot_type || p.shot_type === "exterior" || !typeSettled(p)) { skipped.push(p.original_name); continue; }
     if (["instrument_cluster", "infotainment", "engine", "detail"].includes(p.shot_type)) { skipped.push(p.original_name); continue; } // close-ups are never edited: no calls
-    if (!(await externalAllowed(d, p)).ok) { skipped.push(p.original_name); continue; }
+    if (!(await externalAllowed(d, p)).ok && !skipByTriage(p)) { skipped.push(p.original_name); continue; }
     ok.push(p.id);
   }
   if (!ok.length) throw new Error("None of the selected photos is a confirmed interior photo allowed for outside services.");
@@ -489,7 +489,7 @@ export async function prepareReflectionBatch() {
        AND EXISTS (SELECT 1 FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom')
        AND NOT EXISTS (SELECT 1 FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom-reflection') ORDER BY p.original_name`);
   const ok: string[] = [];
-  for (const p of rows) if ((await externalAllowed(d, p)).ok) ok.push(p.id);
+  for (const p of rows) if ((await externalAllowed(d, p)).ok && !skipByTriage(p)) ok.push(p.id);
   if (!ok.length) throw new Error("No interior photo is ready for the reflection test.");
   const r = await d.query<{ id: string }>(
     "INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id",
@@ -572,4 +572,14 @@ export async function rebuildAllExteriors() {
     { key: `live_analysis:all:${p.id}:${stamp}`, maxAttempts: 1, priority: 6 });
   await audit("exteriors.rebuild_all", "all", { count: pads.length });
   redirect("/studio/report");
+}
+
+/** $0 local triage of every photo: what it needs (replace background, already fine, no outside, person, retake). */
+export async function triageAll() {
+  const d = await db();
+  const rows = await d.query<{ id: string }>("SELECT id FROM photos");
+  const stamp = Date.now();
+  for (const r of rows) await enqueue(d, "photo.triage", { photoId: r.id }, { key: `triage:${r.id}:${stamp}`, maxAttempts: 2, priority: 7 });
+  await audit("photos.triage_all", "all", { count: rows.length });
+  redirect("/studio/galleries");
 }
