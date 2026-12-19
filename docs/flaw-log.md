@@ -51,3 +51,8 @@ Status: open · fixed (kept as a regression case) · not fixable from the photo 
 - Tundra "smudge": sharp dark marks on the floor were sandbox watermark strokes inside Photoroom's shadow layer, not shadow. v5.3 smooths sharp dark marks farther than 2% of the vehicle size from it (contact shadows untouched).
 - Avante wheel stopper: Photoroom keeps it because it touches the tyre. v5.3 flags ground_object (object at ground level beyond the body's sides); tested on 78 masks: only the Avante flagged. Not removed automatically.
 - Approval gate: known missing components (Bronco antenna, any reviewer "missing part") block approval of every result of that photo until the reviewer confirms, on that result, that the part is present. Critical findings, failed preservation and "vehicle altered" also block. Passing checks never approve.
+
+## 37. Approval gate tightened, SigLIP on, hold-out galleries (2026-12-19 afternoon)
+- A known missing component (e.g. Bronco antenna) now blocks approval until the result is rebuilt from an outline made AFTER the defect was recorded (corrected mask or new outline) AND the reviewer confirms the part is present. The checkbox alone never clears it (regression test: approval.test.ts).
+- Interior v1.3 glass tint: the new studio pixels take the average colour cast of the glass (half strength, max +-6% per channel). Vehicle pixels untouched (all 16 test photos: 0 changed).
+- SigLIP enabled by owner (2026-12-19 14:05). Hold-out set added: Kia Ray (74 photos) and Volvo XC40 (48 photos), CC BY-SA 4.0, Damian B Oh, imported WITHOUT types; their labels go in fixtures/holdout-sets.json "truth" and are never used as examples, so the benchmark measures unseen vehicles.
