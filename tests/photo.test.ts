@@ -296,7 +296,14 @@ describe("AI environments: the original vehicle is put back into Photoroom's env
     await sharp(rgb, { raw: { width: w, height: h, channels: 3 } }).png().toFile(path.join(dir, "o.png"));
     await sharp(m, { raw: { width: w, height: h, channels: 1 } }).png().toFile(path.join(dir, "m.png"));
     const pad = 0.12, PW = Math.round(w / (1 - 2 * pad)), PH = Math.round(h / (1 - 2 * pad));
-    await sharp({ create: { width: PW, height: PH, channels: 3, background: { r: 200, g: 10, b: 10 } } }).png().toFile(path.join(dir, "p.png"));
+    // Photoroom's environment: red surroundings with the vehicle where the photo puts it (centred, 1:1)
+    const prov = Buffer.alloc(PW * PH * 3); for (let i = 0; i < PW * PH; i++) { prov[i * 3] = 200; prov[i * 3 + 1] = 10; prov[i * 3 + 2] = 10; }
+    const offX = Math.round((PW - w) / 2), offY = Math.round((PH - h) / 2);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (m[y * w + x]) { const s0 = (y * w + x) * 3, d = ((y + offY) * PW + x + offX) * 3; prov[d] = rgb[s0]; prov[d + 1] = rgb[s0 + 1]; prov[d + 2] = rgb[s0 + 2]; }
+    await sharp(prov, { raw: { width: PW, height: PH, channels: 3 } }).png().toFile(path.join(dir, "p.png"));
+    await sharp({ create: { width: PW, height: PH, channels: 3, background: { r: 200, g: 10, b: 10 } } }).png().toFile(path.join(dir, "bad.png"));
+    await expect(engine.composeOnProvided({ originalPath: path.join(dir, "o.png"), maskPath: path.join(dir, "m.png"), providedPath: path.join(dir, "bad.png"),
+      padding: pad, outDir: path.join(dir, "bad"), frameOpts: { fill: 0.86 } })).rejects.toThrow(/line up/);
     const r = await engine.composeOnProvided({ originalPath: path.join(dir, "o.png"), maskPath: path.join(dir, "m.png"), providedPath: path.join(dir, "p.png"),
       padding: pad, outDir: path.join(dir, "out"), frameOpts: { fill: 0.86 } });
     expect(r.preservation.preserved).toBe(r.preservation.vehiclePixels);

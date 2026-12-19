@@ -162,8 +162,12 @@ export async function sandboxPadded(f: typeof fetch, image: Buffer, filename: st
   const g = paddedGeometry(dims.width, dims.height), p = g.padding;
   const form = new FormData();
   form.append("imageFile", new Blob([new Uint8Array(await forPadded(image, dims))]), filename);
+  // generated environments: a canvas at least 4:3 tall, so the studio framing never runs past the generated image
+  // (Photoroom centres the photo in it; the placement maths finds it the same way). Within the 4999 px limit.
+  let outW = g.outW, outH = g.outH;
+  if (o.environment && outH < Math.round(outW * 0.75)) { outH = Math.min(4999, Math.round(outW * 0.75)); }
   const fields: Record<string, string> = { removeBackground: "true", referenceBox: "originalImage", padding: p.toFixed(3),
-    outputSize: `${g.outW}x${g.outH}`, "export.format": "png", ...shadowFields(o.shadowStyle) };
+    outputSize: `${outW}x${outH}`, "export.format": "png", ...shadowFields(o.shadowStyle) };
   const headers: Record<string, string> = { "pr-ai-shadows-model-version": "2026-04-15", "pr-hd-background-removal": "auto" };
   if (o.color) fields["background.color"] = o.color;
   if (o.environment) {

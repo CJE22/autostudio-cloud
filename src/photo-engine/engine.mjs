@@ -1609,7 +1609,13 @@ export function fitFrameToCanvas(frame, bbox, c) {
   let W = frame.W, H = frame.H;
   if (W > cw || H > ch) { const k = Math.min(cw / W, ch / H); W = Math.floor(W * k); H = Math.floor(W / aspect); }
   const mx = Math.round(W * 0.03), my = Math.round(H * 0.03);
-  if (bbox.x1 - bbox.x0 + 2 * mx > W || bbox.y1 - bbox.y0 + 2 * my > H) return frame;
+  if (bbox.x1 - bbox.x0 + 2 * mx > W || bbox.y1 - bbox.y0 + 2 * my > H) {
+    // the same aspect cannot hold the vehicle inside the generated image: use the part of the planned frame that
+    // exists (a wider picture) rather than repeating edge pixels; flagged so it can be re-requested on a taller canvas
+    const ox = Math.max(frame.ox, c.x0), oy = Math.max(frame.oy, c.y0), x1 = Math.min(frame.ox + frame.W, c.x1), y1 = Math.min(frame.oy + frame.H, c.y1);
+    if (x1 - ox < bbox.x1 - bbox.x0 || y1 - oy < bbox.y1 - bbox.y0 || ox > bbox.x0 || oy > bbox.y0 || x1 < bbox.x1 || y1 < bbox.y1) return frame;
+    return { ...frame, ox, oy, W: x1 - ox, H: y1 - oy, fittedToCanvas: true, aspectChanged: true };
+  }
   const cxF = frame.ox + frame.W / 2, cyF = frame.oy + frame.H / 2;
   let ox = Math.round(cxF - W / 2), oy = Math.round(cyF - H / 2);
   ox = clamp(ox, Math.max(c.x0, bbox.x1 + mx - W), Math.min(c.x1 - W, bbox.x0 - mx));
@@ -1633,6 +1639,15 @@ export async function composeOnProvided({ originalPath, maskPath, providedPath, 
   const cx = rescale ? Math.round(pl.ox / pl.scale) : pl.ox, cy = rescale ? Math.round(pl.oy / pl.scale) : pl.oy; // photo (0,0) on the canvas
   const geo = analyzeMask(alpha, rgb, w, h);
   if (geo.empty) throw new Error("The mask contains no vehicle.");
+  // registration: the vehicle in Photoroom's environment image must sit exactly where the photo's vehicle is
+  { let n = 0, ok = 0; const step = Math.max(1, Math.floor(Math.sqrt((w * h) / 120000)));
+    const solid = (x, y) => x >= 0 && y >= 0 && x < w && y < h && alpha[y * w + x] >= 250;
+    for (let y = 4; y < h - 4; y += step) for (let x = 4; x < w - 4; x += step) {
+      if (!solid(x, y) || !solid(x - 4, y) || !solid(x + 4, y) || !solid(x, y - 4) || !solid(x, y + 4)) continue;
+      const px = x + cx, py = y + cy; if (px < 0 || py < 0 || px >= PW || py >= PH) continue;
+      const i = y * w + x, pi = (py * PW + px) * 3; n++;
+      if (Math.max(Math.abs(pbuf[pi] - rgb[i * 3]), Math.abs(pbuf[pi + 1] - rgb[i * 3 + 1]), Math.abs(pbuf[pi + 2] - rgb[i * 3 + 2])) <= 24) ok++; }
+    if (n && ok / n < 0.8) throw new Error(`Photoroom's environment image does not line up with the photo (${Math.round((ok / n) * 100)}% match): no result built.`); }
   const frame = fitFrameToCanvas(planFrame(geo, w, h, frameOpts), geo.bbox, { x0: -cx, y0: -cy, x1: PW - cx, y1: PH - cy });
   const { ox, oy, W, H } = frame;
   const out = new Uint8Array(W * H * 3);
@@ -1650,6 +1665,7 @@ export async function composeOnProvided({ originalPath, maskPath, providedPath, 
   const file = path.join(outDir, "result.jpg");
   await sharp(Buffer.from(out.buffer, out.byteOffset, out.length), { raw: { width: W, height: H, channels: 3 } }).jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toFile(file);
   const flags = [];
+  if (frame.aspectChanged) flags.push({ code: "environment_aspect", severity: "warning", label: "The generated environment was not tall enough for the usual 4:3 framing: this result is wider (no pixels were repeated)" });
   if (outsideCanvas > W * H * 0.02) flags.push({ code: "environment_extended", severity: "warning", label: "The frame reaches past the generated environment; its edge pixels were repeated" });
   if (croppedByFrame(alpha, w, h, frame)) flags.push({ code: "cropped_by_frame", severity: "critical", label: FLAW_TYPES.cropped_by_frame });
   return { file, W, H, frame, flags, verdict: "flagged", preservation: { vehiclePixels: geo.solidPixels, inFrame, preserved, changed: 0 }, ms: Date.now() - t0 };
