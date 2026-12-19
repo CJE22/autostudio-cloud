@@ -258,10 +258,14 @@ export function processInterior({ rgb, w, h }, { primary, secondary }, shotType,
   if (cons.disputedShare > 0.01) flags.add("outline_disagreement");
   const horizonFrac = interiorHorizon(ver.accepted, w, h, shotType, opts.galleryHorizon);
   const res = composeInterior({ rgb, w, h }, ver.accepted, studio, { ...opts, horizonFrac });
+  // glass check: does what is now seen through the glass have the brightness and colour cast of what was seen before?
+  // (a consistency measurement, not proof that the real tint was reproduced: scenery colour and tint are mixed)
+  const glass = res.unchanged ? null : glassCheck(rgb, res.out, ver.accepted, n);
+  if (glass && (Math.abs(glass.lumRatio - 1) > 0.12 || glass.castDiff > 0.05)) flags.add("glass_mismatch");
   if (!res.unchanged) flags.add("glass_review"); // reflections and tint on the replaced glass need a person's check
   const verdict = res.unchanged ? (flags.has("left_unchanged_for_safety") ? "flagged" : "unchanged") : res.preservation.changed ? "failed_preservation" : flags.size > 1 ? "flagged" : "needs_review";
   return { ...res, report: { engine: INTERIOR_ENGINE, shotType, verdict, flags: [...flags], disputedShare: +cons.disputedShare.toFixed(4),
-    outsideShare: res.outsideShare, islandsFilled: islands, enclosedObjects: enclosed, safetyKept, horizonFrac: +horizonFrac.toFixed(3), gain: res.gain ?? null, regions: ver.decisions, preservation: res.preservation } };
+    outsideShare: res.outsideShare, islandsFilled: islands, enclosedObjects: enclosed, safetyKept, horizonFrac: +horizonFrac.toFixed(3), gain: res.gain ?? null, tint: res.tint ?? null, glass, regions: ver.decisions, preservation: res.preservation } };
 }
 
 /** Files in, files out (runs in the engine worker). If nothing may change, the ORIGINAL FILE is copied byte for byte. */
@@ -331,4 +335,14 @@ export async function borderStats({ path: file }) {
   }
   const mean = sum / n;
   return { mean: +mean.toFixed(1), sd: +Math.sqrt(Math.max(0, sum2 / n - mean * mean)).toFixed(1), sat: +(sat / n).toFixed(3), edges: +(edges / n).toFixed(3) };
+}
+
+/** Brightness ratio and colour-cast difference between the original and the new content of the replaced glass. */
+export function glassCheck(rgb, out, accepted, n) {
+  const a = [0, 0, 0], b = [0, 0, 0]; let c = 0;
+  for (let i = 0; i < n; i++) if (accepted[i] >= 250) { for (let k = 0; k < 3; k++) { a[k] += rgb[i * 3 + k]; b[k] += out[i * 3 + k]; } c++; }
+  if (!c) return null;
+  const la = (a[0] * 0.2126 + a[1] * 0.7152 + a[2] * 0.0722) / c, lb = (b[0] * 0.2126 + b[1] * 0.7152 + b[2] * 0.0722) / c;
+  const ca = a.map((x) => x / (a[0] + a[1] + a[2] || 1)), cb = b.map((x) => x / (b[0] + b[1] + b[2] || 1));
+  return { lumRatio: +(lb / (la || 1)).toFixed(3), castDiff: +Math.max(...[0, 1, 2].map((k) => Math.abs(ca[k] - cb[k]))).toFixed(3), pixels: c };
 }
