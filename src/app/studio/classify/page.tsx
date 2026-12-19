@@ -8,6 +8,7 @@ type Report = { photos: number; newlyEmbedded: number; threads: number; storage:
   timing: { loadMs: number; firstLoad: boolean; perPhotoMs: { median: number; p95: number; max: number }; cpuMsPerPhoto: number; batchMs: number; photosPerMinute: number | null };
   memory: { rssBeforeMB: number; rssLoadedMB: number; rssPeakMB: number; rssEndMB: number };
   responsiveness: { mainThreadDelayMs: { p95: number; max: number }; healthPingMs: { median: number; p95: number; max: number; n: number } };
+  holdout?: { photos: number; labelled: number; mistakes: { name: string; truth: string; siglip: { type: string; confidence: number }; source: string }[] }; skipped?: string[];
   accuracy: Record<string, Score>; mistakes: { name: string; truth: string; siglip: { type: string; confidence: number }; source: string }[] };
 
 const LABEL: Record<string, string> = {
@@ -58,6 +59,10 @@ export default async function Classify() {
         <Card title="By photo type (SigLIP combined)">
           <table><tbody>{Object.entries(r.report.accuracy.siglipCombined.byType).map(([t, b]) => <tr key={t}><td>{t}</td><td>{b.correct}/{b.n}</td></tr>)}</tbody></table>
         </Card>
+        {r.report.holdout && <Card title={`Hold-out photos (never used for tuning): ${r.report.holdout.labelled} labelled of ${r.report.holdout.photos}`}>
+          {r.report.holdout.mistakes.length ? <table><tbody>{r.report.holdout.mistakes.map((m, i) => <tr key={i}><td className="small">{m.name}</td><td>{m.truth}</td><td>→ {m.siglip.type} ({Math.round(m.siglip.confidence * 100)}%){m.siglip.confidence >= 0.8 ? " ⚠ confident" : ""}</td><td className="small muted">{m.source}</td></tr>)}</tbody></table> : <Empty>No mistakes.</Empty>}
+          {r.report.skipped?.length ? <p className="small muted">Skipped (unreadable): {r.report.skipped.join("; ")}</p> : null}
+        </Card>}
         <Card title="Mistakes (SigLIP combined)">
           {r.report.mistakes.length ? <table><tbody>{r.report.mistakes.map((m, i) => <tr key={i}><td className="small">{m.name}</td><td>{m.truth}</td><td>→ {m.siglip.type} ({Math.round(m.siglip.confidence * 100)}%)</td><td className="small muted">{m.source}</td></tr>)}</tbody></table> : <Empty>None.</Empty>}
         </Card>
