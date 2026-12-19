@@ -106,13 +106,14 @@ export async function importDealerLotSet(db: Db, f: typeof fetch, fixtureFile = 
 }
 
 /** One dealer-lot photo, bytes supplied by the caller (e.g. downloaded by the browser): must be in the fixture and match its SHA-1. */
-export async function addLotPhoto(db: Db, title: string, buf: Buffer, fixtureFiles = ["dealer-lot-set.json", "gallery-sets.json", "interior-sets.json"].map((f) => path.join(/*turbopackIgnore: true*/ process.cwd(), "fixtures", f))) {
+export async function addLotPhoto(db: Db, title: string, buf: Buffer, fixtureFiles = ["dealer-lot-set.json", "gallery-sets.json", "interior-sets.json", "holdout-sets.json"].map((f) => path.join(/*turbopackIgnore: true*/ process.cwd(), "fixtures", f))) {
   const all = fixtureFiles.filter((f) => fs.existsSync(f)).flatMap((f) => (JSON.parse(fs.readFileSync(f, "utf8")) as { photos: LotPhoto[] }).photos);
   const ph = all.find((p) => p.title === title);
   if (!ph) throw new Error("Not a photo of the test library.");
   const crypto = await import("node:crypto");
   if (crypto.createHash("sha1").update(buf).digest("hex") !== ph.sha1) throw new Error(`${title}: fingerprint mismatch`);
-  const curatedExterior = !ph.tags.some((t) => t.startsWith("class:")); // older library sets are all exterior photos
+  // older library sets are all exterior photos; hold-out sets get NO type (recognised automatically, then reviewed)
+  const curatedExterior = !ph.tags.some((t) => t.startsWith("class:") || t === "holdout");
   return addPhoto(db, { buf, name: ph.title, basis: "test_image", tags: ["dealer lot", ...ph.tags], ...(curatedExterior ? { shotType: "exterior" } : {}),
     attribution: `${ph.license}, ${ph.author}, Wikimedia Commons: ${ph.source}`,
     source: { site: "Wikimedia Commons", page: ph.source, fileUrl: ph.url, author: ph.author, license: ph.license, licenseUrl: ph.licenseUrl ?? null,

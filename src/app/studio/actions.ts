@@ -115,14 +115,19 @@ export async function reviewVersion(form: FormData) {
   const note = String(form.get("note") ?? "").slice(0, 1000) || null;
   const reviewer = String(form.get("reviewer") ?? "casey").slice(0, 40);
   const d = await db();
-  const v = (await d.query<{ photo_id: string; checks: { verdict?: string; flags?: { code?: string; severity?: string }[] } }>(
-    "SELECT photo_id, checks FROM photo_versions WHERE id = $1", [id]))[0];
+  const v = (await d.query<{ photo_id: string; checks: { verdict?: string; flags?: { code?: string; severity?: string }[] }; params: { maskId?: string; maskProvider?: string } }>(
+    "SELECT photo_id, checks, params FROM photo_versions WHERE id = $1", [id]))[0];
   if (!v) throw new Error("Result not found.");
   const confirmed = form.get("components_present") === "yes";
   if (verdict === "acceptable") {
     const { approvalBlockers } = await import("@/lib/photo/approval");
-    const missing = await d.query<{ component: string }>("SELECT component FROM missing_components WHERE photo_id = $1 AND resolved_at IS NULL", [v.photo_id]);
-    const why = approvalBlockers({ flaws, checks: v.checks, missing: missing.map((m) => m.component), confirmed });
+    // when was the outline this result was built from made?
+    const mask = (await d.query<{ created_at: string }>(
+      "SELECT created_at FROM masks WHERE (id::text = $2) OR (photo_id = $1 AND provider = $3) ORDER BY (id::text = $2) DESC LIMIT 1",
+      [v.photo_id, v.params?.maskId ?? "", v.params?.maskProvider ?? ""]))[0];
+    const missing = await d.query<{ component: string; created_at: string }>("SELECT component, created_at FROM missing_components WHERE photo_id = $1 AND resolved_at IS NULL", [v.photo_id]);
+    const why = approvalBlockers({ flaws, checks: v.checks, confirmed,
+      missing: missing.map((m) => ({ component: m.component, rebuilt: !!mask && new Date(mask.created_at) > new Date(m.created_at) })) });
     if (why.length) throw new Error(`This result cannot be approved: ${why.join("; ")}.`);
     if (missing.length && confirmed) await d.query("UPDATE missing_components SET resolved_version_id = $2, resolved_at = now() WHERE photo_id = $1 AND resolved_at IS NULL", [v.photo_id, id]);
   }

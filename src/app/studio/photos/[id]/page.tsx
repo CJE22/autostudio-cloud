@@ -35,7 +35,7 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
   return (
     <Page title={p.original_name} sub={`${p.width}×${p.height} · ${p.tags.join(", ") || "no tags"}`}>
       <p className="small"><Link href="/studio">← Studio</Link>{p.attribution && <span className="muted"> · {p.attribution}</span>}</p>
-      {missing.length > 0 && <div className="card" style={{ borderColor: "#c33", marginBottom: 12 }}><p className="small"><Badge tone="bad">approval blocked</Badge> Known missing component{missing.length > 1 ? "s" : ""}: {missing.map((m) => `${m.component}${m.note ? ` (${m.note})` : ""}`).join("; ")}. No result of this photo can be approved until you confirm, on that result, that the component is present.</p></div>}
+      {missing.length > 0 && <div className="card" style={{ borderColor: "#c33", marginBottom: 12 }}><p className="small"><Badge tone="bad">approval blocked</Badge> Known missing component{missing.length > 1 ? "s" : ""}: {missing.map((m) => `${m.component}${m.note ? ` (${m.note})` : ""}`).join("; ")}. No result of this photo can be approved until it is rebuilt from a corrected or new outline (made after this defect was recorded) and you have checked that the component is present.</p></div>}
       <SimpleView p={p} best={pickBest(versions)} reviews={reviews} versions={versions} />
 
       <details style={{ marginTop: 18 }}>

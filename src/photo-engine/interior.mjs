@@ -207,9 +207,14 @@ export function composeInterior({ rgb, w, h }, accepted, studio, opts = {}) {
   const { bg } = renderStudio(frame, geo, null, { ...studio, horizonFrac, horizonBlend: 1, pool: 0 }, opts.seed ?? 7);
   // exposure match of the NEW pixels only: the studio is scaled to the brightness the original surroundings had
   // through this glass (tint and exposure of the photo stay as they were); gain limited to 0.55..1.6
-  let so = 0, sn = 0, cnt = 0;
-  for (let i = 0; i < n; i++) if (accepted[i] >= 250) { so += rgb[i * 3] * 0.2126 + rgb[i * 3 + 1] * 0.7152 + rgb[i * 3 + 2] * 0.0722; sn += bg[i * 3] * 0.2126 + bg[i * 3 + 1] * 0.7152 + bg[i * 3 + 2] * 0.0722; cnt++; }
+  let so = 0, sn = 0, cnt = 0; const sc = [0, 0, 0];
+  for (let i = 0; i < n; i++) if (accepted[i] >= 250) { so += rgb[i * 3] * 0.2126 + rgb[i * 3 + 1] * 0.7152 + rgb[i * 3 + 2] * 0.0722; sn += bg[i * 3] * 0.2126 + bg[i * 3 + 1] * 0.7152 + bg[i * 3 + 2] * 0.0722; for (let c = 0; c < 3; c++) sc[c] += rgb[i * 3 + c]; cnt++; }
   const gain = cnt && sn > 0 ? Math.min(1.6, Math.max(0.55, so / sn)) : 1;
+  // v1.3 glass tint: the colour cast of everything seen through this glass (averaged over all of it), half strength,
+  // at most +-6% per channel, applied to the NEW studio pixels only. Scenery colour and tint cannot be fully told
+  // apart, hence the damping and the cap; the vehicle's own pixels are never touched.
+  const mean = cnt ? (sc[0] + sc[1] + sc[2]) / 3 : 0;
+  const tint = [0, 1, 2].map((c) => (cnt && mean > 0 ? Math.min(1.06, Math.max(0.94, 1 + ((sc[c] / mean) - 1) * 0.5)) : 1));
   // the old surroundings next to each boundary pixel (from fully outside pixels only), for decontamination
   const vehicleAlpha = new Uint8Array(n); for (let i = 0; i < n; i++) vehicleAlpha[i] = 255 - accepted[i];
   const oldBg = localBackground(rgb, vehicleAlpha, w, h, Math.max(4, Math.round(Math.max(w, h) / 600)));
@@ -219,15 +224,15 @@ export function composeInterior({ rgb, w, h }, accepted, studio, opts = {}) {
     const a = vehicleAlpha[i], o = i * 3;
     if (a >= PROTECT) { out[o] = rgb[o]; out[o + 1] = rgb[o + 1]; out[o + 2] = rgb[o + 2]; continue; }
     const x = i % w, y = (i / w) | 0;
-    if (a === 0) { replaced++; for (let c = 0; c < 3; c++) out[o + c] = Math.max(0, Math.min(255, Math.round(bg[o + c] * gain))); continue; }
+    if (a === 0) { replaced++; for (let c = 0; c < 3; c++) out[o + c] = Math.max(0, Math.min(255, Math.round(bg[o + c] * gain * tint[c]))); continue; }
     blended++;
     for (let c = 0; c < 3; c++) {
-      const nb = bg[o + c] * gain, ob = oldBg.at(x, y, c);
+      const nb = bg[o + c] * gain * tint[c], ob = oldBg.at(x, y, c);
       out[o + c] = ob < 0 ? Math.round((a * rgb[o + c] + (255 - a) * nb) / 255) : Math.max(0, Math.min(255, Math.round(rgb[o + c] + ((255 - a) / 255) * (nb - ob))));
     }
   }
   for (let i = 0; i < n; i++) { if (vehicleAlpha[i] < PROTECT) continue; vehiclePixels++; const o = i * 3; if (out[o] === rgb[o] && out[o + 1] === rgb[o + 1] && out[o + 2] === rgb[o + 2]) preserved++; else changed++; }
-  return { unchanged: false, out, gain: +gain.toFixed(3), outsideShare: +(outsidePx / n).toFixed(4), preservation: { vehiclePixels, preserved, changed, replaced, blended } };
+  return { unchanged: false, out, gain: +gain.toFixed(3), tint: tint.map((t) => +t.toFixed(3)), outsideShare: +(outsidePx / n).toFixed(4), preservation: { vehiclePixels, preserved, changed, replaced, blended } };
 }
 
 /** Whole interior process for one photo, from the two outlines to the result (pure function, no files). */

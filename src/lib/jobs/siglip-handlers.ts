@@ -167,6 +167,21 @@ export const SIGLIP_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
       oldAll.push({ truth: ex.type, pred: suggest(p.original_name, f) });
       oldImg.push({ truth: ex.type, pred: f ? fromFeatures(f) : { type: "exterior", confidence: 0 } });
     }
+    // hold-out: vehicles never used for tuning, types not set by you; labels reviewed separately (fixture truth map)
+    const truthFile = path.join(/*turbopackIgnore: true*/ process.cwd(), "fixtures", "holdout-sets.json");
+    const truth: Record<string, string> = fs.existsSync(truthFile) ? (JSON.parse(fs.readFileSync(truthFile, "utf8")).truth ?? {}) : {};
+    const hold = await db.query<{ id: string; original_name: string; original_path: string }>(
+      "SELECT id, original_name, original_path FROM photos WHERE 'holdout' = ANY(tags) AND shot_type_source IS DISTINCT FROM 'manual' ORDER BY original_name");
+    const ho: { truth: string; pred: Pred }[] = [], hoMist: typeof mistakes = [];
+    const { fromName } = await import("@/lib/photo/classify");
+    for (const p of hold) {
+      const t = truth[p.original_name]; if (!t) continue;
+      const e = await embedPhoto(db, p.id, p.original_path);
+      const c = combine(zeroShot(e.emb, pr), nearest(e.emb, examples)) as Pred & { source: string };
+      const dcs = siglipDecision(c, fromName(p.original_name)?.type ?? null);
+      ho.push({ truth: t, pred: dcs });
+      if (dcs.type !== t) hoMist.push({ name: p.original_name, truth: t, siglip: { type: dcs.type, confidence: dcs.confidence }, source: c.source });
+    }
     const report = {
       model: SIGLIP, threads: siglipThreads(), photos: photos.length, newlyEmbedded: times.length,
       types: Object.fromEntries(Object.entries(examples.reduce((a, e) => { a[e.type] = (a[e.type] ?? 0) + 1; return a; }, {} as Record<string, number>))),
@@ -176,7 +191,8 @@ export const SIGLIP_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
       memory: { rssBeforeMB: Math.round(rssBefore / 2 ** 20), rssLoadedMB: Math.round(rssLoaded / 2 ** 20), rssPeakMB: Math.round(Math.max(rssLoaded, ...rss) / 2 ** 20),
         rssEndMB: Math.round(process.memoryUsage().rss / 2 ** 20) },
       responsiveness: { mainThreadDelayMs: { p95: pct(loops, 0.95), max: pct(loops, 1) }, healthPingMs: { median: pct(pings, 0.5), p95: pct(pings, 0.95), max: pct(pings, 1), n: pings.length } },
-      accuracy: { siglipZeroShot: score(zs), siglipExamplesNewVehicle: score(nn), siglipCombined: score(comb), existingNameAndImage: score(oldAll), existingImageOnly: score(oldImg) },
+      holdout: { photos: hold.length, labelled: ho.length, mistakes: hoMist },
+      accuracy: { ...(ho.length ? { holdoutNewVehicles: score(ho) } : {}), siglipZeroShot: score(zs), siglipExamplesNewVehicle: score(nn), siglipCombined: score(comb), existingNameAndImage: score(oldAll), existingImageOnly: score(oldImg) },
       mistakes: mistakes.slice(0, 60),
     };
     await db.query("INSERT INTO classifier_benchmarks (model, report) VALUES ($1, $2)", [SIGLIP.name, report]);
