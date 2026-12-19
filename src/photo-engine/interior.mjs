@@ -306,7 +306,7 @@ export async function runInterior({ originalPath, primaryPath, secondaryPath, sh
 /** Small image measurements for the automatic photo-type suggestion (no AI, no network). */
 export async function shotFeatures({ path: file }) {
   const W = 96, H = 72;
-  const { data } = await sharp(file).rotate().resize(W, H, { fit: "fill" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data } = await sharp(file, { failOn: "none" }).rotate().resize(W, H, { fit: "fill" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const L = new Float32Array(W * H), S = new Float32Array(W * H);
   for (let i = 0; i < W * H; i++) { const r = data[i * 3], g = data[i * 3 + 1], b = data[i * 3 + 2];
     L[i] = 0.2126 * r + 0.7152 * g + 0.0722 * b; const mx = Math.max(r, g, b), mn = Math.min(r, g, b); S[i] = mx ? (mx - mn) / mx : 0; }
@@ -324,7 +324,7 @@ export async function shotFeatures({ path: file }) {
  *  evenly lit backdrop. Used to skip photos that need no background replacement. */
 export async function borderStats({ path: file }) {
   const W = 240, H = 180;
-  const { data } = await sharp(file).rotate().resize(W, H, { fit: "fill" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data } = await sharp(file, { failOn: "none" }).rotate().resize(W, H, { fit: "fill" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   let n = 0, sum = 0, sum2 = 0, sat = 0, edges = 0;
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
     if (!(y < H * 0.18 || x < W * 0.1 || x > W * 0.9)) continue;

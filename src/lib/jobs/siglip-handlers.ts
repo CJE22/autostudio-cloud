@@ -144,13 +144,15 @@ export const SIGLIP_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
         await new Promise((r) => setTimeout(r, 2000));
       }
     })();
-    const examples: { id: string; type: string; group: string; emb: number[] }[] = [];
+    const examples: { id: string; type: string; group: string; emb: number[]; name: string; path: string }[] = [];
     const times: number[] = [], cpu: number[] = [], loops: number[] = [], rss: number[] = [];
+    const skipped: string[] = [];
     for (const p of photos) {
-      const e = await embedPhoto(db, p.id, p.original_path);
+      let e;
+      try { e = await embedPhoto(db, p.id, p.original_path); } catch (err) { skipped.push(`${p.original_name}: ${err instanceof Error ? err.message.split("\n")[0] : err}`); continue; }
       if (!e.cached) { times.push(e.ms); cpu.push(e.cpuMs); loops.push(e.loop); rss.push(e.rss); }
       const group = p.tags.find((t) => t.startsWith("gallery:")) ?? p.id;
-      examples.push({ id: p.id, type: p.shot_type, group, emb: e.emb });
+      examples.push({ id: p.id, type: p.shot_type, group, emb: e.emb, name: p.original_name, path: p.original_path });
     }
     pinging = false; await pinger;
     const batchMs = Date.now() - t0;
@@ -158,7 +160,7 @@ export const SIGLIP_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const zs: { truth: string; pred: Pred }[] = [], nn: typeof zs = [], comb: typeof zs = [], oldAll: typeof zs = [], oldImg: typeof zs = [];
     const mistakes: { name: string; truth: string; siglip: Pred; source: string }[] = [];
     for (const [i, ex] of examples.entries()) {
-      const p = photos[i];
+      const p = { original_name: ex.name, original_path: ex.path };
       const z = zeroShot(ex.emb, pr) as Pred;
       // leave-one-vehicle-out: the examples never include this vehicle (as with a new car on your lot)
       const k = nearest(ex.emb, examples, { exclude: ex.id, excludeGroup: ex.group.startsWith("gallery:") ? ex.group : null }) as Pred | null;
@@ -178,7 +180,8 @@ export const SIGLIP_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const { fromName } = await import("@/lib/photo/classify");
     for (const p of hold) {
       const t = truth[p.original_name]; if (!t) continue;
-      const e = await embedPhoto(db, p.id, p.original_path);
+      let e;
+      try { e = await embedPhoto(db, p.id, p.original_path); } catch (err) { skipped.push(`${p.original_name}: ${err instanceof Error ? err.message.split("\n")[0] : err}`); continue; }
       const c = combine(zeroShot(e.emb, pr), nearest(e.emb, examples)) as Pred & { source: string };
       const dcs = siglipDecision(c, fromName(p.original_name)?.type ?? null);
       ho.push({ truth: t, pred: dcs });
@@ -193,7 +196,7 @@ export const SIGLIP_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
       memory: { rssBeforeMB: Math.round(rssBefore / 2 ** 20), rssLoadedMB: Math.round(rssLoaded / 2 ** 20), rssPeakMB: Math.round(Math.max(rssLoaded, ...rss) / 2 ** 20),
         rssEndMB: Math.round(process.memoryUsage().rss / 2 ** 20) },
       responsiveness: { mainThreadDelayMs: { p95: pct(loops, 0.95), max: pct(loops, 1) }, healthPingMs: { median: pct(pings, 0.5), p95: pct(pings, 0.95), max: pct(pings, 1), n: pings.length } },
-      holdout: { photos: hold.length, labelled: ho.length, mistakes: hoMist },
+      holdout: { photos: hold.length, labelled: ho.length, mistakes: hoMist }, skipped,
       accuracy: { ...(ho.length ? { holdoutNewVehicles: score(ho) } : {}), siglipZeroShot: score(zs), siglipExamplesNewVehicle: score(nn), siglipCombined: score(comb), existingNameAndImage: score(oldAll), existingImageOnly: score(oldImg) },
       mistakes: mistakes.slice(0, 60),
     };

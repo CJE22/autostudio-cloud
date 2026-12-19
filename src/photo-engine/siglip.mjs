@@ -71,7 +71,10 @@ export async function promptEmbeddings() {
 /** Image embedding (unit length) of one photo file. */
 export async function embed(path) {
   const { tf, processor, vision } = state;
-  const image = await tf.RawImage.read(path);
+  // decode with sharp ourselves: tolerant of slightly damaged JPEGs (some camera files carry extra bytes) and EXIF rotation
+  const sharp = (await import("sharp")).default;
+  const { data, info } = await sharp(path, { failOn: "none" }).rotate().resize(512, 512, { fit: "inside" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const image = new tf.RawImage(new Uint8ClampedArray(data), info.width, info.height, 3);
   const inputs = await processor(image);
   const { pooler_output } = await vision(inputs);
   return Array.from(normalize(pooler_output.data));
