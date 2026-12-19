@@ -14,6 +14,9 @@ export type TriageInput = {
   screening?: { verdict: "suitable" | "review" | "retake" } | null; category?: string | null;
   interior?: { verdict: string; outsideShare: number } | null;  // from a local interior render, if one exists
   border?: { sd: number; sat: number; edges: number; mean: number } | null;
+  /** The dealership wants one consistent environment across its inventory: even a good existing studio background
+   *  is replaced (default). Off: photos that already have a suitable background are left as they are. */
+  consistentEnvironment?: boolean;
 };
 
 /** Studio-like surroundings: smooth (few edges), little variation, neutral colour. Thresholds deliberately strict:
@@ -32,7 +35,10 @@ export function triage(t: TriageInput): { decision: TriageDecision; reason: stri
     if (t.interior.verdict === "flagged" || t.interior.verdict === "failed_preservation") return { decision: "manual_review", reason: `interior result ${t.interior.verdict}` };
     return { decision: "replace_background", reason: `${Math.round(t.interior.outsideShare * 100)}% outside surroundings` };
   }
-  if (t.border && studioLike(t.border)) return { decision: "background_ok", reason: "surroundings already smooth and neutral (studio-like)" };
+  if (t.border && studioLike(t.border)) {
+    if (t.consistentEnvironment !== false) return { decision: "replace_background", reason: "background already studio-like, but one consistent environment is requested for the whole inventory" };
+    return { decision: "background_ok", reason: "surroundings already smooth and neutral (studio-like); consistent environment not requested" };
+  }
   if (t.screening?.verdict === "review" || t.category === "challenging") return { decision: "replace_background", reason: "needs replacement; the photo check asks for a closer look" };
   return { decision: "replace_background", reason: t.border ? "dealer-lot surroundings" : "surroundings not measured yet" };
 }

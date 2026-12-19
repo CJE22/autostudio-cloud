@@ -43,6 +43,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.interior_outline": (ctx) => runInteriorOutline(ctx),
   "photo.interior_reflection": (ctx) => runReflectionOutline(ctx),
   "photo.triage": (ctx) => runTriage(ctx),
+  "photo.primary_outline": (ctx) => runPrimaryOutline(ctx),
   "photo.environment_recompose": (ctx) => runEnvironmentRecompose(ctx),
   "photo.interior_render": (ctx) => runInteriorRender(ctx),
   async "photo.classify"({ db, job }) {
@@ -100,6 +101,8 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
       // interior photos: the default outline is one of the two outlines of the interior process; no exterior step runs
       if (b[0]?.operations.includes("interior_outline"))
         await enqueue(db, "photo.interior_outline", { batchId, photoId }, { key: `interior_outline:${batchId}:${photoId}`, maxAttempts: 2 });
+      if (b[0]?.operations.includes("primary_outline"))
+        await enqueue(db, "photo.primary_outline", { batchId, photoId }, { key: `primary_outline:${batchId}:${photoId}`, maxAttempts: 2 });
       if (b[0]?.operations.includes("interior_reflection"))
         await enqueue(db, "photo.interior_reflection", { batchId, photoId }, { key: `interior_reflection:${batchId}:${photoId}`, maxAttempts: 2 });
       return { maskId, reused: existing.length > 0, interior: true };
@@ -384,6 +387,32 @@ async function runInteriorOutline({ db, job, fetch: f }: Ctx) {
   return { reused: existing.length > 0 };
 }
 
+/** Research: outline of the main vehicle only (crowded lots). Approved sandbox batch only; stored as its own mask. */
+async function runPrimaryOutline({ db, job, fetch: f }: Ctx) {
+  const { batchId, photoId } = job.payload as { batchId: string; photoId: string };
+  const p = await photo(db, photoId) as PhotoRow & { shot_type: string | null };
+  if (p.shot_type !== "exterior") throw new PermanentPhotoError("Not an exterior photo: nothing was sent.");
+  const existing = await db.query<{ id: string }>("SELECT id FROM masks WHERE photo_id = $1 AND provider = 'photoroom-primary'", [photoId]);
+  if (existing.length) return { reused: true };
+  await requireApproval(db, batchId, p, "primary_outline");
+  await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
+  const { primaryVehicleOutline } = await import("@/lib/providers/photoroom");
+  const { vehicleDescription } = await import("@/lib/photo/describe");
+  let png: Buffer;
+  try {
+    png = await primaryVehicleOutline(f, fs.readFileSync(abs(p.original_path)), p.original_name, { width: Number(p.width), height: Number(p.height) }, vehicleDescription(p.tags, p.original_name));
+    await recordUsage(db, { provider: "photoroom", operation: "primary_outline", ok: true, sandbox: true, jobId: job.id });
+  } catch (e) {
+    await recordUsage(db, { provider: "photoroom", operation: "primary_outline", ok: false, sandbox: true, units: 0, jobId: job.id, detail: e instanceof Error ? e.message : String(e) });
+    wrapPhotoroom(e);
+  }
+  const file = path.join(DIRS.masks(), photoId, "photoroom-primary.png");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, png);
+  await db.query("INSERT INTO masks (photo_id, provider, path, sandbox) VALUES ($1, 'photoroom-primary', $2, true)", [photoId, rel(file)]);
+  return { reused: false };
+}
+
 /** $0 inventory triage of one photo (see lib/photo/triage.ts). */
 async function runTriage({ db, job }: Ctx) {
   const { photoId } = job.payload as { photoId: string };
@@ -397,7 +426,8 @@ async function runTriage({ db, job }: Ctx) {
   const iv = (await db.query<{ checks: { verdict?: string; outsideShare?: number } }>(
     "SELECT checks FROM photo_versions WHERE photo_id = $1 AND provider = 'interior-background' ORDER BY created_at DESC LIMIT 1", [photoId]))[0];
   const border = p.shot_type === "exterior" ? await engineCall<{ sd: number; sat: number; edges: number; mean: number }>("borderStats", { path: abs(p.original_path) }) : null;
-  const r = triage({ shotType: p.shot_type, typeSettled: settled, closeUp: !!p.shot_type && (CLOSE_UPS as readonly string[]).includes(p.shot_type),
+  const cfg = (await db.query<{ value: { consistent_environment?: boolean } }>("SELECT value FROM app_settings WHERE key = 'triage'"))[0]?.value ?? {};
+  const r = triage({ consistentEnvironment: cfg.consistent_environment !== false, shotType: p.shot_type, typeSettled: settled, closeUp: !!p.shot_type && (CLOSE_UPS as readonly string[]).includes(p.shot_type),
     screening: p.screening, category: p.category, border,
     interior: iv ? { verdict: iv.checks.verdict ?? "needs_review", outsideShare: iv.checks.outsideShare ?? 0 } : null });
   await db.query("UPDATE photos SET triage = $2 WHERE id = $1", [photoId, JSON.stringify({ ...r, border, at: new Date().toISOString() })]);

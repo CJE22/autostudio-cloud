@@ -478,6 +478,24 @@ export async function prepareInteriorBatch(form: FormData) {
   redirect(`/studio/batches/${r[0].id}`);
 }
 
+/** Crowded-lot research batch: one "main vehicle only" outline per exterior photo whose check found other vehicles
+ *  or objects attached to the outline. Waits for your approval. */
+export async function preparePrimaryOutlineBatch() {
+  const d = await db();
+  const rows = await d.query<PhotoRow>(
+    `SELECT DISTINCT p.* FROM photos p JOIN photo_versions v ON v.photo_id = p.id
+     WHERE p.shot_type = 'exterior' AND v.checks::text ~ '"(second_vehicle|extra_objects)"'
+       AND NOT EXISTS (SELECT 1 FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom-primary') ORDER BY p.original_name`);
+  const ok: string[] = [];
+  for (const p of rows) if ((await externalAllowed(d, p)).ok) ok.push(p.id);
+  if (!ok.length) throw new Error("No exterior photo with other vehicles or objects attached was found.");
+  const r = await d.query<{ id: string }>(
+    "INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id",
+    [ok, ["segment", "primary_outline"], ok.length, photoroomIsSandbox()]);
+  await audit("batch.prepared", r[0].id, { photos: ok.length, calls: ok.length, kind: "primary_outline_test" });
+  redirect(`/studio/batches/${r[0].id}`);
+}
+
 /** Reflection research batch: one text-guided "reflection" outline per interior photo that has glass and already
  *  has both interior outlines (so the default outline step makes no new call). Waits for your approval. */
 export async function prepareReflectionBatch() {
@@ -582,4 +600,13 @@ export async function triageAll() {
   for (const r of rows) await enqueue(d, "photo.triage", { photoId: r.id }, { key: `triage:${r.id}:${stamp}`, maxAttempts: 2, priority: 7 });
   await audit("photos.triage_all", "all", { count: rows.length });
   redirect("/studio/galleries");
+}
+
+/** Consistent environment across the inventory (on) or leave photos with a suitable studio background alone (off). */
+export async function setConsistentEnvironment(form: FormData) {
+  const on = form.get("on") === "yes";
+  const d = await db();
+  await d.query("INSERT INTO app_settings (key, value) VALUES ('triage', $1) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()", [JSON.stringify({ consistent_environment: on })]);
+  await audit("triage.consistent_environment", String(on), {});
+  await triageAll();
 }

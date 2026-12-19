@@ -118,6 +118,17 @@ describe("interrupted calls (sleep / restart / crash)", () => {
     expect(r).toEqual([{ state: "uncertain", units: 1 }]);
     expect(await sandboxToday()).toBe(before);                 // still counted (conservative)
   });
+  it("a second interruption with an unknown outcome stops the job instead of retrying again", async () => {
+    const { job } = await enqueue(db, "system.selftest");
+    for (let k = 0; k < 2; k++) {
+      await claim(db, "sleeping-pc");
+      await jobScope.run({ jobId: job.id }, () => assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true }));
+      await db.query("UPDATE jobs SET locked_at = now() - interval '30 minutes' WHERE id = $1", [job.id]);
+      await recoverStale(db, 10);
+    }
+    const j = (await db.query<{ status: string }>("SELECT status FROM jobs WHERE id = $1", [job.id]))[0];
+    expect(j.status).toBe("failed");
+  });
   it("a failed answer from the provider settles the reservation with 0 units", async () => {
     const before = await sandboxToday();
     await jobScope.run({ jobId: 9002 }, async () => {

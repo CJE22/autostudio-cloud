@@ -74,7 +74,13 @@ export async function recoverStale(db: Db, staleMinutes = 10): Promise<number> {
        last_error = COALESCE(last_error, 'recovered after an interruption')
      WHERE status = 'running' AND locked_at < now() - make_interval(mins => $1) RETURNING id`, [staleMinutes]);
   const { markUncertain } = await import("@/lib/spend");
-  await markUncertain(db, (rows as { id: number }[]).map((r) => r.id));
+  const ids = (rows as { id: number }[]).map((r) => r.id);
+  await markUncertain(db, ids);
+  // no uncontrolled retries: a job whose calls were interrupted twice with an unknown outcome stops and waits for you
+  if (ids.length) await db.query(
+    `UPDATE jobs SET status = 'failed', finished_at = now(),
+       last_error = 'Interrupted twice while a call was on its way (outcome unknown, both counted). Not retried automatically: check the result and resume it yourself.'
+     WHERE id = ANY($1) AND (SELECT count(*) FROM usage_events u WHERE u.job_id = jobs.id AND u.state = 'uncertain') >= 2`, [ids]);
   return rows.length;
 }
 

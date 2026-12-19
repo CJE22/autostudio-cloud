@@ -197,6 +197,16 @@ export const INTERIOR_NEGATIVE_PROMPT = "outdoor scenery, building, sky, tree, p
 export const REFLECTION_KEEP_PROMPT = "reflection on the windshield glass, reflection of the dashboard in the window, glare, light reflection on car window";
 export const REFLECTION_NEGATIVE_PROMPT = "dashboard, steering wheel, seat, door panel, pillar, headliner, rearview mirror, building, tree, sky, person, parking lot, street, showroom";
 
+/** Crowded-lot research: text-guided segmentation told to keep only the main vehicle (described by its colour and
+ *  body type) and to drop neighbouring vehicles, people and poles. Used as evidence to find large foreign regions in
+ *  the normal outline; thin parts (antennas, mirrors) are never removed on this evidence alone. */
+export function primaryVehicleOutline(f: typeof fetch, image: Buffer, filename: string, dims: { width: number; height: number }, description: string): Promise<Buffer> {
+  return interiorOutline(f, image, filename, dims, {
+    prompt: `the ${description} in the foreground, including its mirrors, antenna, roof rails, wheels and all its parts`,
+    negativePrompt: "other cars, cars behind it, parked vehicles in the background, people, poles, signs, wheel stoppers, cones, buildings",
+  });
+}
+
 export function reflectionOutline(f: typeof fetch, image: Buffer, filename: string, dims: { width: number; height: number }): Promise<Buffer> {
   return interiorOutline(f, image, filename, dims, { prompt: REFLECTION_KEEP_PROMPT, negativePrompt: REFLECTION_NEGATIVE_PROMPT });
 }

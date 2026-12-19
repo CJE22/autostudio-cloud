@@ -2,7 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { FLAWS } from "@/lib/photo/flaws";
 import { Badge, Card, Empty, Page } from "../../ui";
-import { prepareReflectionBatch, rebuildAllExteriors, rebuildEnvironments, resumeUnreachable } from "../actions";
+import { preparePrimaryOutlineBatch, prepareReflectionBatch, rebuildAllExteriors, rebuildEnvironments, resumeUnreachable } from "../actions";
 
 export default async function Report() {
   const d = await db();
@@ -38,6 +38,8 @@ export default async function Report() {
       <div style={{ marginTop: 16 }}><Card title="Interior research: reflections">
         <p className="small muted">Prepares a batch (waits for your approval, free sandbox) asking Photoroom to outline only reflections and glare on the glass, one call per interior photo that already has both outlines.</p>
         <form action={prepareReflectionBatch}><button>Prepare reflection test batch for approval</button></form></Card>
+        <Card title="Crowded lots: main vehicle only"><p className="small muted">Prepares a batch (waits for your approval, free sandbox): one outline per exterior photo where other vehicles or objects were found attached, asking Photoroom for the main vehicle only. Used as evidence; thin parts are never removed on it alone.</p>
+        <form action={preparePrimaryOutlineBatch}><button>Prepare crowded-lot batch for approval</button></form></Card>
         <Card title="Exterior engine update"><p className="small muted">Rebuilds the newest saved Photoroom result of every exterior photo with the current engine, in the background. $0, nothing is sent.</p>
         <form action={rebuildAllExteriors}><button>Rebuild all exteriors with the current engine ($0)</button></form></Card></div>
       <div className="grid two" style={{ marginTop: 16 }}>
