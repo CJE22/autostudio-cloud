@@ -49,7 +49,11 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const p = await photo(db, photoId);
     const { classifyPhoto } = await import("@/lib/photo/classify");
     const f = await engineCall<import("@/lib/photo/classify").Features>("shotFeatures", { path: abs(p.original_path) }).catch(() => null);
-    return classifyPhoto(db, photoId, f);
+    const r = await classifyPhoto(db, photoId, f);
+    // optional local SigLIP engine: a second, image-based suggestion in its own background job
+    const { siglipSetting } = await import("@/lib/jobs/siglip-handlers");
+    if ((await siglipSetting(db)).enabled) await enqueue(db, "siglip.classify", { photoId }, { key: `siglip_classify:${photoId}`, maxAttempts: 2, priority: 4 });
+    return r;
   },
 
   async "photo.screen"({ db, job }) {

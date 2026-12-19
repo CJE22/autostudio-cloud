@@ -156,7 +156,7 @@ export async function runLiveTrial({ db, job, fetch: f }: Ctx): Promise<unknown>
  *   - Photoroom native studio (benchmark), framed 4:3 by extending its own flat colour
  *   - Hybrid: the ORIGINAL vehicle pixels + Photoroom's isolated shadow, on each AutoStudio studio background */
 /** Engine generation recorded on every result (so results can be compared and reverted by engine). */
-export const ENGINE_TAG = "v5.2";
+export const ENGINE_TAG = "v5.3";
 
 export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
   const { batchId, photoId, run, corrections, profileVersion, padId, onlyBackgrounds, horizonFrac, horizonBlend, gallery } = job.payload as { batchId: string; photoId: string; run?: number;

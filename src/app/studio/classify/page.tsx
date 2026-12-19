@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { Card, Empty, Page } from "../../ui";
-import { runSiglipBenchmark } from "../actions";
+import { runSiglipBenchmark, setSiglipEnabled } from "../actions";
 
 type Score = { n: number; accuracy: number; exteriorInteriorSplit: number; confidentShare: number; confidentAccuracy: number | null; confidentWrong: number;
   interiorAsExterior: number; interiorAsExteriorConfident: number; byType: Record<string, { n: number; correct: number }> };
@@ -19,9 +19,14 @@ const p = (x: number | null) => (x == null ? "–" : `${Math.round(x * 1000) / 1
 export default async function Classify() {
   const d = await db();
   const r = (await d.query<{ report: Report; created_at: string }>("SELECT report, created_at FROM classifier_benchmarks ORDER BY created_at DESC LIMIT 1"))[0];
+  const enabled = !!(await d.query<{ value: { enabled?: boolean } }>("SELECT value FROM app_settings WHERE key = 'siglip'"))[0]?.value.enabled;
   const running = (await d.query<{ n: number }>("SELECT count(*)::int n FROM jobs WHERE kind = 'siglip.benchmark' AND status IN ('queued', 'running')"))[0].n;
   return (
     <Page title="Photo-type recognition lab" sub="Local test of Google SigLIP base (Apache-2.0). Runs on this computer only, $0. Not used for photo types until you decide.">
+      <Card title={`SigLIP engine: ${enabled ? "on" : "off"}`}>
+        <p className="small muted">When on, every new photo also gets a SigLIP suggestion in the background (the model loads only then and is released 3 minutes later; results are cached). A suggestion is used without your confirmation only when SigLIP's two methods agree at 80% or more; exterior needs 90% and no interior word in the file name. Types you set are never changed.</p>
+        <form action={setSiglipEnabled}><input type="hidden" name="on" value={enabled ? "no" : "yes"} /><button>{enabled ? "Turn SigLIP off" : "Turn SigLIP on"}</button></form>
+      </Card>
       <form action={runSiglipBenchmark}><button disabled={running > 0}>{running ? "Benchmark running…" : "Run SigLIP benchmark on all confirmed photos"}</button></form>
       {!r ? <Empty>No benchmark yet. The first run downloads the pinned model files once (about 211 MB).</Empty> : (<>
         <p className="small muted">Last run {new Date(r.created_at).toLocaleString()} · {r.report.photos} photos ({r.report.newlyEmbedded} analysed now, the rest cached)</p>

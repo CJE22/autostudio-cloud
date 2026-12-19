@@ -1216,17 +1216,137 @@ export function paddedPlacement(w, h, outW, outH, p) {
   return { scale: s, ox: Math.round((outW - w * s) / 2), oy: Math.round((outH - h * s) / 2) };
 }
 
+/** Mask pixels in the lowest 15% of the vehicle that lie beyond the body's sides (measured at 55-75% of its height). */
+export function groundObject(v, w, h) {
+  let x0 = w, x1 = -1, y0 = h, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (v[y * w + x] >= 128) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return { found: false };
+  const H = y1 - y0 + 1, W = x1 - x0 + 1;
+  let bl = w, br = -1;
+  for (let y = y0 + Math.round(H * 0.55); y <= y0 + Math.round(H * 0.75); y++) for (let x = x0; x <= x1; x++) if (v[y * w + x] >= 128) { if (x < bl) bl = x; if (x > br) br = x; }
+  const m = Math.round(W * 0.015);
+  let n = 0, out = 0;
+  for (let y = y0 + Math.round(H * 0.85); y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    if (v[y * w + x] < 128) continue; n++;
+    if (x < bl - m || x > br + m) out++;
+  }
+  const extent = Math.max(bl - x0, x1 - br, 0);
+  return { found: out > W * H * 0.001 && extent > m, share: extent / W, pixels: out, body: [bl, br] };
+}
+
+/** Box mean of a Uint8 plane (radius r) via an integral image. */
+function boxMean(src, w, h, r) {
+  const I = new Float64Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += src[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + row; } }
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) { const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+    for (let x = 0; x < w; x++) { const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+      out[y * w + x] = Math.round((I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0))); } }
+  return out;
+}
+
+/** Sharp dark marks in a shadow-darkness plane (canvas cw x ch; vehicle alpha v of w x h at cx,cy), farther than
+ *  ~2% of the vehicle size from the vehicle, are set to their soft surroundings. Real shadows there are soft;
+ *  watermark strokes and specks are not. Contact shadows next to the tyres are never touched. Changes `dark`. */
+export function removeShadowStrokes(dark, cw, ch, v, w, h, cx, cy) {
+  let x0 = w, x1 = 0, y0 = h, y1 = 0;
+  for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (v[y * w + x] >= 128) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 <= x0) return { pixels: 0 };
+  const size = Math.max(x1 - x0, y1 - y0), protect = Math.max(6, Math.round(size * 0.02)), r = Math.max(8, Math.round(size * 0.03));
+  // vehicle (canvas coordinates) grown by `protect`
+  const veh = new Uint8Array(cw * ch);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const X = x + cx, Y = y + cy; if (X >= 0 && Y >= 0 && X < cw && Y < ch && v[y * w + x] >= 128) veh[Y * cw + X] = 255; }
+  const near = boxMean(veh, cw, ch, protect);
+  const soft = boxMean(dark, cw, ch, r);
+  let pixels = 0;
+  for (let i = 0; i < cw * ch; i++) {
+    if (near[i] > 0 || dark[i] === 0) continue;
+    if (dark[i] > soft[i] + 18) { dark[i] = soft[i]; pixels++; }
+  }
+  return { pixels, radius: r, protect };
+}
+
+/** v5.3: where the photo really sits in Photoroom's padded result. Photoroom does not always follow the documented
+ *  geometry: with a vehicle touching the photo's edge it can shift the photo (Camry XSE retest: 565 px to the left).
+ *  The documented placement is checked against the pixels; if it does not line up, the offset (and a small scale
+ *  range) is searched by colour agreement of Photoroom's opaque pixels with the original. Nothing is generated: this
+ *  only finds where Photoroom put the original pixels. Result cached next to the padded file. */
+export async function placementFor(originalPath, paddedPath, padding) {
+  const cache = paddedPath + ".placement.json";
+  try { const c = JSON.parse(fs.readFileSync(cache, "utf8")); if (c.v === 1) return c; } catch { /* compute */ }
+  const meta = await sharp(originalPath).rotate().metadata(), pm = await sharp(paddedPath).metadata();
+  const w = meta.width, h = meta.height;
+  const doc = paddedPlacement(w, h, pm.width, pm.height, padding ?? 0);
+  const k = 8; // work at 1/8 of the padded canvas
+  const pw = Math.round(pm.width / k), ph = Math.round(pm.height / k);
+  const P = await sharp(paddedPath).ensureAlpha().resize(pw, ph, { kernel: "cubic" }).raw().toBuffer();
+  const pts = [];
+  for (let y = 2; y < ph - 2; y++) for (let x = 2; x < pw - 2; x++) {
+    let solid = true; for (const [dx, dy] of [[0, 0], [-2, 0], [2, 0], [0, -2], [0, 2]]) if (P[((y + dy) * pw + x + dx) * 4 + 3] < 250) solid = false;
+    if (solid) { const i = (y * pw + x) * 4; pts.push([x, y, (P[i] * 0.3 + P[i + 1] * 0.59 + P[i + 2] * 0.11)]); }
+  }
+  // spread the samples over the whole vehicle
+  const step = Math.max(1, Math.floor(pts.length / 1500)), S = pts.filter((_, i) => i % step === 0);
+  const score = (O, ow, oh, ox, oy) => { let ok = 0, n = 0;
+    for (const [x, y, g] of S) { const sx = x - ox, sy = y - oy; if (sx < 0 || sy < 0 || sx >= ow || sy >= oh) continue; n++; if (Math.abs(O[sy * ow + sx] - g) <= 12) ok++; }
+    return n >= S.length * 0.9 ? ok / S.length : 0; };
+  const gray = async (s) => { const ow = Math.max(1, Math.round((w * s) / k)), oh = Math.max(1, Math.round((h * s) / k));
+    const O = await sharp(originalPath).rotate().removeAlpha().resize(ow, oh, { kernel: "cubic" }).greyscale().raw().toBuffer(); return { O, ow, oh }; };
+  const base = await gray(doc.scale);
+  const docScore = score(base.O, base.ow, base.oh, Math.round(doc.ox / k), Math.round(doc.oy / k));
+  let best = { scale: doc.scale, ox: doc.ox, oy: doc.oy, score: docScore, source: "documented" };
+  if (docScore < 0.6) {
+    // coarse: every offset at 1/32 (samples taken from the 1/8 grid, every 4th pixel), then +-6 px at 1/8
+    const K = 4;
+    for (const f of [1, 0.98, 1.02, 0.96, 1.04]) {
+      const s = doc.scale * f, g = f === 1 ? base : await gray(s);
+      let c = { sc: -1, ox: 0, oy: 0 };
+      for (let oy = -g.oh; oy <= ph; oy += K) for (let ox = -g.ow; ox <= pw; ox += K) {
+        const sc = score(g.O, g.ow, g.oh, ox, oy); if (sc > c.sc) c = { sc, ox, oy };
+      }
+      for (let oy = c.oy - K - 2; oy <= c.oy + K + 2; oy++) for (let ox = c.ox - K - 2; ox <= c.ox + K + 2; ox++) {
+        const sc = score(g.O, g.ow, g.oh, ox, oy);
+        if (sc > best.score) best = { scale: s, ox: ox * k, oy: oy * k, score: sc, source: "searched" };
+      }
+      if (best.score >= 0.85) break;
+    }
+    // refine to the pixel at full scale around the coarse result
+    if (best.source === "searched") {
+      const R = 10, fw = Math.round(w * best.scale), fh = Math.round(h * best.scale);
+      const x0 = Math.max(0, best.ox - R), y0 = Math.max(0, best.oy - R), x1 = Math.min(pm.width, best.ox + fw + R), y1 = Math.min(pm.height, best.oy + fh + R);
+      const cw = x1 - x0, ch = y1 - y0;
+      const C = await sharp(paddedPath).ensureAlpha().extract({ left: x0, top: y0, width: cw, height: ch }).raw().toBuffer();
+      const O = await sharp(originalPath).rotate().removeAlpha().resize(fw, fh, { kernel: "lanczos3" }).greyscale().raw().toBuffer();
+      const fp = []; const st = Math.max(1, Math.floor(Math.sqrt((cw * ch) / 40000)));
+      for (let y = 3; y < ch - 3; y += st) for (let x = 3; x < cw - 3; x += st) { const i = (y * cw + x) * 4; if (C[i + 3] >= 255 && C[((y - 3) * cw + x) * 4 + 3] >= 255 && C[((y + 3) * cw + x) * 4 + 3] >= 255) fp.push([x + x0, y + y0, C[i] * 0.3 + C[i + 1] * 0.59 + C[i + 2] * 0.11]); }
+      let fb = { ox: best.ox, oy: best.oy, sc: -1 };
+      for (let oy = best.oy - R; oy <= best.oy + R; oy++) for (let ox = best.ox - R; ox <= best.ox + R; ox++) {
+        let ok = 0, n = 0; for (const [x, y, g] of fp) { const sx = x - ox, sy = y - oy; if (sx < 0 || sy < 0 || sx >= fw || sy >= fh) continue; n++; if (Math.abs(O[sy * fw + sx] - g) <= 14) ok++; }
+        const sc = n ? ok / fp.length : 0; if (sc > fb.sc) fb = { ox, oy, sc };
+      }
+      best = { ...best, ox: fb.ox, oy: fb.oy, score: +fb.sc.toFixed(3) };
+    }
+  }
+  const out = { v: 1, scale: best.scale, ox: best.ox, oy: best.oy, source: best.source, score: +best.score.toFixed(3), documented: { ox: doc.ox, oy: doc.oy, score: +docScore.toFixed(3) } };
+  try { fs.writeFileSync(cache, JSON.stringify(out)); } catch { /* read-only: fine */ }
+  return out;
+}
+
 /** From a padded Photoroom result, the part that covers the photo (same size as the photo), and Photoroom's direct
  *  output on its flat studio colour (its own framing). Geometry only, no pixel is changed. */
 export async function fromPadded({ originalPath, paddedPath, padding, outCutout, outDirect, studioGray = [238, 238, 238] }) {
   const meta = await sharp(originalPath).rotate().metadata();
   const w = meta.width, h = meta.height;
   const pm = await sharp(paddedPath).metadata();
-  const pl = paddedPlacement(w, h, pm.width, pm.height, padding ?? 0);
+  const pl = await placementFor(originalPath, paddedPath, padding);
   let img = sharp(paddedPath).ensureAlpha();
   if (Math.abs(pl.scale - 1) > 0.002) img = img.resize(Math.round(pm.width / pl.scale), Math.round(pm.height / pl.scale), { kernel: "lanczos3" });
   const cx = Math.round(pl.ox / (Math.abs(pl.scale - 1) > 0.002 ? pl.scale : 1)), cy = Math.round(pl.oy / (Math.abs(pl.scale - 1) > 0.002 ? pl.scale : 1));
-  await img.extract({ left: cx, top: cy, width: w, height: h }).png().toFile(outCutout);
+  // the photo may extend past Photoroom's canvas when Photoroom moved it: pad with transparency first
+  const iw = Math.abs(pl.scale - 1) > 0.002 ? Math.round(pm.width / pl.scale) : pm.width, ih = Math.abs(pl.scale - 1) > 0.002 ? Math.round(pm.height / pl.scale) : pm.height;
+  const padL = Math.max(0, -cx), padT = Math.max(0, -cy), padR = Math.max(0, cx + w - iw), padB = Math.max(0, cy + h - ih);
+  if (padL || padT || padR || padB) img = sharp(await img.png().toBuffer()).extend({ left: padL, top: padT, right: padR, bottom: padB, background: { r: 0, g: 0, b: 0, alpha: 0 } });
+  await img.extract({ left: cx + padL, top: cy + padT, width: w, height: h }).png().toFile(outCutout);
   if (outDirect) await sharp(paddedPath).flatten({ background: { r: studioGray[0], g: studioGray[1], b: studioGray[2] } }).jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toFile(outDirect);
   return { w, h, placement: pl };
 }
@@ -1274,8 +1394,9 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
   let dark = base.dark, cw = w, ch = h, cx = 0, cy = 0, Palpha = null;
   if (paddedPath) {
     const pm = await sharp(paddedPath).metadata();
-    const pl = paddedPlacement(w, h, pm.width, pm.height, padding ?? 0);
+    const pl = await placementFor(originalPath, paddedPath, padding);
     report.padded = { output: [pm.width, pm.height], padding, ...pl };
+    if (pl.source === "searched") flag("photoroom_moved_photo", "warning", `Photoroom placed the photo ${pl.ox - pl.documented.ox} px / ${pl.oy - pl.documented.oy} px away from the documented position; found by matching the pixels (${Math.round(pl.score * 100)}%)`);
     let P = await sharp(paddedPath).ensureAlpha().raw().toBuffer();
     cw = pm.width; ch = pm.height; cx = pl.ox; cy = pl.oy;
     if (Math.abs(pl.scale - 1) > 0.002) { // bring back to the photo's scale (geometry only)
@@ -1297,6 +1418,17 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
     if (report.padded.registration < 0.97) flag("padded_misaligned", "critical", `padded result does not line up with the photo (${(report.padded.registration * 100).toFixed(1)}%)`);
     else dark = ps.dark;
   }
+  // v5.3: sharp dark strokes in the floor shadow away from the vehicle are not shadow (the sandbox watermark printed
+  // into Photoroom's shadow layer: Tundra "smudge"); real shadows are soft there. Replaced by the soft local level.
+  if (corrections?.strokes !== false) {
+    const st = removeShadowStrokes(dark, cw, ch, v, w, h, cx, cy);
+    report.shadowStrokes = st;
+    if (st.pixels > 0) flag("shadow_strokes_removed", "info", `${st.pixels} px of sharp dark marks in the floor shadow (not shadow) smoothed away`);
+  }
+  // v5.3: something at ground level sticking out beside the body (wheel stopper, cone, kerb): Photoroom keeps it
+  // because it touches a tyre. Flagged for review, never removed automatically (it could be a genuine part).
+  report.groundObject = groundObject(v, w, h);
+  if (report.groundObject.found) flag("ground_object", "warning", `An object at ground level sticks out ${Math.round(report.groundObject.share * 1000) / 10}% of the vehicle width beside the body (wheel stopper, cone, kerb?): check it`);
   // ---- v4 corrections (each saved separately so it can be reverted) ----
   const vehV3 = Uint8Array.from(v);
   const ref = refMaskPath && fs.existsSync(refMaskPath) ? (await loadMask(refMaskPath, w, h)).alpha : null;
@@ -1630,7 +1762,7 @@ export async function composeOnProvided({ originalPath, maskPath, providedPath, 
   const { w, h, rgb } = img;
   const { alpha } = await loadMask(maskPath, w, h);
   const pm = await sharp(providedPath).metadata();
-  const pl = paddedPlacement(w, h, pm.width, pm.height, padding ?? 0);
+  const pl = await placementFor(originalPath, providedPath, padding);
   const rescale = Math.abs(pl.scale - 1) > 0.002;
   let P = sharp(providedPath).removeAlpha();
   const PW = rescale ? Math.round(pm.width / pl.scale) : pm.width, PH = rescale ? Math.round(pm.height / pl.scale) : pm.height;

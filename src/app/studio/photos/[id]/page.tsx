@@ -22,6 +22,8 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
     attribution: string | null; authorization_basis: string; status: string; screening: Screening | null; category: string | null; screening_feedback: string | null;
     shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null; shot_type_reason: string | null }>("SELECT * FROM photos WHERE id = $1", [id]))[0];
   if (!p) notFound();
+  const missing = await d.query<{ component: string; note: string | null; source: string }>(
+    "SELECT component, note, source FROM missing_components WHERE photo_id = $1 AND resolved_at IS NULL ORDER BY created_at", [id]);
   const [masks, versions, reviews] = await Promise.all([
     d.query<{ provider: string; path: string; sandbox: boolean; uncertainty: string | null }>("SELECT provider, path, sandbox, uncertainty FROM masks WHERE photo_id = $1 ORDER BY created_at", [id]),
     d.query<{ id: string; path: string; provider: string; sandbox: boolean; params: { background?: string; backgroundName?: string; maskProvider?: string; engine?: string; batchId?: string; padId?: string; corrections?: { glass?: boolean; ground?: boolean } }; checks: Report; review: string; created_at: string }>(
@@ -33,6 +35,7 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
   return (
     <Page title={p.original_name} sub={`${p.width}×${p.height} · ${p.tags.join(", ") || "no tags"}`}>
       <p className="small"><Link href="/studio">← Studio</Link>{p.attribution && <span className="muted"> · {p.attribution}</span>}</p>
+      {missing.length > 0 && <div className="card" style={{ borderColor: "#c33", marginBottom: 12 }}><p className="small"><Badge tone="bad">approval blocked</Badge> Known missing component{missing.length > 1 ? "s" : ""}: {missing.map((m) => `${m.component}${m.note ? ` (${m.note})` : ""}`).join("; ")}. No result of this photo can be approved until you confirm, on that result, that the component is present.</p></div>}
       <SimpleView p={p} best={pickBest(versions)} reviews={reviews} versions={versions} />
 
       <details style={{ marginTop: 18 }}>
@@ -100,6 +103,7 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
                   <input type="hidden" name="version" value={v.id} />
                   <div className="flaws">{FLAWS.map(([k, label]) => <label key={k} className="small"><input type="checkbox" name="flaw" value={k} /> {label}</label>)}</div>
                   <input type="text" name="note" placeholder="Note (optional)" style={{ width: "100%", marginTop: 6 }} />
+                  {missing.length > 0 && <label className="small" style={{ display: "block", marginTop: 6 }}><input type="checkbox" name="components_present" value="yes" /> I checked this result: {missing.map((m) => m.component).join(", ")} present</label>}
                   <div className="row" style={{ marginTop: 6 }}>
                     <select name="verdict" required defaultValue=""><option value="" disabled>Verdict…</option><option value="acceptable">Acceptable</option><option value="needs_correction">Needs correction</option><option value="unacceptable">Unacceptable</option></select>
                     <button>Save review</button>

@@ -75,7 +75,44 @@ function score(rows: { truth: string; pred: Pred }[]) {
   };
 }
 
+/** Decision rule for a SigLIP suggestion (pure, tested). A suggestion is only "confident" (used without your
+ *  confirmation) when zero-shot and your confirmed examples agree. Exterior needs more: confidence >= 0.9 and no
+ *  sign of an interior type in the file name, because an interior photo must never enter the exterior process. */
+export function siglipDecision(c: { type: string; confidence: number; source: string }, nameType: string | null): { type: string; confidence: number; reason: string } {
+  const agree = c.source === "both agree";
+  let conf = agree ? c.confidence : Math.min(c.confidence, 0.6);
+  let reason = `SigLIP (local): ${c.source}, ${Math.round(c.confidence * 100)}%`;
+  if (c.type === "exterior") {
+    if (nameType && nameType !== "exterior") { conf = Math.min(conf, 0.5); reason += `; file name suggests ${nameType}: please confirm`; }
+    else if (conf < 0.9) conf = Math.min(conf, 0.79);
+  }
+  return { type: c.type, confidence: +conf.toFixed(3), reason };
+}
+
 export const SIGLIP_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
+  /** Suggests a photo type with SigLIP (optional engine; runs only when enabled). Never overrides a type you set. */
+  async "siglip.classify"({ db, job }) {
+    const { photoId } = job.payload as { photoId: string };
+    const st = await siglipSetting(db);
+    if (!st.enabled) return { skipped: "SigLIP not enabled" };
+    const p = (await db.query<{ original_name: string; original_path: string; shot_type_source: string | null }>(
+      "SELECT original_name, original_path, shot_type_source FROM photos WHERE id = $1", [photoId]))[0];
+    if (!p || p.shot_type_source === "manual") return { skipped: "type set by you" };
+    await ensureLoaded(db);
+    const pr = await prompts();
+    const e = await embedPhoto(db, photoId, p.original_path);
+    const ex = await db.query<{ id: string; type: string; emb: number[] }>(
+      `SELECT p.id, p.shot_type type, e.embedding emb FROM photos p JOIN photo_embeddings e ON e.photo_id = p.id AND e.model = $1
+       WHERE p.shot_type_source = 'manual' AND p.id <> $2`, [SIGLIP.name, photoId]);
+    const c = combine(zeroShot(e.emb, pr), nearest(e.emb, ex.map((x) => ({ ...x, group: x.id })))) as { type: string; confidence: number; source: string };
+    const { fromName } = await import("@/lib/photo/classify");
+    const d = siglipDecision(c, fromName(p.original_name)?.type ?? null);
+    // re-check: you may have set the type while this job ran
+    await db.query("UPDATE photos SET shot_type = $2, shot_type_source = 'auto', shot_type_confidence = $3, shot_type_reason = $4 WHERE id = $1 AND shot_type_source IS DISTINCT FROM 'manual'",
+      [photoId, d.type, d.confidence, d.reason]);
+    return d;
+  },
+
   async "siglip.embed"({ db, job }) {
     const { photoId } = job.payload as { photoId: string };
     const p = (await db.query<{ original_path: string }>("SELECT original_path FROM photos WHERE id = $1", [photoId]))[0];

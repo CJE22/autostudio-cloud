@@ -115,6 +115,19 @@ export async function reviewVersion(form: FormData) {
   const note = String(form.get("note") ?? "").slice(0, 1000) || null;
   const reviewer = String(form.get("reviewer") ?? "casey").slice(0, 40);
   const d = await db();
+  const v = (await d.query<{ photo_id: string; checks: { verdict?: string; flags?: { code?: string; severity?: string }[] } }>(
+    "SELECT photo_id, checks FROM photo_versions WHERE id = $1", [id]))[0];
+  if (!v) throw new Error("Result not found.");
+  const confirmed = form.get("components_present") === "yes";
+  if (verdict === "acceptable") {
+    const { approvalBlockers } = await import("@/lib/photo/approval");
+    const missing = await d.query<{ component: string }>("SELECT component FROM missing_components WHERE photo_id = $1 AND resolved_at IS NULL", [v.photo_id]);
+    const why = approvalBlockers({ flaws, checks: v.checks, missing: missing.map((m) => m.component), confirmed });
+    if (why.length) throw new Error(`This result cannot be approved: ${why.join("; ")}.`);
+    if (missing.length && confirmed) await d.query("UPDATE missing_components SET resolved_version_id = $2, resolved_at = now() WHERE photo_id = $1 AND resolved_at IS NULL", [v.photo_id, id]);
+  }
+  if (flaws.includes("missing_part"))
+    await d.query("INSERT INTO missing_components (photo_id, component, source, note) VALUES ($1, 'part (see note)', 'review', $2)", [v.photo_id, note]);
   await d.query("INSERT INTO version_reviews (version_id, reviewer, verdict, flaws, note) VALUES ($1, $2, $3, $4, $5)", [id, reviewer, verdict, flaws, note]);
   if (verdict === "unacceptable") await d.query("UPDATE photo_versions SET review = 'rejected', reviewed_at = now() WHERE id = $1", [id]);
   if (verdict === "acceptable") await d.query("UPDATE photo_versions SET review = 'approved', reviewed_at = now() WHERE id = $1", [id]);
@@ -524,5 +537,18 @@ export async function runSiglipBenchmark() {
   const d = await db();
   await enqueue(d, "siglip.benchmark", {}, { key: `siglip_bench:${Date.now()}`, maxAttempts: 1, priority: 3 });
   await audit("siglip.benchmark", "all", {});
+  redirect("/studio/classify");
+}
+
+/** Turns the optional SigLIP engine on or off (photo-type suggestions only; your confirmed types are never changed). */
+export async function setSiglipEnabled(form: FormData) {
+  const on = form.get("on") === "yes";
+  const d = await db();
+  await d.query("UPDATE app_settings SET value = jsonb_set(value, '{enabled}', $1::jsonb), updated_at = now() WHERE key = 'siglip'", [JSON.stringify(on)]);
+  if (on) { // suggest types for photos still waiting for one
+    const rows = await d.query<{ id: string }>("SELECT id FROM photos WHERE shot_type_source IS DISTINCT FROM 'manual'");
+    for (const r of rows) await enqueue(d, "siglip.classify", { photoId: r.id }, { key: `siglip_classify:${r.id}:${Date.now()}`, maxAttempts: 2, priority: 4 });
+  }
+  await audit("siglip.enabled", String(on), {});
   redirect("/studio/classify");
 }

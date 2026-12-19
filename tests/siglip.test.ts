@@ -22,3 +22,16 @@ describe("SigLIP decision functions (no model needed)", () => {
   });
   it("pins the model revision", () => { expect(SIGLIP.revision).toMatch(/^[0-9a-f]{40}$/); });
 });
+
+import { siglipDecision } from "../src/lib/jobs/siglip-handlers";
+describe("SigLIP decision rule", () => {
+  it("exterior is confident only at >= 90% with both methods agreeing and no interior word in the name", () => {
+    expect(siglipDecision({ type: "exterior", confidence: 0.85, source: "both agree" }, null).confidence).toBeLessThan(0.8);
+    expect(siglipDecision({ type: "exterior", confidence: 0.95, source: "both agree" }, null).confidence).toBeGreaterThanOrEqual(0.9);
+    expect(siglipDecision({ type: "exterior", confidence: 0.97, source: "both agree" }, "dashboard").confidence).toBeLessThan(0.8);
+  });
+  it("disagreement is never confident; interior agreement can be", () => {
+    expect(siglipDecision({ type: "cargo", confidence: 0.9, source: "examples (zero-shot disagrees)" }, null).confidence).toBeLessThan(0.8);
+    expect(siglipDecision({ type: "cargo", confidence: 0.9, source: "both agree" }, null).confidence).toBeGreaterThanOrEqual(0.8);
+  });
+});
