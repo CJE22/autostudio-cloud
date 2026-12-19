@@ -552,3 +552,19 @@ export async function setSiglipEnabled(form: FormData) {
   await audit("siglip.enabled", String(on), {});
   redirect("/studio/classify");
 }
+
+/** $0: rebuilds the newest saved Photoroom result of every exterior photo with the current engine (nothing is sent).
+ *  Earlier results stay; the newest are shown. Runs in the background at low priority. */
+export async function rebuildAllExteriors() {
+  const d = await db();
+  const pads = await d.query<{ id: string; photo_id: string; batch_id: string }>(
+    `SELECT DISTINCT ON (v.photo_id) v.id, v.photo_id, v.params->>'batchId' batch_id FROM photo_versions v JOIN photos p ON p.id = v.photo_id
+     WHERE v.provider = 'photoroom-sandbox-hd-shadow-padded' AND p.shot_type = 'exterior' AND v.params->>'batchId' IS NOT NULL
+     ORDER BY v.photo_id, v.created_at DESC`);
+  const draft = (await d.query<{ version: number }>("SELECT max(version)::int version FROM photo_profiles WHERE status = 'draft'"))[0]?.version;
+  const stamp = Date.now();
+  for (const p of pads) await enqueue(d, "photo.live_analysis", { batchId: p.batch_id, photoId: p.photo_id, padId: p.id, run: stamp, ...(draft ? { profileVersion: draft } : {}) },
+    { key: `live_analysis:all:${p.id}:${stamp}`, maxAttempts: 1, priority: 6 });
+  await audit("exteriors.rebuild_all", "all", { count: pads.length });
+  redirect("/studio/report");
+}

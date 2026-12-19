@@ -74,7 +74,7 @@ export default async function Batch({ params, searchParams }: { params: Promise<
         </Card>
       </div>
       {b.operations.some((o) => o.startsWith("shadow_style:")) && <ShadowGrid batchId={b.id} photos={photos} styles={b.operations.filter((o) => o.startsWith("shadow_style:")).map((o) => o.slice(13))} />}
-      {b.operations.some((o) => o.startsWith("style_test:")) && b.status !== "pending" && <form action={rerunStyleAnalysis} style={{ margin: "12px 0" }}>
+      {(b.operations.some((o) => o.startsWith("style_test:")) || b.operations.includes("sandbox_full") || b.operations.includes("full_test")) && !["pending", "declined"].includes(b.status) && <form action={rerunStyleAnalysis} style={{ margin: "12px 0" }}>
         <input type="hidden" name="id" value={b.id} />
         <button title="Uses the Photoroom results already saved; nothing is sent">Rebuild these results with the current engine ($0)</button>
         <span className="small muted"> Earlier results are kept; the grid shows the newest.</span></form>}
