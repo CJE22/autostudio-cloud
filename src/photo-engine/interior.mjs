@@ -194,7 +194,8 @@ export async function runInterior({ originalPath, primaryPath, secondaryPath, sh
   const t0 = Date.now();
   fs.mkdirSync(outDir, { recursive: true });
   const img = await loadRgb(originalPath);
-  const primary = (await loadMask(primaryPath, img.w, img.h)).alpha;
+  // close-ups need no outline: they are never edited (the original file is returned)
+  const primary = primaryPath ? (await loadMask(primaryPath, img.w, img.h)).alpha : new Uint8Array(img.w * img.h).fill(255);
   const secondary = secondaryPath ? (await loadMask(secondaryPath, img.w, img.h)).alpha : null;
   const r = processInterior(img, { primary, secondary }, shotType, studio, { galleryHorizon });
   const report = { ...r.report, ms: 0, original: { w: img.w, h: img.h }, files: {} };

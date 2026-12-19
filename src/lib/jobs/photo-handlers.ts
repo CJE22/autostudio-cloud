@@ -391,7 +391,8 @@ async function runInteriorRender({ db, job }: Ctx) {
   if (!p.shot_type || p.shot_type === "exterior") throw new PermanentPhotoError("Not an interior photo.");
   const masks = await db.query<{ provider: string; path: string }>("SELECT provider, path FROM masks WHERE photo_id = $1 AND provider IN ('photoroom', 'photoroom-interior') ORDER BY created_at DESC", [photoId]);
   const primary = masks.find((m) => m.provider === "photoroom-interior"), secondary = masks.find((m) => m.provider === "photoroom");
-  if (!primary && !secondary) throw new PermanentPhotoError("No outline for this photo yet.");
+  const { CLOSE_UPS } = await import("@/lib/photo/classify");
+  if (!primary && !secondary && !CLOSE_UPS.includes(p.shot_type)) throw new PermanentPhotoError("No outline for this photo yet.");
   const bg = (await db.query<{ slug: string; params: Record<string, unknown> }>("SELECT slug, params FROM backgrounds WHERE slug = $1", [background]))[0];
   if (!bg) throw new PermanentPhotoError(`Unknown studio ${background}`);
   // the vehicle's exterior horizon in this studio (median of its exterior renders), used for views into the vehicle
@@ -404,7 +405,7 @@ async function runInteriorRender({ db, job }: Ctx) {
   }
   const versionId = crypto.randomUUID(), outDir = resultDir(photoId, versionId);
   const report = await engineCall<{ verdict: string; flags: string[]; files: { result: string; unchanged?: boolean } }>("runInterior", {
-    originalPath: abs(p.original_path), primaryPath: abs((primary ?? secondary)!.path), secondaryPath: primary && secondary ? abs(secondary.path) : null,
+    originalPath: abs(p.original_path), primaryPath: primary ?? secondary ? abs((primary ?? secondary)!.path) : null, secondaryPath: primary && secondary ? abs(secondary.path) : null,
     shotType: p.shot_type, studio: bg.params, outDir, galleryHorizon });
   await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
     VALUES ($1, $2, 'composite', $3, 'interior-background', true, $4, $5, 'flagged')`,

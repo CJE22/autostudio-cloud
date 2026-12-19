@@ -446,6 +446,7 @@ export async function prepareInteriorBatch(form: FormData) {
   const ok: string[] = [], skipped: string[] = [];
   for (const p of photos) {
     if (!p.shot_type || p.shot_type === "exterior" || !typeSettled(p)) { skipped.push(p.original_name); continue; }
+    if (["instrument_cluster", "infotainment", "engine", "detail"].includes(p.shot_type)) { skipped.push(p.original_name); continue; } // close-ups are never edited: no calls
     if (!(await externalAllowed(d, p)).ok) { skipped.push(p.original_name); continue; }
     ok.push(p.id);
   }
@@ -480,8 +481,9 @@ export async function renderInteriors(form: FormData) {
   if (!/^gallery:[a-z0-9-]+$/.test(tag) || !/^[a-z0-9-]+$/.test(studio)) throw new Error("Invalid set.");
   const { queueInteriorRenders } = await import("@/lib/jobs/photo-handlers");
   const d = await db();
-  const ps = await d.query<{ id: string }>(`SELECT DISTINCT p.id FROM photos p JOIN masks m ON m.photo_id = p.id AND m.provider IN ('photoroom', 'photoroom-interior')
-    WHERE $1 = ANY(p.tags) AND p.shot_type IS NOT NULL AND p.shot_type <> 'exterior' AND p.shot_type_source = 'manual'`, [tag]);
+  const ps = await d.query<{ id: string }>(`SELECT DISTINCT p.id FROM photos p LEFT JOIN masks m ON m.photo_id = p.id AND m.provider IN ('photoroom', 'photoroom-interior')
+    WHERE $1 = ANY(p.tags) AND p.shot_type IS NOT NULL AND p.shot_type <> 'exterior' AND p.shot_type_source = 'manual'
+      AND (m.id IS NOT NULL OR p.shot_type IN ('instrument_cluster', 'infotainment', 'engine', 'detail'))`, [tag]);
   for (const p of ps) await queueInteriorRenders(d, p.id, [studio]);
   await audit("interior.render", tag, { studio, photos: ps.length });
   redirect(`/studio/galleries?studio=${studio}`);

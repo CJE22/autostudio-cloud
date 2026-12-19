@@ -17,6 +17,8 @@ export const SHOT_LABELS: Record<ShotType, string> = {
   door_panel: "Door panel", cargo: "Trunk / cargo area", sunroof: "Sunroof", engine: "Engine compartment",
   detail: "Feature / condition close-up", interior_other: "Other interior",
 };
+/** Close-ups are never edited by the interior process (same list as the engine's CLOSE_UP_TYPES). */
+export const CLOSE_UPS: readonly string[] = ["instrument_cluster", "infotainment", "engine", "detail"];
 /** At or above this confidence a suggestion is used without confirmation. */
 export const CONFIDENT = 0.8;
 
