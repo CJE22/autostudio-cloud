@@ -2,7 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { FLAWS } from "@/lib/photo/flaws";
 import { Badge, Card, Empty, Page } from "../../ui";
-import { resumeUnreachable } from "../actions";
+import { rebuildEnvironments, resumeUnreachable } from "../actions";
 
 export default async function Report() {
   const d = await db();
@@ -40,6 +40,9 @@ export default async function Report() {
         </Card>
         <Card title="Flaws found in review">
           {flawCounts.size ? <table><tbody>{[...flawCounts.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => <tr key={k}><td className="small">{labels[k] ?? k}</td><td>{n}</td></tr>)}</tbody></table> : <Empty>No reviews yet.</Empty>}
+        </Card>
+        <Card title="Generated environments">
+          <form action={rebuildEnvironments} className="small"><button title="No Photoroom call: uses the environment images already received">Rebuild generated-environment results with the current engine ($0)</button></form>
         </Card>
         <Card title="Failed jobs">
           {fails.some((f) => String(f.last_error).startsWith("Could not reach Photoroom")) && (

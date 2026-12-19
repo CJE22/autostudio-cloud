@@ -77,6 +77,17 @@ export function paddedGeometry(w: number, h: number, p = 0.12): { padding: numbe
   return { padding: p, scale, outW: Math.floor((w * scale) / (1 - 2 * p)), outH: Math.floor((h * scale) / (1 - 2 * p)) };
 }
 
+/** v5.2: when the padded canvas would exceed 4999 px, Photoroom receives a copy scaled down by the same factor (the
+ *  photo then sits at 1:1 in the output). Sending the full-size photo with a smaller output let Photoroom place it
+ *  differently from the documented geometry (Camry XSE 5258 px: misplaced outline). Only Photoroom's copy is scaled;
+ *  the original is never changed and every vehicle pixel still comes from it. */
+export async function forPadded(image: Buffer, dims: { width: number; height: number }): Promise<Buffer> {
+  const g = paddedGeometry(dims.width, dims.height);
+  if (g.scale >= 0.999) return image;
+  const sharp = (await import("sharp")).default;
+  return sharp(image).rotate().resize(Math.round(dims.width * g.scale), Math.round(dims.height * g.scale), { kernel: "lanczos3" }).jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toBuffer();
+}
+
 // ------------------------------------------------------------------------------------------- shadow styles
 /** Photoroom's documented AI-shadow controls (new model, header pr-ai-shadows-model-version: 2026-04-15):
  *  softnessOverride 0-1, intensityOverride 0-1, spreadOverride short|medium|long|0-90, directionOverride
@@ -116,7 +127,7 @@ export function shadowFieldValid(k: string, v: string): boolean { return !!SHADO
 export async function editShadowStyle(f: typeof fetch, image: Buffer, filename: string, style: string, dims: { width: number; height: number }): Promise<Buffer> {
   const g = paddedGeometry(dims.width, dims.height);
   const form = new FormData();
-  form.append("imageFile", new Blob([new Uint8Array(image)]), filename);
+  form.append("imageFile", new Blob([new Uint8Array(await forPadded(image, dims))]), filename);
   const fields: Record<string, string> = { removeBackground: "true", referenceBox: "originalImage", padding: g.padding.toFixed(3),
     outputSize: `${g.outW}x${g.outH}`, "background.color": "EEEEEE",
     "export.format": "png", ...shadowFields(style) };
@@ -150,7 +161,7 @@ export async function sandboxPadded(f: typeof fetch, image: Buffer, filename: st
   o: { shadowStyle: string; color?: string; environment?: string }): Promise<{ png: Buffer; padding: number }> {
   const g = paddedGeometry(dims.width, dims.height), p = g.padding;
   const form = new FormData();
-  form.append("imageFile", new Blob([new Uint8Array(image)]), filename);
+  form.append("imageFile", new Blob([new Uint8Array(await forPadded(image, dims))]), filename);
   const fields: Record<string, string> = { removeBackground: "true", referenceBox: "originalImage", padding: p.toFixed(3),
     outputSize: `${g.outW}x${g.outH}`, "export.format": "png", ...shadowFields(o.shadowStyle) };
   const headers: Record<string, string> = { "pr-ai-shadows-model-version": "2026-04-15", "pr-hd-background-removal": "auto" };

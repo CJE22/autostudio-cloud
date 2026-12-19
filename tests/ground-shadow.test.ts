@@ -113,3 +113,29 @@ describe("detached specks and shadow zone", () => {
     expect(r).toBeGreaterThan(0.3);
   });
 });
+
+describe("generated environment framing", () => {
+  it("moves/shrinks the frame inside the generated canvas instead of repeating its edge", () => {
+    const f = engine.fitFrameToCanvas({ ox: -300, oy: -500, W: 4000, H: 3000 }, { x0: 600, y0: 400, x1: 3000, y1: 1900 }, { x0: -400, y0: -300, x1: 3600, y1: 2400 });
+    expect(f.oy).toBeGreaterThanOrEqual(-300); expect(f.oy + f.H).toBeLessThanOrEqual(2400);
+    expect(f.ox).toBeGreaterThanOrEqual(-400); expect(f.ox + f.W).toBeLessThanOrEqual(3600);
+    expect(f.W / f.H).toBeCloseTo(4 / 3, 2);
+    expect(f.ox).toBeLessThanOrEqual(600); expect(f.ox + f.W).toBeGreaterThanOrEqual(3000); // vehicle still inside
+  });
+  it("keeps the planned frame when the vehicle would not fit", () => {
+    const fr = { ox: 0, oy: 0, W: 4000, H: 3000 };
+    expect(engine.fitFrameToCanvas(fr, { x0: 100, y0: 100, x1: 3900, y1: 2000 }, { x0: 0, y0: 0, x1: 2000, y1: 1500 })).toBe(fr);
+  });
+});
+
+describe("outline registration (v5.2)", () => {
+  it("a cutout in the right place matches the original; a shifted one is caught", () => {
+    const w = 80, h = 60, rgb = new Uint8Array(w * h * 3);
+    for (let i = 0; i < w * h; i++) { rgb[i * 3] = (i * 37) % 256; rgb[i * 3 + 1] = (i * 91) % 256; rgb[i * 3 + 2] = (i * 13) % 256; }
+    const cut = (dx: number) => { const A = new Uint8Array(w * h * 4);
+      for (let y = 10; y < 50; y++) for (let x = 10; x < 70; x++) { const s = (y * w + Math.min(w - 1, x + dx)) * 3, o = (y * w + x) * 4; A[o] = rgb[s]; A[o + 1] = rgb[s + 1]; A[o + 2] = rgb[s + 2]; A[o + 3] = 255; }
+      return A; };
+    expect(engine.cutoutRegistration(cut(0), rgb, w, h).agreement).toBeGreaterThan(0.95);
+    expect(engine.cutoutRegistration(cut(7), rgb, w, h).agreement).toBeLessThan(0.5);
+  });
+});

@@ -488,3 +488,13 @@ export async function renderInteriors(form: FormData) {
   await audit("interior.render", tag, { studio, photos: ps.length });
   redirect(`/studio/galleries?studio=${studio}`);
 }
+
+/** $0: every generated-environment result rebuilt from Photoroom's stored image with the current engine. */
+export async function rebuildEnvironments() {
+  const d = await db();
+  const raws = await d.query<{ id: string }>("SELECT id FROM photo_versions WHERE provider = 'photoroom-environment-direct'");
+  const run = Date.now();
+  for (const r of raws) await enqueue(d, "photo.environment_recompose", { rawVersionId: r.id }, { key: `env_recompose:${r.id}:${run}`, maxAttempts: 1, priority: 2 });
+  await audit("environment.rebuild", "all", { count: raws.length });
+  redirect("/studio/report");
+}

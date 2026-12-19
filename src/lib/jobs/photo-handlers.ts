@@ -41,6 +41,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.style_test": (ctx) => runStyleTest(ctx),
   "photo.environment": (ctx) => runEnvironment(ctx),
   "photo.interior_outline": (ctx) => runInteriorOutline(ctx),
+  "photo.environment_recompose": (ctx) => runEnvironmentRecompose(ctx),
   "photo.interior_render": (ctx) => runInteriorRender(ctx),
   async "photo.classify"({ db, job }) {
     const { photoId } = job.payload as { photoId: string };
@@ -411,4 +412,30 @@ async function runInteriorRender({ db, job }: Ctx) {
     VALUES ($1, $2, 'composite', $3, 'interior-background', true, $4, $5, 'flagged')`,
     [versionId, photoId, rel(path.join(outDir, report.files.result)), JSON.stringify({ background, shotType: p.shot_type, profileVersion, galleryHorizon, engine: "interior-background-1.0" }), JSON.stringify(report)]);
   return { verdict: report.verdict, flags: report.flags };
+}
+
+
+/** $0: rebuilds a generated-environment result from Photoroom's stored environment image with the current engine and
+ *  the newest photography draft's framing (no call). The original vehicle pixels are restored as always. */
+async function runEnvironmentRecompose({ db, job }: Ctx) {
+  const { rawVersionId } = job.payload as { rawVersionId: string };
+  const raw = (await db.query<{ photo_id: string; path: string; params: { batchId?: string; environment: string; shadowStyle?: string } }>(
+    "SELECT photo_id, path, params FROM photo_versions WHERE id = $1 AND provider = 'photoroom-environment-direct'", [rawVersionId]))[0];
+  if (!raw || !ENVIRONMENTS[raw.params.environment]) throw new PermanentPhotoError("Environment image not found.");
+  const p = await photo(db, raw.photo_id);
+  const mask = (await db.query<{ path: string }>("SELECT path FROM masks WHERE photo_id = $1 AND provider = 'photoroom' ORDER BY created_at DESC LIMIT 1", [raw.photo_id]))[0];
+  if (!mask) throw new PermanentPhotoError("No outline for this photo.");
+  const prof = (await db.query<{ version: number; params: { framing?: Record<string, unknown> } }>(
+    "SELECT version, params FROM photo_profiles WHERE status IN ('draft', 'active') ORDER BY (status = 'draft') DESC, version DESC LIMIT 1"))[0];
+  const { paddedGeometry } = await import("@/lib/providers/photoroom");
+  const id = crypto.randomUUID(), dir = resultDir(raw.photo_id, id);
+  const c = await engineCall<{ file: string; flags: { code: string; severity: string; label: string }[]; frame: unknown; preservation: unknown; ms: number }>("composeOnProvided",
+    { originalPath: abs(p.original_path), maskPath: abs(mask.path), providedPath: abs(raw.path), padding: paddedGeometry(Number(p.width), Number(p.height)).padding, outDir: dir, frameOpts: prof?.params.framing ?? {} });
+  await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
+    VALUES ($1, $2, 'composite', $3, 'hybrid-photoroom-environment', true, $4, $5, 'flagged')`,
+    [id, raw.photo_id, rel(c.file), JSON.stringify({ ...raw.params, backgroundName: ENVIRONMENTS[raw.params.environment].label, profileVersion: prof?.version ?? null, rebuiltFrom: rawVersionId, engine: "v5.2" }),
+      JSON.stringify({ flags: [{ code: "sandbox_watermark", severity: "critical", label: "Made from a Photoroom sandbox result: test only, never deliverable" }, ...c.flags,
+        { code: "generated_environment", severity: "warning", label: "Generated environment: check for extra vehicles, distracting objects, unrealistic architecture and floor perspective" }],
+        verdict: "flagged", frame: c.frame, preservation: c.preservation, ms: c.ms })]);
+  return { versionId: id };
 }

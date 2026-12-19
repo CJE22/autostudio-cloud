@@ -1234,6 +1234,22 @@ export async function fromPadded({ originalPath, paddedPath, padding, outCutout,
 /** Live-trial analysis: vehicle/shadow split, change report for Photoroom's results, previews.
  *  Files: vehicle-mask.png, shadow-dark.png (+ .json when the shadow canvas is larger than the photo), edge-rgb.png,
  *  photoroom-hd-shadow-on-white.jpg, photoroom-native-studio-4x3.jpg, analysis.json. Nothing is generated. */
+/** Share of sampled interior cutout pixels (alpha 255, 4 px inside the outline) whose colour is within 24 of the
+ *  original at the same place. A correctly placed Photoroom cutout scores ~0.95 (watermark and matting excepted); a
+ *  misplaced one ~0.2. */
+export function cutoutRegistration(A, rgb, w, h) {
+  let n = 0, ok = 0;
+  const step = Math.max(1, Math.floor(Math.sqrt((w * h) / 120000)));
+  const solid = (x, y) => x >= 0 && y >= 0 && x < w && y < h && A[(y * w + x) * 4 + 3] >= 250;
+  for (let y = 4; y < h - 4; y += step) for (let x = 4; x < w - 4; x += step) {
+    if (!solid(x, y) || !solid(x - 4, y) || !solid(x + 4, y) || !solid(x, y - 4) || !solid(x, y + 4)) continue;
+    const i = y * w + x; n++;
+    const d = Math.max(Math.abs(A[i * 4] - rgb[i * 3]), Math.abs(A[i * 4 + 1] - rgb[i * 3 + 1]), Math.abs(A[i * 4 + 2] - rgb[i * 3 + 2]));
+    if (d <= 24) ok++;
+  }
+  return { agreement: n ? +(ok / n).toFixed(3) : 0, samples: n };
+}
+
 export async function analyzeLive({ originalPath, cutoutPath, nativePath, paddedPath, padding, outDir, corrections, refMaskPath, cutoutFromPadded = false, studioGray = [238, 238, 238] }) {
   fs.mkdirSync(outDir, { recursive: true });
   const img = await loadRgb(originalPath);
@@ -1243,6 +1259,13 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
   const am = await sharp(cutoutPath).metadata();
   if (am.width !== w || am.height !== h) { flag("geometry_changed", "critical", `Photoroom returned ${am.width}×${am.height} for a ${w}×${h} photo`); return report; }
   const A = await sharp(cutoutPath).ensureAlpha().raw().toBuffer();
+  // v5.2 registration: Photoroom's fully opaque cutout pixels must have the original photo's colours at the same
+  // place. If they do not, the outline is misplaced (wrong scale/offset) and nothing may be built from it.
+  report.registration = cutoutRegistration(A, rgb, w, h);
+  if (report.registration.agreement < 0.8) {
+    flag("outline_misaligned", "critical", `Photoroom's result does not line up with the photo (${Math.round(report.registration.agreement * 100)}% of its vehicle pixels match the original): no result built`);
+    return report;
+  }
   const base = splitCutout(A, w, h, rgb, w, h, 0, 0);
   report.split = base.stats;
   // the vehicle as Photoroom cut it out (same canvas as the photo)
@@ -1578,6 +1601,23 @@ export async function screenFiles({ originalPath, maskPath }) {
  * vehicle pixel (mask >= PROTECT) is copied from the original photo; edges blend the two. Framed like the studio
  * results (same framing options). Nothing on the vehicle is generated.
  */
+/** v5.2: a generated environment only exists where Photoroom drew it. The frame is moved (and, if it must, made
+ *  smaller with the same aspect) to stay inside it, so its edge rows are never repeated into stripes; the vehicle's
+ *  keep box must still fit with a 3% margin, otherwise the planned frame is kept (and flagged as before). */
+export function fitFrameToCanvas(frame, bbox, c) {
+  const cw = c.x1 - c.x0, ch = c.y1 - c.y0, aspect = frame.W / frame.H;
+  let W = frame.W, H = frame.H;
+  if (W > cw || H > ch) { const k = Math.min(cw / W, ch / H); W = Math.floor(W * k); H = Math.floor(W / aspect); }
+  const mx = Math.round(W * 0.03), my = Math.round(H * 0.03);
+  if (bbox.x1 - bbox.x0 + 2 * mx > W || bbox.y1 - bbox.y0 + 2 * my > H) return frame;
+  const cxF = frame.ox + frame.W / 2, cyF = frame.oy + frame.H / 2;
+  let ox = Math.round(cxF - W / 2), oy = Math.round(cyF - H / 2);
+  ox = clamp(ox, Math.max(c.x0, bbox.x1 + mx - W), Math.min(c.x1 - W, bbox.x0 - mx));
+  oy = clamp(oy, Math.max(c.y0, bbox.y1 + my - H), Math.min(c.y1 - H, bbox.y0 - my));
+  if (ox < c.x0 || oy < c.y0 || ox + W > c.x1 || oy + H > c.y1) return frame;
+  return { ...frame, ox, oy, W, H, fittedToCanvas: W !== frame.W || ox !== frame.ox || oy !== frame.oy };
+}
+
 export async function composeOnProvided({ originalPath, maskPath, providedPath, padding, outDir, frameOpts = {} }) {
   const t0 = Date.now();
   const img = await loadRgb(originalPath);
@@ -1593,7 +1633,7 @@ export async function composeOnProvided({ originalPath, maskPath, providedPath, 
   const cx = rescale ? Math.round(pl.ox / pl.scale) : pl.ox, cy = rescale ? Math.round(pl.oy / pl.scale) : pl.oy; // photo (0,0) on the canvas
   const geo = analyzeMask(alpha, rgb, w, h);
   if (geo.empty) throw new Error("The mask contains no vehicle.");
-  const frame = planFrame(geo, w, h, frameOpts);
+  const frame = fitFrameToCanvas(planFrame(geo, w, h, frameOpts), geo.bbox, { x0: -cx, y0: -cy, x1: PW - cx, y1: PH - cy });
   const { ox, oy, W, H } = frame;
   const out = new Uint8Array(W * H * 3);
   let preserved = 0, inFrame = 0, outsideCanvas = 0;

@@ -108,7 +108,7 @@ export async function runLiveTrial({ db, job, fetch: f }: Ctx): Promise<unknown>
       try {
         const rq = stepRequest(c.step, { width: Number(p.width), height: Number(p.height) }, (b as { shadow_style?: string }).shadow_style ?? "auto");
         c.fields = rq.fields; c.headers = rq.headers;
-        ({ png, headers } = await liveEdit(f, { fields: rq.fields, headers: rq.headers, image: fs.readFileSync(abs(p.original_path)), filename: p.original_name }));
+        ({ png, headers } = await liveEdit(f, { fields: rq.fields, headers: rq.headers, image: c.step === "hd_shadow_padded" ? await (await import("@/lib/providers/photoroom")).forPadded(fs.readFileSync(abs(p.original_path)), { width: Number(p.width), height: Number(p.height) }) : fs.readFileSync(abs(p.original_path)), filename: p.original_name }));
       } catch (e) {
         const msg = redact(e instanceof Error ? e.message : String(e));
         await recordUsage(db, { provider: "photoroom", operation: `live_trial.${c.step}`, ok: false, sandbox: false, units: 0, costUsd: 0, detail: msg, jobId: job.id });

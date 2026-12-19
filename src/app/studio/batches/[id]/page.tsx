@@ -33,7 +33,7 @@ export default async function Batch({ params, searchParams }: { params: Promise<
           <ul className="small">
             <li><b>{photos.length}</b> original photo(s), {mb.toFixed(1)} MB in total, sent as they are (full resolution).</li>
             <li>To: Photoroom (sdk.photoroom.com{b.operations.includes("edit_ai_shadow") ? " and image-api.photoroom.com" : ""}), <b>sandbox mode</b> (free, watermarked results).</li>
-            <li>For: {b.operations.includes("segment") && "a vehicle mask (outline) and the free local photo check"}{b.operations.includes("edit_ai_shadow") && "; and Photoroom's AI soft shadow on our empty gray studio, for comparison (the empty studio image is sent too)"}
+            <li>For: {b.operations.includes("segment") && (b.operations.includes("interior_outline") ? "Photoroom's default outline of each interior photo (one of two outlines; no exterior process runs on interior photos)" : "a vehicle mask (outline) and the free local photo check")}{b.operations.includes("edit_ai_shadow") && "; and Photoroom's AI soft shadow on our empty gray studio, for comparison (the empty studio image is sent too)"}
               {b.operations.some((o) => o.startsWith("shadow_style:")) && <>; and Photoroom&apos;s own AI shadow on flat gray in {b.operations.filter((o) => o.startsWith("shadow_style:")).length} documented styles per photo
                 ({b.operations.filter((o) => o.startsWith("shadow_style:")).map((o) => SHADOW_STYLES[o.slice(13)]?.label ?? o).join(" / ")}), to compare shadow softness, strength and direction (image-api.photoroom.com, sandbox)</>}.</li>
             <li>Up to <b>{b.calls_planned}</b> call(s). Free calls used today: {used} of 100. Calls beyond today&apos;s free allowance wait for the next day&apos;s (nothing is sent before then, never paid).</li>
@@ -41,6 +41,10 @@ export default async function Batch({ params, searchParams }: { params: Promise<
               (one per style: {b.operations.filter((o) => o.startsWith("style_test:")).map((o) => SHADOW_STYLES[o.slice(11)]?.label.split(":")[0] ?? o).join(" / ")}) for Photoroom HD background
               removal + Photoroom&apos;s own AI shadow with that documented setting, transparent, photo at 1:1 on a larger canvas (image-api.photoroom.com, sandbox). AutoStudio then builds
               every studio environment from each result locally. Watermarked: test only.</li>}
+            {b.operations.includes("interior_outline") && <li>Interior outline: Photoroom text-guided segmentation (documented preview feature, image-api.photoroom.com, sandbox) told to keep the
+              vehicle interior (dashboard, seats, pillars, headliner, screens, trunk...) and drop outside scenery, on the photo&apos;s own frame; 1 call per photo. No background, shadow,
+              relight or any other AI operation is requested. AutoStudio replaces a pixel only where both outlines agree it is outside the vehicle; everything else stays as photographed.
+              Results are watermarked tests and every replaced window needs your review.</li>}
             {b.operations.includes("full_test") && <li>Full pipeline test: the same request as live processing (HD background removal + Photoroom AI shadow,
               transparent, photo at 1:1 on a larger canvas), 1 call per photo; AutoStudio then builds its studio results from it locally. Watermarked: test only.</li>}
             {b.operations.some((o) => o.startsWith("environment:")) && <li>Photoroom AI Backgrounds (image-api.photoroom.com, sandbox): Photoroom generates an environment around the vehicle —{" "}
