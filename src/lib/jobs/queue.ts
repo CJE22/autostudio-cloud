@@ -14,6 +14,7 @@ export interface Job {
   progress: Record<string, unknown>;
   result: unknown;
   last_error: string | null;
+  created_at?: string | Date;
 }
 
 /** Queue work. With an idempotency key, the same work is queued only once; the existing job is returned instead. */

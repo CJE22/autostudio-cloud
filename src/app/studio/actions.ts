@@ -411,3 +411,15 @@ export async function harmonizeGallery(form: FormData) {
   await audit("gallery.harmonize", tag, { studio, target, photos: items.length });
   redirect(`/studio/galleries?studio=${studio}`);
 }
+
+/** Approved jobs that failed only because Photoroom could not be reached (no connection: nothing was sent and no free
+ *  call was counted) go back in the queue as the SAME jobs, so nothing is duplicated. Each job still checks its batch
+ *  approval and the daily/monthly free allowance when it runs. Timeouts are not resumed (a call may have arrived). */
+export async function resumeUnreachable() {
+  const d = await db();
+  const r = await d.query<{ id: number }>(`UPDATE jobs SET status = 'queued', attempts = 0, run_after = now(), finished_at = NULL,
+      last_error = 'resumed after Photoroom was unreachable' WHERE status = 'failed' AND last_error LIKE 'Could not reach Photoroom%'
+      AND last_error NOT ILIKE '%timeout%' AND last_error NOT ILIKE '%abort%' RETURNING id`);
+  await audit("jobs.resume_unreachable", "jobs", { count: r.length });
+  redirect("/studio/report");
+}

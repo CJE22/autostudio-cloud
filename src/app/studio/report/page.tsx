@@ -2,6 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { FLAWS } from "@/lib/photo/flaws";
 import { Badge, Card, Empty, Page } from "../../ui";
+import { resumeUnreachable } from "../actions";
 
 export default async function Report() {
   const d = await db();
@@ -41,6 +42,10 @@ export default async function Report() {
           {flawCounts.size ? <table><tbody>{[...flawCounts.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => <tr key={k}><td className="small">{labels[k] ?? k}</td><td>{n}</td></tr>)}</tbody></table> : <Empty>No reviews yet.</Empty>}
         </Card>
         <Card title="Failed jobs">
+          {fails.some((f) => String(f.last_error).startsWith("Could not reach Photoroom")) && (
+            <form action={resumeUnreachable} className="small" style={{ marginBottom: 8 }}>
+              <button title="Same approved jobs, not new ones: nothing was sent when the connection failed, and no free call was counted">Resume approved jobs that could not reach Photoroom</button>
+            </form>)}
           {fails.length ? <table><tbody>{fails.map((f, i) => <tr key={i}><td className="small">{f.kind}</td><td className="small">{f.last_error}</td><td>{f.n}</td></tr>)}</tbody></table> : <Empty>No failed jobs.</Empty>}
         </Card>
       </div>

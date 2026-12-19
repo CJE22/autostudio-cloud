@@ -30,3 +30,22 @@ describe("gallery retake angles", () => {
     expect(r.map((x) => x.code)).toEqual(["retake_angles", "consistent"]);
   });
 });
+
+describe("network failures", () => {
+  it("only connection failures are treated as unreachable, never timeouts", async () => {
+    const { isUnreachable } = await import("@/lib/jobs/runner");
+    expect(isUnreachable(new Error("Could not reach Photoroom: fetch failed"))).toBe(true);
+    expect(isUnreachable(new Error("Could not reach Photoroom: The operation was aborted due to timeout"))).toBe(false);
+    expect(isUnreachable(new Error("Photoroom answered HTTP 400"))).toBe(false);
+  });
+});
+
+describe("framing relative to each angle's own limit", () => {
+  it("a narrow straight rear view at the height limit is consistent with wide side views", async () => {
+    const { checkGallery } = await import("@/lib/photo/gallery");
+    const m = (w: number, h: number) => ({ width: w, height: h, ground: 0.86, horizon: 0.5, left: 0.1, right: 0.1, top: 0.2 });
+    const it = (w: number, h: number, a: string) => ({ m: m(w, h), studio: "a", shadowStyle: "x", angle: a });
+    expect(checkGallery([it(0.82, 0.34, "side"), it(0.74, 0.74, "rear"), it(0.86, 0.7, "front")]).map((c) => c.code)).toEqual(["consistent"]);
+    expect(checkGallery([it(0.82, 0.34, "side"), it(0.6, 0.4, "loose 3/4"), it(0.86, 0.7, "front")]).map((c) => c.code)).toEqual(["size_varies"]);
+  });
+});

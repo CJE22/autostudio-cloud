@@ -7,6 +7,12 @@ import { claim, fail, recoverStale, succeed } from "@/lib/jobs/queue";
 import { HANDLERS, PermanentError } from "@/lib/jobs/handlers";
 import { BudgetError } from "@/lib/spend";
 
+/** A network failure before any answer from the provider ("fetch failed", DNS, connection refused/reset). */
+export function isUnreachable(e: unknown): boolean {
+  const m = e instanceof Error ? e.message : String(e);
+  return /^Could not reach /.test(m) && !/timeout|aborted/i.test(m);
+}
+
 export async function runOnce(db: Db, worker: string, f: typeof fetch = fetch): Promise<boolean> {
   const job = await claim(db, worker);
   if (!job) return false;
@@ -19,6 +25,13 @@ export async function runOnce(db: Db, worker: string, f: typeof fetch = fetch): 
       // free daily sandbox allowance used up: nothing was sent; the approved call waits for tomorrow's free allowance
       await db.query("UPDATE jobs SET status = 'queued', attempts = GREATEST(attempts - 1, 0), run_after = $2, locked_at = NULL, locked_by = NULL, last_error = $3 WHERE id = $1",
         [job.id, e.waitUntil.toISOString(), e.message]);
+      return true;
+    }
+    if (isUnreachable(e) && Date.now() - new Date(job.created_at ?? Date.now()).getTime() < 3 * 86400_000) {
+      // no connection (PC asleep, network down): nothing reached Photoroom and no call was counted; the approved job
+      // waits 10 minutes and tries again without using up an attempt (up to 3 days after it was queued)
+      await db.query("UPDATE jobs SET status = 'queued', attempts = GREATEST(attempts - 1, 0), run_after = now() + interval '10 minutes', locked_at = NULL, locked_by = NULL, last_error = $2 WHERE id = $1",
+        [job.id, e instanceof Error ? e.message.slice(0, 500) : String(e)]);
       return true;
     }
     // budget and permanent problems are not retried automatically: they need a decision from you

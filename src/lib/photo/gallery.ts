@@ -11,7 +11,7 @@ export interface GalleryItem { photoId: string; name: string; angle: string; ver
 export interface GalleryCheck { code: string; severity: "warning" | "info"; text: string }
 
 const stats = (xs: number[]) => { const n = xs.length, mean = xs.reduce((a, b) => a + b, 0) / Math.max(1, n);
-  return { mean, spread: n ? Math.max(...xs) - Math.min(...xs) : 0 }; };
+  return { mean, max: n ? Math.max(...xs) : 0, spread: n ? Math.max(...xs) - Math.min(...xs) : 0 }; };
 
 /** Pure (tested): consistency findings for one set rendered in one studio. */
 export function checkGallery(items: Pick<GalleryItem, "m" | "studio" | "shadowStyle" | "angle">[]): GalleryCheck[] {
@@ -27,11 +27,15 @@ export function checkGallery(items: Pick<GalleryItem, "m" | "studio" | "shadowSt
   const g = stats(ok.map((i) => i.m!.ground)), hz = stats(ok.map((i) => i.m!.horizon));
   if (g.spread > 0.04) out.push({ code: "ground_varies", severity: "warning", text: `The floor line (tyres) moves ${Math.round(g.spread * 100)}% of the height between angles: the set looks like different camera heights.` });
   if (hz.spread > 0.04) out.push({ code: "horizon_varies", severity: "warning", text: `The studio horizon moves ${Math.round(hz.spread * 100)}% of the height between angles.` });
-  // a side view is naturally lower than a front 3/4 view: compare how much of the WIDTH each angle fills (framing),
-  // not the height (that difference is real perspective and is kept)
-  // an angle already at the headroom limit (a tall rear or front view) cannot be widened without cropping: excluded
-  const wide = ok.filter((i) => i.m!.height < 0.74), wd = stats(wide.map((i) => i.m!.width));
-  if (wide.length >= 2 && wd.spread > 0.1) out.push({ code: "size_varies", severity: "warning", text: `Vehicle fills ${Math.round(Math.min(...wide.map((i) => i.m!.width)) * 100)}–${Math.round(Math.max(...wide.map((i) => i.m!.width)) * 100)}% of the width between angles: framing is not consistent.` });
+  // framing (v5.2): each angle is framed to ITS OWN limit: the width target for long views (side, 3/4) or the height
+  // limit for tall narrow views (straight front/rear). Different percentages are natural; what must match is how close
+  // each angle sits to its own limit. Equal width shares are never forced (that would crop or distort).
+  const reach = (m: NonNullable<GalleryItem["m"]>) => Math.max(m.width / 0.86, m.height / 0.74);
+  const fr = stats(ok.map((i) => reach(i.m!)));
+  if (fr.spread > 0.12) {
+    const loose = ok.filter((i) => reach(i.m!) < fr.max - 0.12).map((i) => i.angle);
+    out.push({ code: "size_varies", severity: "warning", text: `Framing is looser on ${loose.length} angle(s) (${loose.join(", ")}) than the rest of the set, relative to each angle's own natural size limit.` });
+  }
   const tight = ok.filter((i) => Math.min(i.m!.left, i.m!.right) < 0.04 || i.m!.top < 0.05);
   if (tight.length) out.push({ code: "tight_margin", severity: "warning", text: `${tight.length} angle(s) have less than 4% side margin or 5% headroom (${tight.map((i) => i.angle).join(", ")}).` });
   if (!out.some((c) => c.code !== "retake_angles")) out.push({ code: "consistent", severity: "info", text: "Floor line, horizon, size, studio and shadow are consistent across the set." });
