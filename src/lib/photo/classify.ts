@@ -41,7 +41,7 @@ const NAME_RULES: [RegExp, ShotType][] = [
 
 export function fromName(name: string): Suggestion | null {
   const base = name.replace(/\.[a-z0-9]+$/i, "").replace(/[_]+/g, " ");
-  for (const [re, type] of NAME_RULES) if (re.test(base)) return { type, confidence: type === "exterior" ? 0.7 : 0.85, reason: `file name mentions "${base.match(re)?.[0]}"` };
+  for (const [re, type] of NAME_RULES) if (re.test(base)) return { type, confidence: type === "exterior" ? 0.6 : 0.85, reason: `file name mentions "${base.match(re)?.[0]}"` };
   return null;
 }
 

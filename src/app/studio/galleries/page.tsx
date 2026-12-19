@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
-import { checkGallery, galleries, galleryItems } from "@/lib/photo/gallery";
+import { checkGallery, galleries, galleryInteriors, galleryItems } from "@/lib/photo/gallery";
+import { CONFIDENT, SHOT_LABELS, SHOT_TYPES } from "@/lib/photo/classify";
 import { Badge, Card, Empty, Page } from "../../ui";
-import { harmonizeGallery } from "../actions";
+import { harmonizeGallery, prepareInteriorBatch, renderInteriors, setShotTypes } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -16,13 +17,16 @@ export default async function Galleries({ searchParams }: { searchParams: Promis
   const d = await db();
   const tags = await galleries(d);
   return (
-    <Page title="Complete vehicle sets" sub="Every angle of the same vehicle in one studio. A professional gallery keeps the floor, horizon, camera-height impression, size and shadow the same across angles.">
+    <Page title="Complete vehicle sets" sub="Every exterior angle and interior view of the same vehicle in one studio. Exteriors keep the floor, horizon, camera-height impression, framing and shadow consistent; interiors keep every vehicle pixel and only show the same studio through the glass and openings.">
       <p className="small">Studio: {STUDIOS.map((s) => <Link key={s} href={`?studio=${s}${version ? `&v=${version}` : ""}`} style={{ marginRight: 10, fontWeight: s === studio ? 700 : 400 }}>{s}</Link>)}
         {" · "}Version: <Link href={`?studio=${studio}`}>newest</Link>{[5, 6].map((v) => <Link key={v} href={`?studio=${studio}&v=${v}`} style={{ marginLeft: 8 }}>v{v}</Link>)}</p>
       {!tags.length && <Empty>No complete sets in the library yet.</Empty>}
       {await Promise.all(tags.map(async (t) => {
         const items = await galleryItems(d, t, studio, version);
         const checks = checkGallery(items);
+        const inter = await galleryInteriors(d, t, studio);
+        const unconfirmed = inter.filter((i) => i.source !== "manual");
+        const ready = inter.filter((i) => i.source === "manual" && i.shotType && i.shotType !== "exterior");
         return (
           <Card key={t} title={`${t.replace("gallery:", "")} · ${items.length} angle(s)`}>
             <form action={harmonizeGallery} className="small" style={{ marginBottom: 6 }}><input type="hidden" name="tag" value={t} /><input type="hidden" name="studio" value={studio} />
@@ -37,6 +41,41 @@ export default async function Galleries({ searchParams }: { searchParams: Promis
                   {i.m && <div className="muted">width {Math.round(i.m.width * 100)}% · height {Math.round(i.m.height * 100)}% · floor at {Math.round(i.m.ground * 100)}% · horizon {Math.round(i.m.horizon * 100)}%</div>}
                 </div>))}
             </div>
+            {inter.length > 0 && (<>
+              <h3 style={{ marginTop: 14 }}>Interior, engine, cargo and details · {inter.length} photo(s)</h3>
+              {unconfirmed.length > 0 && (
+                <form action={setShotTypes} className="small" style={{ margin: "6px 0" }}>
+                  <input type="hidden" name="tag" value={t} />
+                  <p>{unconfirmed.length} photo type(s) are AutoStudio's suggestions. Nothing is processed until you confirm them (a wrong type could send an interior through the exterior process).</p>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 8 }}>
+                    {unconfirmed.map((i) => (
+                      <label key={i.photoId} className="small" style={{ display: "block" }}>
+                        <img src={`/api/files/${i.originalPath}?w=360`} alt="" style={{ width: "100%" }} />
+                        <Link href={`/studio/photos/${i.photoId}`}>{i.name.slice(0, 48)}</Link><br />
+                        <select name={`type:${i.photoId}`} defaultValue={i.shotType ?? "exterior"}>{SHOT_TYPES.map((x) => <option key={x} value={x}>{SHOT_LABELS[x]}</option>)}</select>
+                        <span className="muted"> {Math.round((i.confidence ?? 0) * 100)}%{(i.confidence ?? 0) < CONFIDENT ? " · check" : ""}</span>
+                      </label>))}
+                  </div>
+                  <button style={{ marginTop: 6 }}>Confirm these photo types</button>
+                </form>)}
+              {ready.length > 0 && (
+                <div className="row small" style={{ gap: 8, flexWrap: "wrap", margin: "6px 0" }}>
+                  <form action={prepareInteriorBatch}>{ready.map((i) => <input key={i.photoId} type="hidden" name="photo" value={i.photoId} />)}
+                    <button title="Creates a batch that waits for your approval: two outlines per interior photo (Photoroom sandbox, free). Close-ups are included but never edited.">Prepare interior outline batch for approval</button></form>
+                  <form action={renderInteriors}><input type="hidden" name="tag" value={t} /><input type="hidden" name="studio" value={studio} />
+                    <button title="Local, $0: uses outlines already received">Render interiors in {studio} ($0)</button></form>
+                </div>)}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 8 }}>
+                {inter.filter((i) => i.source === "manual").map((i) => (
+                  <div key={i.photoId} className="small">
+                    {i.path ? <a href={`/api/files/${i.path}`}><img src={`/api/files/${i.path}?w=520`} alt={i.name} style={{ width: "100%" }} /></a>
+                      : <img src={`/api/files/${i.originalPath}?w=520`} alt={i.name} style={{ width: "100%", opacity: 0.6 }} title="Original (no interior result yet)" />}
+                    <div><Link href={`/studio/photos/${i.photoId}`}>{SHOT_LABELS[i.shotType as keyof typeof SHOT_LABELS] ?? i.shotType}</Link>
+                      {i.verdict && <> · <Badge tone={i.verdict === "unchanged" ? "ok" : i.verdict === "failed_preservation" ? "bad" : "warn"}>{i.verdict}</Badge></>}</div>
+                    {i.outsideShare !== null && <div className="muted">replaced {Math.round(i.outsideShare * 1000) / 10}% (surroundings only){i.flags.length ? ` · ${i.flags.join(", ")}` : ""}</div>}
+                  </div>))}
+              </div>
+            </>)}
           </Card>);
       }))}
     </Page>);

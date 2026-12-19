@@ -335,3 +335,23 @@ describe("independent outline completeness (missing parts)", () => {
     expect(r.parts[0].box[0]).toBeGreaterThanOrEqual(803);
   });
 });
+
+describe("interior photos never go through the exterior process", () => {
+  it("refuses exterior-only jobs for an interior or unconfirmed photo, nothing is sent", async () => {
+    const { jpg } = await makeCar();
+    const sent: string[] = [];
+    const f = (async (u: string) => { sent.push(String(u)); throw new Error("must not be called"); }) as unknown as typeof fetch;
+    const inside = await addPhoto(db, { buf: Buffer.concat([jpg, Buffer.from("i")]), name: "dash.jpg", basis: "own_photos", shotType: "dashboard" });
+    const guess = await addPhoto(db, { buf: Buffer.concat([jpg, Buffer.from("g")]), name: "IMG_0001.jpg", basis: "own_photos" });
+    while (await runOnce(db, "t", f)) { /* automatic suggestion first */ }
+    await db.query("UPDATE photos SET shot_type = 'exterior', shot_type_source = 'auto', shot_type_confidence = 0.55 WHERE id = $1", [guess.id]);
+    for (const [id, msg] of [[inside.id, /never applied/], [guess.id, /not confirmed/]] as const) {
+      const j = await enqueue(db, "photo.sandbox_full", { batchId: "00000000-0000-0000-0000-000000000000", photoId: id }, { key: `guard:${id}`, maxAttempts: 1 });
+      while (await runOnce(db, "t", f)) { /* run queue */ }
+      const r = (await db.query<{ status: string; last_error: string }>("SELECT status, last_error FROM jobs WHERE id = $1", [j.job.id]))[0];
+      expect(r.status).toBe("failed");
+      expect(r.last_error).toMatch(msg);
+    }
+    expect(sent).toEqual([]);
+  });
+});

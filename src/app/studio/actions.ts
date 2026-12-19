@@ -458,3 +458,31 @@ export async function prepareInteriorBatch(form: FormData) {
   await audit("batch.prepared", r[0].id, { photos: ok.length, calls, kind: "interior_test", skipped });
   redirect(`/studio/batches/${r[0].id}`);
 }
+
+/** Photo types for a whole vehicle set at once (your confirmation): one select per photo, saved as set by you. */
+export async function setShotTypes(form: FormData) {
+  const { SHOT_TYPES } = await import("@/lib/photo/classify");
+  const d = await db();
+  let n = 0;
+  for (const [k, v] of form.entries()) {
+    const m = /^type:([0-9a-f-]{36})$/.exec(k); const t = String(v);
+    if (!m || !(SHOT_TYPES as readonly string[]).includes(t)) continue;
+    await d.query("UPDATE photos SET shot_type = $2, shot_type_source = 'manual', shot_type_confidence = 1, shot_type_reason = 'confirmed by you' WHERE id = $1", [m[1], t]);
+    n++;
+  }
+  await audit("photo.shot_types", String(form.get("tag") ?? ""), { count: n });
+  revalidatePath("/studio/galleries");
+}
+
+/** $0: re-renders the set's interior photos that already have outlines, in this studio. */
+export async function renderInteriors(form: FormData) {
+  const tag = String(form.get("tag")), studio = String(form.get("studio"));
+  if (!/^gallery:[a-z0-9-]+$/.test(tag) || !/^[a-z0-9-]+$/.test(studio)) throw new Error("Invalid set.");
+  const { queueInteriorRenders } = await import("@/lib/jobs/photo-handlers");
+  const d = await db();
+  const ps = await d.query<{ id: string }>(`SELECT DISTINCT p.id FROM photos p JOIN masks m ON m.photo_id = p.id AND m.provider IN ('photoroom', 'photoroom-interior')
+    WHERE $1 = ANY(p.tags) AND p.shot_type IS NOT NULL AND p.shot_type <> 'exterior' AND p.shot_type_source = 'manual'`, [tag]);
+  for (const p of ps) await queueInteriorRenders(d, p.id, [studio]);
+  await audit("interior.render", tag, { studio, photos: ps.length });
+  redirect(`/studio/galleries?studio=${studio}`);
+}
