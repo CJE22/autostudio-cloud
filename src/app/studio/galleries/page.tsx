@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { checkGallery, galleries, galleryInteriors, galleryItems } from "@/lib/photo/gallery";
 import { CONFIDENT, SHOT_LABELS, SHOT_TYPES } from "@/lib/photo/classify";
 import { Badge, Card, Empty, Page } from "../../ui";
-import { applyReviewedLabels, harmonizeGallery, prepareInteriorBatch, renderInteriors, setConsistentEnvironment, setShotTypes, triageAll } from "../actions";
+import { applyReviewedLabels, harmonizeGallery, prepareGalleryTest, prepareInteriorBatch, renderInteriors, setConsistentEnvironment, setShotTypes, triageAll } from "../actions";
 import { TRIAGE_LABEL, type TriageDecision } from "@/lib/photo/triage";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +43,8 @@ export default async function Galleries({ searchParams }: { searchParams: Promis
               <button title="Local, $0: same studio horizon height for every angle (75% toward the set's median; part of each camera's own height is kept)">Harmonize this set in {studio} ($0)</button></form>
             {unconfirmed.length + items.filter((i) => (i as { source?: string }).source !== "manual").length > 0 && <form action={applyReviewedLabels} className="small" style={{ marginBottom: 6 }}><input type="hidden" name="gallery" value={t.replace("gallery:", "")} />
               <button title="Uses the photo types reviewed by eye for the test library (fixtures/holdout-sets.json); unlabelled photos stay for you">Apply reviewed photo types (test galleries)</button></form>}
+            <form action={prepareGalleryTest} className="small" style={{ marginBottom: 6 }}><input type="hidden" name="gallery" value={t.replace("gallery:", "")} />
+              <button title="Two batches waiting for your approval: exterior + mixed views (full pipeline) and interior views that can show outside surroundings. Close-ups are never sent.">Prepare complete-gallery test batches</button></form>
             <ul className="small">{checks.map((c) => <li key={c.code}><Badge tone={c.severity === "warning" ? "warn" : "ok"}>{c.severity}</Badge> {c.text}</li>)}</ul>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 8 }}>
               {items.map((i) => (

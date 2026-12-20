@@ -660,3 +660,35 @@ export async function applyReviewedLabels(form: FormData) {
   await audit("gallery.labels_applied", slug, { count: n });
   redirect("/studio/galleries");
 }
+
+/** Complete-gallery workflow test: two batches waiting for your approval - (1) the exterior and mixed views (full
+ *  pipeline), (2) the interior views that can show outside surroundings (dashboard, seats, door panels, cargo,
+ *  sunroof). Close-ups and details are never sent: they are returned unchanged. */
+export async function prepareGalleryTest(form: FormData) {
+  const slug = String(form.get("gallery") ?? "");
+  const d = await db();
+  const rows = await d.query<PhotoRow & { shot_type: string | null; shot_type_source: string | null }>(
+    "SELECT * FROM photos WHERE $1 = ANY(tags) AND shot_type_source = 'manual'", [`gallery:${slug}`]);
+  const allowed: typeof rows = [];
+  for (const p of rows) if ((await externalAllowed(d, p)).ok && p.screening?.verdict !== "retake") allowed.push(p);
+  const ext = allowed.filter((p) => p.shot_type === "exterior" || p.shot_type === "mixed");
+  const INT = ["dashboard", "seats_front", "seats_rear", "door_panel", "cargo", "sunroof"];
+  const int = allowed.filter((p) => INT.includes(p.shot_type ?? ""));
+  const masks = await d.query<{ photo_id: string; provider: string }>("SELECT photo_id, provider FROM masks WHERE photo_id = ANY($1::uuid[])", [allowed.map((p) => p.id)]);
+  const has = (id: string, prov: string) => masks.some((m) => m.photo_id === id && m.provider === prov);
+  const made: string[] = [];
+  if (ext.length) {
+    const calls = ext.reduce((n, p) => n + (has(p.id, "photoroom") ? 0 : 1) + 1, 0);
+    const r = await d.query<{ id: string }>("INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id",
+      [ext.map((p) => p.id), ["segment", "full_test"], calls, photoroomIsSandbox()]);
+    made.push(r[0].id);
+  }
+  if (int.length) {
+    const calls = int.reduce((n, p) => n + (has(p.id, "photoroom") ? 0 : 1) + (has(p.id, "photoroom-interior") ? 0 : 1), 0);
+    const r = await d.query<{ id: string }>("INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id",
+      [int.map((p) => p.id), ["segment", "interior_outline"], calls, photoroomIsSandbox()]);
+    made.push(r[0].id);
+  }
+  await audit("batch.prepared", slug, { kind: "gallery_test", batches: made, exterior: ext.length, interior: int.length });
+  redirect(made.length ? `/studio/batches/${made[0]}` : "/studio/galleries");
+}
