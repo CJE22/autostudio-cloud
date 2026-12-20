@@ -20,6 +20,7 @@ export const SIGLIP = {
 /** Several descriptions per type; their embeddings are averaged. */
 export const PROMPTS = {
   exterior: ["a photo of the outside of a car", "a car parked in a showroom, seen from outside", "the exterior of an SUV from the front, side or rear", "a full view of a car's body and wheels"],
+  mixed: ["a car seen from outside with its doors open showing the interior", "an SUV seen from behind with the tailgate open showing the trunk", "a car with the hood open seen from the front", "the interior of a car seen through its open door from outside"],
   dashboard: ["a photo of a car dashboard and windshield from inside", "the cockpit of a car with steering wheel and dashboard", "inside a car looking forward through the windshield"],
   seats_front: ["the front seats of a car", "a car's driver seat and passenger seat", "a headrest of a car seat"],
   seats_rear: ["the rear seats of a car", "the back seat row of a car", "the second row seats inside a car"],

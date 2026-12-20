@@ -198,6 +198,9 @@ export async function assertExterior(db: Db, photoId: string | undefined): Promi
     "SELECT shot_type, shot_type_source, shot_type_confidence FROM photos WHERE id = $1", [photoId]))[0];
   if (!p) return;
   const { typeSettled } = await import("@/lib/photo/classify");
+  // mixed views go through the exterior process only when YOU confirmed the type (never on an automatic suggestion);
+  // the engine then keeps everything enclosed by the outline (interior seen through openings) as original pixels
+  if (p.shot_type === "mixed") { if (p.shot_type_source !== "manual") throw new PermanentPhotoError("Mixed view (open door/tailgate/hood): confirm the type yourself first. Nothing was sent."); return; }
   if (p.shot_type && p.shot_type !== "exterior") throw new PermanentPhotoError(`This is a ${p.shot_type} photo: the exterior extraction is never applied to it (interior process only). Nothing was sent.`);
   if (!typeSettled(p)) throw new PermanentPhotoError("The photo type is not confirmed yet: confirm it is an exterior photo first. Nothing was sent.");
 }

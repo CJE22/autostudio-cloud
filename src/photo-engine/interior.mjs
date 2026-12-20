@@ -23,6 +23,7 @@ export const INTERIOR_ENGINE = "interior-background-1.3";
 /** Photo types (shot types). Exterior photos use the exterior studio process; every other type uses this engine. */
 export const SHOT_TYPES = {
   exterior: "Exterior",
+  mixed: "Mixed view (door, tailgate or hood open)",
   dashboard: "Dashboard / cockpit",
   seats_front: "Front seats",
   seats_rear: "Rear seats",

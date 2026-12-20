@@ -164,7 +164,10 @@ export async function prepareLiveTrialBatch(form: FormData) {
   if (ids.length * ops.length > LIVE_TRIAL_MAX_CALLS) throw new Error(`A live-trial batch uses at most ${LIVE_TRIAL_MAX_CALLS} free images (${ops.length} per photo).`);
   const d = await db();
   const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
-  for (const p of photos) if (!(await externalAllowed(d, p)).ok && !skipByTriage(p)) throw new Error(`${p.original_name} may not be sent to an outside service.`);
+  for (const p of photos) {
+    if (!(await externalAllowed(d, p)).ok) throw new Error(`${p.original_name} may not be sent to an outside service.`);
+    if (skipByTriage(p)) throw new Error(`${p.original_name}: the inventory triage says it needs no editing (${p.triage?.reason ?? p.triage?.decision}).`);
+  }
   // paid/free-trial credits only for photos that passed the free photo check
   for (const p of photos as (PhotoRow & { screening?: { verdict?: string; issues?: { label: string; severity: string }[] } | null })[]) {
     if (!p.screening) throw new Error(`${p.original_name} has not had the free photo check yet (it needs a free sandbox outline first).`);
@@ -464,9 +467,9 @@ export async function prepareInteriorBatch(form: FormData) {
     "SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
   const ok: string[] = [], skipped: string[] = [];
   for (const p of photos) {
-    if (!p.shot_type || p.shot_type === "exterior" || !typeSettled(p)) { skipped.push(p.original_name); continue; }
+    if (!p.shot_type || p.shot_type === "exterior" || p.shot_type === "mixed" || !typeSettled(p)) { skipped.push(p.original_name); continue; }
     if (["instrument_cluster", "infotainment", "engine", "detail"].includes(p.shot_type)) { skipped.push(p.original_name); continue; } // close-ups are never edited: no calls
-    if (!(await externalAllowed(d, p)).ok && !skipByTriage(p)) { skipped.push(p.original_name); continue; }
+    if (!(await externalAllowed(d, p)).ok || skipByTriage(p)) { skipped.push(p.original_name); continue; }
     ok.push(p.id);
   }
   if (!ok.length) throw new Error("None of the selected photos is a confirmed interior photo allowed for outside services.");
@@ -637,4 +640,23 @@ export async function resumeThrottled() {
   const r = await d.query("UPDATE jobs SET status = 'queued', attempts = 0, run_after = $1, finished_at = NULL WHERE status = 'failed' AND last_error LIKE '%HTTP 429%' RETURNING id", [until]);
   await audit("jobs.resume_throttled", "photoroom", { count: r.length, until });
   redirect("/studio/report");
+}
+
+/** Applies the types I reviewed by eye (fixtures/holdout-sets.json "truth") to one complete gallery, as confirmed
+ *  types, so the whole gallery can go through the workflow. Unlabelled photos are left for you. */
+export async function applyReviewedLabels(form: FormData) {
+  const slug = String(form.get("gallery") ?? "");
+  const fs = await import("node:fs"), path = await import("node:path");
+  const truth: Record<string, string> = JSON.parse(fs.readFileSync(path.join(process.cwd(), "fixtures", "holdout-sets.json"), "utf8")).truth ?? {};
+  const d = await db();
+  const rows = await d.query<{ id: string; original_name: string }>("SELECT id, original_name FROM photos WHERE $1 = ANY(tags)", [`gallery:${slug}`]);
+  let n = 0;
+  for (const r of rows) {
+    const t = truth[r.original_name]; if (!t) continue;
+    await d.query("UPDATE photos SET shot_type = $2, shot_type_source = 'manual', shot_type_confidence = 1, shot_type_reason = 'reviewed by eye (gallery test)' WHERE id = $1", [r.id, t]);
+    await enqueue(d, "photo.triage", { photoId: r.id }, { key: `triage:${r.id}:${Date.now()}`, maxAttempts: 2, priority: 7 });
+    n++;
+  }
+  await audit("gallery.labels_applied", slug, { count: n });
+  redirect("/studio/galleries");
 }

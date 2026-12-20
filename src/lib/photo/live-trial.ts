@@ -198,7 +198,7 @@ export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
   const rep = await engineCall<Record<string, unknown> & { flags: { severity: string }[] }>("analyzeLive", {
     originalPath: abs(p.original_path), cutoutPath: cutPath, nativePath: nat ? abs(nat.path) : undefined, cutoutFromPadded: derived,
     paddedPath: pad ? abs(pad.path) : undefined, padding: pad ? Number(pad.params.fields?.padding ?? 0) : undefined, outDir: aDir,
-    corrections: corrections ?? {}, refMaskPath: sb ? abs(sb.path) : undefined });
+    corrections: corrections ?? {}, refMaskPath: sb ? abs(sb.path) : undefined, protectOpenings: (p as { shot_type?: string }).shot_type === "mixed" });
   if (fs.existsSync(path.join(aDir, "missing-parts.jpg"))) (rep as Record<string, unknown>).missingPartsPath = rel(path.join(aDir, "missing-parts.jpg"));
   const applied = { glass: !!(rep as { glass?: { applied?: boolean } }).glass?.applied, ground: !!(rep as { fringe?: { applied?: boolean } }).fringe?.applied };
   await db.query("UPDATE photo_versions SET checks = $2, review = 'flagged' WHERE id = ANY($1::uuid[])", [[cut?.id, nat?.id, pad?.id].filter(Boolean), JSON.stringify(rep)]);

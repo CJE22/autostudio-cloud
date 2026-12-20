@@ -1216,6 +1216,17 @@ export function paddedPlacement(w, h, outW, outH, p) {
   return { scale: s, ox: Math.round((outW - w * s) / 2), oy: Math.round((outH - h * s) / 2) };
 }
 
+/** Sets every non-vehicle pixel that cannot be reached from the photo border to vehicle (255). Returns the count. */
+export function fillEnclosedHoles(v, w, h) {
+  const seen = new Uint8Array(w * h), q = new Int32Array(w * h); let qh = 0, qt = 0;
+  const push = (i) => { if (!seen[i] && v[i] < 128) { seen[i] = 1; q[qt++] = i; } };
+  for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+  while (qh < qt) { const i = q[qh++], x = i % w; if (x > 0) push(i - 1); if (x < w - 1) push(i + 1); if (i >= w) push(i - w); if (i < w * (h - 1)) push(i + w); }
+  let n = 0; for (let i = 0; i < w * h; i++) if (v[i] < 128 && !seen[i]) { v[i] = 255; n++; }
+  return n;
+}
+
 /** Mask pixels in the lowest 15% of the vehicle that lie beyond the body's sides (measured at 55-75% of its height). */
 export function groundObject(v, w, h) {
   let x0 = w, x1 = -1, y0 = h, y1 = -1;
@@ -1370,7 +1381,7 @@ export function cutoutRegistration(A, rgb, w, h) {
   return { agreement: n ? +(ok / n).toFixed(3) : 0, samples: n };
 }
 
-export async function analyzeLive({ originalPath, cutoutPath, nativePath, paddedPath, padding, outDir, corrections, refMaskPath, cutoutFromPadded = false, studioGray = [238, 238, 238] }) {
+export async function analyzeLive({ originalPath, cutoutPath, nativePath, paddedPath, padding, outDir, corrections, refMaskPath, cutoutFromPadded = false, studioGray = [238, 238, 238], protectOpenings = false }) {
   fs.mkdirSync(outDir, { recursive: true });
   const img = await loadRgb(originalPath);
   const { w, h, rgb } = img;
@@ -1545,6 +1556,14 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
   const A3 = new Uint8Array(w * h * 3); for (let i = 0; i < w * h; i++) { A3[i * 3] = A[i * 4]; A3[i * 3 + 1] = A[i * 4 + 1]; A3[i * 3 + 2] = A[i * 4 + 2]; }
   report.changes = { photoroomCutout: classifyChanges(A3, rgb, w, h, v, edgeBand) };
   const save1 = (buf, name, ww, hh) => sharp(Buffer.from(buf.buffer, buf.byteOffset, buf.length), { raw: { width: ww, height: hh, channels: 1 } }).png().toFile(path.join(outDir, name));
+  // mixed views (doors, tailgate or hood open; interior seen from outside): everything enclosed by the vehicle's
+  // outline is kept as original pixels - seats, trim and cargo seen through an opening are never replaced, even where
+  // the outline left them out. The old surroundings seen through glass may then stay as they are (flagged).
+  if (protectOpenings) {
+    const filled = fillEnclosedHoles(v, w, h);
+    report.openingsProtected = filled;
+    flag("openings_protected", "warning", `Mixed view: ${filled} px enclosed by the vehicle outline kept as original (interior seen through openings protected; surroundings seen through glass may remain)`);
+  }
   await save1(v, "vehicle-mask.png", w, h);
   await save1(vehV3, "vehicle-mask-v3.png", w, h); // before the ground-fringe fix (revert)
   if (fr?.stats.applied) await save1(fr.removed.map((x) => x * 255), "fringe-removed.png", w, h);

@@ -10,7 +10,7 @@ import { abs } from "@/lib/photo/storage";
 import { CONFIDENT, suggest, fromFeatures, type Features } from "@/lib/photo/classify";
 import { modelDir, siglipCall, siglipThreads } from "@/lib/photo/siglip-pool";
 // @ts-expect-error plain JS module
-import { SIGLIP, combine, nearest, zeroShot } from "@/photo-engine/siglip.mjs";
+import { PROMPTS, SIGLIP, combine, nearest, zeroShot } from "@/photo-engine/siglip.mjs";
 
 type Ctx = { db: Db; job: Job; fetch: typeof fetch };
 type Setting = { download_approved?: boolean; enabled?: boolean };
@@ -35,7 +35,8 @@ async function ensureLoaded(db: Db) {
 }
 
 async function prompts(): Promise<Record<string, number[]>> {
-  const f = path.join(modelDir(), `${SIGLIP.name}-prompts.json`);
+  const { createHash } = await import("node:crypto");
+  const f = path.join(modelDir(), `${SIGLIP.name}-prompts-${createHash("sha1").update(JSON.stringify(PROMPTS)).digest("hex").slice(0, 8)}.json`);
   if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, "utf8"));
   const r = await siglipCall<Record<string, number[]>>("prompts");
   fs.writeFileSync(f, JSON.stringify(r.result));
@@ -82,6 +83,8 @@ export function siglipDecision(c: { type: string; confidence: number; source: st
   const agree = c.source === "both agree";
   let conf = agree ? c.confidence : Math.min(c.confidence, 0.6);
   let reason = `SigLIP (local): ${c.source}, ${Math.round(c.confidence * 100)}%`;
+  // mixed views (open doors, tailgate, hood) are never routed automatically: a person confirms them
+  if (c.type === "mixed") { conf = Math.min(conf, 0.6); reason += "; mixed view (opening visible): please confirm"; }
   if (c.type === "exterior") {
     if (nameType && nameType !== "exterior") { conf = Math.min(conf, 0.5); reason += `; file name suggests ${nameType}: please confirm`; }
     else if (conf < 0.9) conf = Math.min(conf, 0.79);
@@ -103,7 +106,7 @@ export const SIGLIP_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const e = await embedPhoto(db, photoId, p.original_path);
     const ex = await db.query<{ id: string; type: string; emb: number[] }>(
       `SELECT p.id, p.shot_type type, e.embedding emb FROM photos p JOIN photo_embeddings e ON e.photo_id = p.id AND e.model = $1
-       WHERE p.shot_type_source = 'manual' AND p.id <> $2`, [SIGLIP.name, photoId]);
+       WHERE p.shot_type_source = 'manual' AND p.id <> $2 AND NOT ('holdout' = ANY(p.tags))`, [SIGLIP.name, photoId]);
     const c = combine(zeroShot(e.emb, pr), nearest(e.emb, ex.map((x) => ({ ...x, group: x.id })))) as { type: string; confidence: number; source: string };
     const { fromName } = await import("@/lib/photo/classify");
     const d = siglipDecision(c, fromName(p.original_name)?.type ?? null);
@@ -133,7 +136,7 @@ export const SIGLIP_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const rssLoaded = process.memoryUsage().rss;
     const pr = await prompts();
     const photos = await db.query<{ id: string; original_name: string; original_path: string; shot_type: string; tags: string[] }>(
-      "SELECT id, original_name, original_path, shot_type, tags FROM photos WHERE shot_type_source = 'manual' AND shot_type IS NOT NULL ORDER BY created_at");
+      "SELECT id, original_name, original_path, shot_type, tags FROM photos WHERE shot_type_source = 'manual' AND shot_type IS NOT NULL AND NOT ('holdout' = ANY(tags)) ORDER BY created_at");
     // website responsiveness: ping the health page every 2 s while photos are analysed
     const pings: number[] = []; let pinging = true;
     const port = process.env.PORT ?? "3000";
@@ -175,7 +178,7 @@ export const SIGLIP_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const truthFile = path.join(/*turbopackIgnore: true*/ process.cwd(), "fixtures", "holdout-sets.json");
     const truth: Record<string, string> = fs.existsSync(truthFile) ? (JSON.parse(fs.readFileSync(truthFile, "utf8")).truth ?? {}) : {};
     const hold = await db.query<{ id: string; original_name: string; original_path: string }>(
-      "SELECT id, original_name, original_path FROM photos WHERE 'holdout' = ANY(tags) AND shot_type_source IS DISTINCT FROM 'manual' ORDER BY original_name");
+      "SELECT id, original_name, original_path FROM photos WHERE 'holdout' = ANY(tags) ORDER BY original_name");
     const ho: { truth: string; pred: Pred }[] = [], hoMist: typeof mistakes = [];
     const { fromName } = await import("@/lib/photo/classify");
     for (const p of hold) {

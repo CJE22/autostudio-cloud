@@ -35,3 +35,8 @@ describe("SigLIP decision rule", () => {
     expect(siglipDecision({ type: "cargo", confidence: 0.9, source: "both agree" }, null).confidence).toBeGreaterThanOrEqual(0.8);
   });
 });
+describe("mixed views", () => {
+  it("a mixed view is never confident", () => {
+    expect(siglipDecision({ type: "mixed", confidence: 0.97, source: "both agree" }, null).confidence).toBeLessThan(0.8);
+  });
+});

@@ -8,11 +8,11 @@
 // page (or in bulk on the vehicle set page): a wrong type could send an interior through the exterior process.
 import type { Db } from "@/lib/db";
 
-export const SHOT_TYPES = ["exterior", "dashboard", "seats_front", "seats_rear", "steering_console", "instrument_cluster", "infotainment",
+export const SHOT_TYPES = ["exterior", "mixed", "dashboard", "seats_front", "seats_rear", "steering_console", "instrument_cluster", "infotainment",
   "door_panel", "cargo", "sunroof", "engine", "detail", "interior_other"] as const;
 export type ShotType = (typeof SHOT_TYPES)[number];
 export const SHOT_LABELS: Record<ShotType, string> = {
-  exterior: "Exterior", dashboard: "Dashboard / cockpit", seats_front: "Front seats", seats_rear: "Rear seats",
+  exterior: "Exterior", mixed: "Mixed view (door, tailgate or hood open)", dashboard: "Dashboard / cockpit", seats_front: "Front seats", seats_rear: "Rear seats",
   steering_console: "Steering wheel / centre console", instrument_cluster: "Instrument cluster / odometer", infotainment: "Infotainment screen",
   door_panel: "Door panel", cargo: "Trunk / cargo area", sunroof: "Sunroof", engine: "Engine compartment",
   detail: "Feature / condition close-up", interior_other: "Other interior",

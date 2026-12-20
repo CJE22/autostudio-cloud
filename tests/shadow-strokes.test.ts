@@ -29,3 +29,15 @@ describe("v5.3 ground object (Avante wheel stopper)", () => {
   });
   it("does not flag a plain vehicle", () => { expect(groundObject(car(), w, h).found).toBe(false); });
 });
+// @ts-expect-error plain JS module
+import { fillEnclosedHoles } from "../src/photo-engine/engine.mjs";
+describe("mixed view: openings protected", () => {
+  it("keeps everything enclosed by the outline (seats seen through an open door), not the outside", () => {
+    const w = 60, h = 40, v = new Uint8Array(w * h);
+    for (let y = 5; y < 35; y++) for (let x = 5; x < 55; x++) v[y * w + x] = 255;
+    for (let y = 10; y < 25; y++) for (let x = 20; x < 35; x++) v[y * w + x] = 0; // opening left out by the outline
+    expect(fillEnclosedHoles(v, w, h)).toBe(15 * 15);
+    expect(v[15 * w + 25]).toBe(255);
+    expect(v[0]).toBe(0);
+  });
+});

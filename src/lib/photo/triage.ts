@@ -31,6 +31,7 @@ export function triage(t: TriageInput): { decision: TriageDecision; reason: stri
   if (t.damaged) return { decision: "manual_review", reason: `damaged original file (${t.damaged}): check whether the damage shows on the vehicle; an edited version cannot be approved` };
   if (!t.typeSettled || !t.shotType) return { decision: "manual_review", reason: "photo type not confirmed" };
   if (t.category === "unsuitable" || t.screening?.verdict === "retake") return { decision: "retake", reason: "the photo check found it unsuitable (vehicle cut off, blurred, too small…)" };
+  if (t.shotType === "mixed") return { decision: "replace_background", reason: "mixed view (opening visible): background-only, everything inside the vehicle outline kept as original" };
   if (t.shotType !== "exterior") {
     if (t.closeUp) return { decision: "no_external_background", reason: "close-up: always kept unchanged" };
     if (!t.interior) return { decision: "manual_review", reason: "interior: needs its window outlines before it can be judged" };
