@@ -610,3 +610,13 @@ export async function setConsistentEnvironment(form: FormData) {
   await audit("triage.consistent_environment", String(on), {});
   await triageAll();
 }
+
+/** Re-queues approved jobs that failed because Photoroom throttled the sandbox (HTTP 429): nothing was charged; they
+ *  wait until Photoroom's stated time. Same jobs, so nothing is sent twice. */
+export async function resumeThrottled() {
+  const d = await db();
+  const until = (await d.query<{ value: { until?: string } }>("SELECT value FROM app_settings WHERE key = 'photoroom_throttle'"))[0]?.value.until ?? new Date().toISOString();
+  const r = await d.query("UPDATE jobs SET status = 'queued', attempts = 0, run_after = $1, finished_at = NULL WHERE status = 'failed' AND last_error LIKE '%HTTP 429%' RETURNING id", [until]);
+  await audit("jobs.resume_throttled", "photoroom", { count: r.length, until });
+  redirect("/studio/report");
+}

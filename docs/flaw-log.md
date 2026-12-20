@@ -60,3 +60,8 @@ Status: open · fixed (kept as a regression case) · not fixable from the photo 
 ## 38. Reliability and inventory triage (2026-12-19 evening)
 - Interrupted calls: each sandbox call is now reserved just before sending (counted from that moment) and settled when the answer arrives. If the PC sleeps or restarts in between, the reservation stays counted as "uncertain" and the job is re-queued once; handlers re-send only if no result was saved. Tests: foundation.test.ts "interrupted calls" (answered = counted once, crash = uncertain + single re-queue, provider error = 0 units).
 - Inventory triage ($0): replace background / already suitable / no outside background / person must decide / new photo needed. Photos that must stay unchanged are excluded from every editing batch. Studio-like test measured on 95 dealer-lot originals (0 false "already suitable") and our own studio results (border edge density 0.01-0.06 vs >= 0.18 on dealer lots).
+
+## 39. Photoroom's sandbox day is not the UTC day (2026-12-20 00:05 UTC)
+- At 00:05 UTC the 33 approved calls were sent and Photoroom answered HTTP 429 "throttled, available in ~20,800 s" (about 05:53 UTC). Nothing was charged (429 = not processed; recorded with 0 units). The jobs then failed after their retries.
+- Fix: a 429 is now read as "wait until Photoroom's stated time": the job is re-queued for that time without using an attempt, and NO other Photoroom call is sent before then (throttle remembered in settings, checked before every call). The 33 jobs are re-queued as the same jobs (nothing sent twice). Tests added.
+- Lesson: our local 100/day counter uses UTC days; Photoroom's window differs. Both limits now apply (whichever is stricter).

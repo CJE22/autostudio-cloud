@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { openDb, type Db } from "@/lib/db";
 import { migrate, splitSql } from "@/lib/db/migrate";
 import { cancel, claim, enqueue, fail, recoverStale, stats } from "@/lib/jobs/queue";
-import { runOnce } from "@/lib/jobs/runner";
+import { runOnce, throttledFor } from "@/lib/jobs/runner";
 import { assertAllowed, BudgetError, jobScope, recordUsage, setMonthlyLimit } from "@/lib/spend";
 import { PROVIDERS } from "@/lib/providers";
 import { redact, stripeKeyProblem } from "@/lib/env";
@@ -136,6 +136,18 @@ describe("interrupted calls (sleep / restart / crash)", () => {
       await recordUsage(db, { provider: "photoroom", operation: "segment", ok: false, sandbox: true, units: 0 });
     });
     expect(await sandboxToday()).toBe(before);
+  });
+});
+
+describe("Photoroom throttling (HTTP 429)", () => {
+  it("reads the wait from Photoroom's answer", () => {
+    expect(throttledFor(new Error('Photoroom answered HTTP 429: {"error":{"message":"Request was throttled. Expected available in 20834 seconds."}}'))).toBe(20834);
+    expect(throttledFor(new Error("Photoroom answered HTTP 400"))).toBeNull();
+  });
+  it("after a 429 nothing more is sent until Photoroom's time", async () => {
+    await db.query("INSERT INTO app_settings (key, value) VALUES ('photoroom_throttle', $1) ON CONFLICT (key) DO UPDATE SET value = $1", [JSON.stringify({ until: new Date(Date.now() + 3600e3).toISOString() })]);
+    await expect(assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true })).rejects.toBeInstanceOf(BudgetError);
+    await db.query("DELETE FROM app_settings WHERE key = 'photoroom_throttle'");
   });
 });
 

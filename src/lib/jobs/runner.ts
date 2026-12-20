@@ -13,6 +13,14 @@ export function isUnreachable(e: unknown): boolean {
   return /^Could not reach /.test(m) && !/timeout|aborted/i.test(m);
 }
 
+/** Seconds until Photoroom accepts calls again, from its HTTP 429 answer ("Expected available in N seconds"). */
+export function throttledFor(e: unknown): number | null {
+  const m = e instanceof Error ? e.message : String(e);
+  if (!/HTTP 429/.test(m)) return null;
+  const s = m.match(/available in (\d+) seconds/);
+  return s ? Number(s[1]) : 3600;
+}
+
 export async function runOnce(db: Db, worker: string, f: typeof fetch = fetch): Promise<boolean> {
   const job = await claim(db, worker);
   if (!job) return false;
@@ -25,6 +33,18 @@ export async function runOnce(db: Db, worker: string, f: typeof fetch = fetch): 
       // free daily sandbox allowance used up: nothing was sent; the approved call waits for tomorrow's free allowance
       await db.query("UPDATE jobs SET status = 'queued', attempts = GREATEST(attempts - 1, 0), run_after = $2, locked_at = NULL, locked_by = NULL, last_error = $3 WHERE id = $1",
         [job.id, e.waitUntil.toISOString(), e.message]);
+      return true;
+    }
+    const thr = throttledFor(e);
+    if (thr) {
+      // Photoroom's free sandbox allowance is used up on THEIR clock (it does not reset at midnight UTC): their 429
+      // answer says when it will be available. Nothing was charged; the job waits until then without using an
+      // attempt, and no other call is sent before that time (see assertAllowed).
+      const until = new Date(Date.now() + (thr + 120) * 1000);
+      await db.query("INSERT INTO app_settings (key, value) VALUES ('photoroom_throttle', $1) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()",
+        [JSON.stringify({ until: until.toISOString(), seen: new Date().toISOString() })]);
+      await db.query("UPDATE jobs SET status = 'queued', attempts = GREATEST(attempts - 1, 0), run_after = $2, locked_at = NULL, locked_by = NULL, last_error = $3 WHERE id = $1",
+        [job.id, until.toISOString(), `Photoroom sandbox allowance used up on their side; waits until ${until.toISOString()}`]);
       return true;
     }
     if (isUnreachable(e) && Date.now() - new Date(job.created_at ?? Date.now()).getTime() < 3 * 86400_000) {
