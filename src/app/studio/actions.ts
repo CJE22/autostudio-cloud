@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { enqueue } from "@/lib/jobs/queue";
 import { importTestSet } from "@/lib/photo/library";
-import { externalAllowed, skipByTriage, type PhotoRow } from "@/lib/photo/policy";
+import { batchEligible, externalAllowed, skipByTriage, type PhotoRow } from "@/lib/photo/policy";
+import { typeSettled as settledType } from "@/lib/photo/classify";
 import { photoroomIsSandbox, isSet } from "@/lib/env";
 import { freeCallsThisMonth, freeCallsToday, limits, SANDBOX_MONTHLY_FREE } from "@/lib/spend";
 import { FLAWS } from "@/lib/photo/flaws";
@@ -23,6 +24,10 @@ export async function importTestPhotos() {
   revalidatePath("/studio");
 }
 
+async function eligible(d: Awaited<ReturnType<typeof db>>, kind: "exterior" | "interior" | "reflection", p: PhotoRow & { shot_type?: string | null; shot_type_source?: string | null; shot_type_confidence?: number | null }) {
+  return batchEligible(kind, p, await externalAllowed(d, p), settledType({ shot_type: p.shot_type ?? null, shot_type_source: p.shot_type_source ?? null, shot_type_confidence: p.shot_type_confidence ?? null }));
+}
+
 /** Step 1 of sending photos out: build a batch that shows exactly what would be sent. Nothing is sent here. */
 export async function prepareBatch(form: FormData) {
   const ids = form.getAll("photo").map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x));
@@ -31,8 +36,8 @@ export async function prepareBatch(form: FormData) {
   const d = await db();
   const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
   const ok: string[] = [];
-  for (const p of photos) if ((await externalAllowed(d, p)).ok && !skipByTriage(p)) ok.push(p.id);
-  if (!ok.length) throw new Error("None of the selected photos may be sent to an outside service.");
+  for (const p of photos) if ((await eligible(d, "exterior", p)).ok) ok.push(p.id);
+  if (!ok.length) throw new Error("None of the selected photos may be sent (not authorized, not a confirmed exterior, needs no editing, or marked Retake).");
   const masked = await d.query<{ photo_id: string }>("SELECT photo_id FROM masks WHERE provider = 'photoroom' AND photo_id = ANY($1::uuid[])", [ok]);
   const calls = ok.length - masked.length + (withShadow ? ok.length : 0);
   const r = await d.query<{ id: string }>(
@@ -51,7 +56,7 @@ export async function prepareShadowStyleBatch(form: FormData) {
   const d = await db();
   const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
   const ok: string[] = [];
-  for (const p of photos) if ((await externalAllowed(d, p)).ok && !skipByTriage(p) && (p as PhotoRow & { screening?: { verdict?: string } }).screening?.verdict !== "retake") ok.push(p.id);
+  for (const p of photos) if ((await eligible(d, "exterior", p)).ok) ok.push(p.id);
   if (!ok.length) throw new Error("None of the selected photos can be used (not authorized for outside services, or marked Retake).");
   // every documented style, transparent, reused for all studios (style_test); the older flat-gray comparison stays readable
   const styles = Object.keys(SHADOW_STYLES).map((k) => `style_test:${k}`);
@@ -165,8 +170,8 @@ export async function prepareLiveTrialBatch(form: FormData) {
   const d = await db();
   const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
   for (const p of photos) {
-    if (!(await externalAllowed(d, p)).ok) throw new Error(`${p.original_name} may not be sent to an outside service.`);
-    if (skipByTriage(p)) throw new Error(`${p.original_name}: the inventory triage says it needs no editing (${p.triage?.reason ?? p.triage?.decision}).`);
+    const e = await eligible(d, "exterior", p);
+    if (!e.ok) throw new Error(`${p.original_name} cannot be sent: ${e.reason}.`);
   }
   // paid/free-trial credits only for photos that passed the free photo check
   for (const p of photos as (PhotoRow & { screening?: { verdict?: string; issues?: { label: string; severity: string }[] } | null })[]) {
@@ -285,7 +290,7 @@ export async function prepareSandboxTestBatch(form: FormData) {
   const d = await db();
   const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
   const ok: string[] = [];
-  for (const p of photos) if ((await externalAllowed(d, p)).ok && !skipByTriage(p) && p.screening?.verdict !== "retake") ok.push(p.id);
+  for (const p of photos) if ((await eligible(d, "exterior", p)).ok) ok.push(p.id);
   if (!ok.length) throw new Error("None of the selected photos can be used (not authorized for outside services, or marked Retake).");
   const masked = await d.query<{ photo_id: string }>("SELECT photo_id FROM masks WHERE provider = 'photoroom' AND photo_id = ANY($1::uuid[])", [ok]);
   const ops = ["segment", ...(full ? ["full_test"] : []), ...envs.map((e) => `environment:${e}`)];
@@ -460,16 +465,13 @@ export async function setShotType(form: FormData) {
 /** Interior test batch: two outlines per interior photo (Photoroom default segmentation + text-guided interior
  *  outline, sandbox). Only photos whose type is set (by you or confidently) and is not exterior. Waits for approval. */
 export async function prepareInteriorBatch(form: FormData) {
-  const { typeSettled } = await import("@/lib/photo/classify");
   const ids = form.getAll("photo").map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x));
   const d = await db();
   const photos = await d.query<PhotoRow & { shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null }>(
     "SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
   const ok: string[] = [], skipped: string[] = [];
   for (const p of photos) {
-    if (!p.shot_type || p.shot_type === "exterior" || p.shot_type === "mixed" || !typeSettled(p)) { skipped.push(p.original_name); continue; }
-    if (["instrument_cluster", "infotainment", "engine", "detail"].includes(p.shot_type)) { skipped.push(p.original_name); continue; } // close-ups are never edited: no calls
-    if (!(await externalAllowed(d, p)).ok || skipByTriage(p)) { skipped.push(p.original_name); continue; }
+    if (!(await eligible(d, "interior", p)).ok) { skipped.push(p.original_name); continue; } // incl. close-ups: never edited, no calls
     ok.push(p.id);
   }
   if (!ok.length) throw new Error("None of the selected photos is a confirmed interior photo allowed for outside services.");
@@ -505,7 +507,7 @@ export async function preparePrimaryOutlineBatch() {
      ORDER BY p.id`);
   const ok: string[] = []; let calls = 0;
   for (const p of rows) {
-    if (!(await externalAllowed(d, p)).ok) continue;
+    if (!(await eligible(d, "exterior", p)).ok) continue;
     const hasMask = (await d.query("SELECT 1 FROM masks WHERE photo_id = $1 AND provider = 'photoroom'", [p.id])).length > 0;
     ok.push(p.id); calls += hasMask ? 1 : 2; // the normal outline is reused when it exists; otherwise one more call
   }
@@ -528,7 +530,7 @@ export async function prepareReflectionBatch() {
        AND EXISTS (SELECT 1 FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom')
        AND NOT EXISTS (SELECT 1 FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom-reflection') ORDER BY p.original_name`);
   const ok: string[] = [];
-  for (const p of rows) if ((await externalAllowed(d, p)).ok && !skipByTriage(p)) ok.push(p.id);
+  for (const p of rows) if ((await eligible(d, "reflection", p)).ok) ok.push(p.id);
   if (!ok.length) throw new Error("No interior photo is ready for the reflection test.");
   const r = await d.query<{ id: string }>(
     "INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id",
@@ -670,10 +672,12 @@ export async function prepareGalleryTest(form: FormData) {
   const rows = await d.query<PhotoRow & { shot_type: string | null; shot_type_source: string | null }>(
     "SELECT * FROM photos WHERE $1 = ANY(tags) AND shot_type_source = 'manual'", [`gallery:${slug}`]);
   const allowed: typeof rows = [];
-  for (const p of rows) if ((await externalAllowed(d, p)).ok && p.screening?.verdict !== "retake") allowed.push(p);
-  const ext = allowed.filter((p) => p.shot_type === "exterior" || p.shot_type === "mixed");
+  const ext: typeof rows = [], int: typeof rows = [];
   const INT = ["dashboard", "seats_front", "seats_rear", "door_panel", "cargo", "sunroof"];
-  const int = allowed.filter((p) => INT.includes(p.shot_type ?? ""));
+  for (const p of rows) {
+    if ((await eligible(d, "exterior", p)).ok) { ext.push(p); allowed.push(p); }
+    else if (INT.includes(p.shot_type ?? "") && (await eligible(d, "interior", p)).ok) { int.push(p); allowed.push(p); }
+  }
   const masks = await d.query<{ photo_id: string; provider: string }>("SELECT photo_id, provider FROM masks WHERE photo_id = ANY($1::uuid[])", [allowed.map((p) => p.id)]);
   const has = (id: string, prov: string) => masks.some((m) => m.photo_id === id && m.provider === prov);
   const made: string[] = [];

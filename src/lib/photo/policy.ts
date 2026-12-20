@@ -31,3 +31,26 @@ export async function batchCovers(db: Db, batchId: string, photoId: string, op: 
 export function skipByTriage(p: PhotoRow): boolean {
   return ["background_ok", "no_external_background", "retake"].includes(p.triage?.decision ?? "");
 }
+
+export type BatchKind = "exterior" | "interior" | "reflection";
+const CLOSE = ["instrument_cluster", "infotainment", "engine", "detail"];
+/** One eligibility rule for every batch type (pure; tested for each kind). A photo goes into a batch only when it is
+ *  authorized for outside services, the triage does not say "leave unchanged", it is not an unsuitable original, and
+ *  its confirmed type matches the process: exterior batches take confirmed exteriors (and mixed views YOU confirmed),
+ *  interior batches take confirmed interiors that are not close-ups. */
+export function batchEligible(kind: BatchKind, p: PhotoRow & { shot_type?: string | null; shot_type_source?: string | null; shot_type_confidence?: number | null },
+  allowed: { ok: boolean; reason?: string }, settled: boolean): { ok: boolean; reason: string } {
+  if (!allowed.ok) return { ok: false, reason: allowed.reason ?? "not authorized for outside services" };
+  if (skipByTriage(p)) return { ok: false, reason: `triage: ${p.triage?.decision}` };
+  if (p.screening?.verdict === "retake") return { ok: false, reason: "unsuitable original (retake)" };
+  const t = p.shot_type ?? null;
+  if (!t || !settled) return { ok: false, reason: "photo type not confirmed" };
+  if (kind === "exterior") {
+    if (t === "exterior") return { ok: true, reason: "exterior" };
+    if (t === "mixed" && p.shot_type_source === "manual") return { ok: true, reason: "mixed view confirmed by you" };
+    return { ok: false, reason: `${t} photo: never in an exterior batch` };
+  }
+  if (t === "exterior" || t === "mixed") return { ok: false, reason: `${t} photo: not an interior` };
+  if (CLOSE.includes(t)) return { ok: false, reason: "close-up: never edited" };
+  return { ok: true, reason: t };
+}
