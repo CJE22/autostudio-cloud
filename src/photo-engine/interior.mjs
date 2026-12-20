@@ -346,3 +346,10 @@ export function glassCheck(rgb, out, accepted, n) {
   const ca = a.map((x) => x / (a[0] + a[1] + a[2] || 1)), cb = b.map((x) => x / (b[0] + b[1] + b[2] || 1));
   return { lumRatio: +(lb / (la || 1)).toFixed(3), castDiff: +Math.max(...[0, 1, 2].map((k) => Math.abs(ca[k] - cb[k]))).toFixed(3), pixels: c };
 }
+
+/** Strict decode of the original: any JPEG/PNG warning (truncated data, extraneous bytes, bad markers) means the file
+ *  is damaged. The original is never modified; a damaged photo is flagged and an edited version cannot be approved. */
+export async function integrity({ path: file }) {
+  try { await sharp(file, { failOn: "warning" }).rotate().resize(64, 64, { fit: "inside" }).raw().toBuffer(); return { ok: true }; }
+  catch (e) { return { ok: false, detail: String(e instanceof Error ? e.message : e).split("\n")[0].slice(0, 160) }; }
+}

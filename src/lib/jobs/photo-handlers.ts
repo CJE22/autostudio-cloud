@@ -427,10 +427,11 @@ async function runTriage({ db, job }: Ctx) {
     "SELECT checks FROM photo_versions WHERE photo_id = $1 AND provider = 'interior-background' ORDER BY created_at DESC LIMIT 1", [photoId]))[0];
   const border = p.shot_type === "exterior" ? await engineCall<{ sd: number; sat: number; edges: number; mean: number }>("borderStats", { path: abs(p.original_path) }) : null;
   const cfg = (await db.query<{ value: { consistent_environment?: boolean } }>("SELECT value FROM app_settings WHERE key = 'triage'"))[0]?.value ?? {};
-  const r = triage({ consistentEnvironment: cfg.consistent_environment !== false, shotType: p.shot_type, typeSettled: settled, closeUp: !!p.shot_type && (CLOSE_UPS as readonly string[]).includes(p.shot_type),
+  const integ = await engineCall<{ ok: boolean; detail?: string }>("integrity", { path: abs(p.original_path) }).catch((e) => ({ ok: false, detail: String(e) }));
+  const r = triage({ damaged: integ.ok ? null : integ.detail ?? "unreadable", consistentEnvironment: cfg.consistent_environment !== false, shotType: p.shot_type, typeSettled: settled, closeUp: !!p.shot_type && (CLOSE_UPS as readonly string[]).includes(p.shot_type),
     screening: p.screening, category: p.category, border,
     interior: iv ? { verdict: iv.checks.verdict ?? "needs_review", outsideShare: iv.checks.outsideShare ?? 0 } : null });
-  await db.query("UPDATE photos SET triage = $2 WHERE id = $1", [photoId, JSON.stringify({ ...r, border, at: new Date().toISOString() })]);
+  await db.query("UPDATE photos SET triage = $2 WHERE id = $1", [photoId, JSON.stringify({ ...r, border, damaged: integ.ok ? null : integ.detail, at: new Date().toISOString() })]);
   return r;
 }
 

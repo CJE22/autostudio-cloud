@@ -126,7 +126,8 @@ export async function reviewVersion(form: FormData) {
       "SELECT created_at FROM masks WHERE (id::text = $2) OR (photo_id = $1 AND provider = $3) ORDER BY (id::text = $2) DESC LIMIT 1",
       [v.photo_id, v.params?.maskId ?? "", v.params?.maskProvider ?? ""]))[0];
     const missing = await d.query<{ component: string; created_at: string }>("SELECT component, created_at FROM missing_components WHERE photo_id = $1 AND resolved_at IS NULL", [v.photo_id]);
-    const why = approvalBlockers({ flaws, checks: v.checks, confirmed,
+    const dmg = (await d.query<{ damaged: string | null }>("SELECT triage->>'damaged' damaged FROM photos WHERE id = $1", [v.photo_id]))[0]?.damaged ?? null;
+    const why = approvalBlockers({ flaws, checks: v.checks, confirmed, damaged: dmg,
       missing: missing.map((m) => ({ component: m.component, rebuilt: !!mask && new Date(mask.created_at) > new Date(m.created_at) })) });
     if (why.length) throw new Error(`This result cannot be approved: ${why.join("; ")}.`);
     if (missing.length && confirmed) await d.query("UPDATE missing_components SET resolved_version_id = $2, resolved_at = now() WHERE photo_id = $1 AND resolved_at IS NULL", [v.photo_id, id]);
@@ -482,17 +483,34 @@ export async function prepareInteriorBatch(form: FormData) {
  *  or objects attached to the outline. Waits for your approval. */
 export async function preparePrimaryOutlineBatch() {
   const d = await db();
-  const rows = await d.query<PhotoRow>(
-    `SELECT DISTINCT p.* FROM photos p JOIN photo_versions v ON v.photo_id = p.id
-     WHERE p.shot_type = 'exterior' AND v.checks::text ~ '"(second_vehicle|extra_objects)"'
-       AND NOT EXISTS (SELECT 1 FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom-primary') ORDER BY p.original_name`);
-  const ok: string[] = [];
-  for (const p of rows) if ((await externalAllowed(d, p)).ok) ok.push(p.id);
-  if (!ok.length) throw new Error("No exterior photo with other vehicles or objects attached was found.");
+  // realistic crowded-lot cases: other vehicles/objects attached to the outline, vehicles cut off by the frame,
+  // objects touching tyres, a known missing thin antenna, plus a few wheel-stopper photos from the Kia Ray hold-out set
+  const rows = await d.query<PhotoRow & { why: string }>(
+    `SELECT DISTINCT ON (p.id) p.*, CASE
+        WHEN EXISTS (SELECT 1 FROM missing_components m WHERE m.photo_id = p.id AND m.resolved_at IS NULL) THEN 'thin antenna missing'
+        WHEN v.checks::text ~ '"ground_object"' THEN 'object touching a tyre'
+        WHEN v.checks::text ~ '"second_vehicle"' THEN 'second vehicle in the outline'
+        WHEN v.checks::text ~ '"extra_objects"' THEN 'other vehicles/objects attached'
+        WHEN v.checks::text ~ '"vehicle_cut_off"' THEN 'vehicle cut off / overlapping'
+        ELSE 'wheel stopper beside the tyre (hold-out)' END why
+     FROM photos p LEFT JOIN photo_versions v ON v.photo_id = p.id
+     WHERE p.shot_type = 'exterior' AND NOT EXISTS (SELECT 1 FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom-primary') AND (
+       v.checks::text ~ '"(second_vehicle|extra_objects|vehicle_cut_off|ground_object)"'
+       OR EXISTS (SELECT 1 FROM missing_components m WHERE m.photo_id = p.id AND m.resolved_at IS NULL)
+       OR p.original_name IN ('Kia Ray 1.0 Prestige TAM PE2 Clear White (41).jpg', 'Kia Ray 1.0 Prestige TAM PE2 Clear White (44).jpg',
+                              'Kia Ray 1.0 Prestige TAM PE2 Clear White (46).jpg', 'Kia Ray 1.0 Prestige TAM PE2 Clear White (49).jpg'))
+     ORDER BY p.id`);
+  const ok: string[] = []; let calls = 0;
+  for (const p of rows) {
+    if (!(await externalAllowed(d, p)).ok) continue;
+    const hasMask = (await d.query("SELECT 1 FROM masks WHERE photo_id = $1 AND provider = 'photoroom'", [p.id])).length > 0;
+    ok.push(p.id); calls += hasMask ? 1 : 2; // the normal outline is reused when it exists; otherwise one more call
+  }
+  if (!ok.length) throw new Error("No suitable exterior photo was found.");
   const r = await d.query<{ id: string }>(
     "INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id",
-    [ok, ["segment", "primary_outline"], ok.length, photoroomIsSandbox()]);
-  await audit("batch.prepared", r[0].id, { photos: ok.length, calls: ok.length, kind: "primary_outline_test" });
+    [ok, ["segment", "primary_outline"], calls, photoroomIsSandbox()]);
+  await audit("batch.prepared", r[0].id, { photos: ok.length, calls, kind: "primary_outline_test", reasons: rows.map((x) => x.why) });
   redirect(`/studio/batches/${r[0].id}`);
 }
 

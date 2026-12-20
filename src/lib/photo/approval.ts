@@ -9,8 +9,9 @@ const BLOCKING_VERDICTS = new Set(["failed_preservation", "flagged_critical"]);
 /** `missing`: known missing components of the photo; `rebuilt` = this result was built from an outline made AFTER the
  *  defect was recorded (a corrected mask or a new outline). A checkbox alone never clears a known defect: the result
  *  must come from a new outline AND you must confirm the component is there. */
-export function approvalBlockers({ flaws, checks, missing, confirmed }: { flaws: string[]; checks: Checks | null; missing: { component: string; rebuilt: boolean }[]; confirmed: boolean }): string[] {
+export function approvalBlockers({ flaws, checks, missing, confirmed, damaged }: { flaws: string[]; checks: Checks | null; missing: { component: string; rebuilt: boolean }[]; confirmed: boolean; damaged?: string | null }): string[] {
   const why: string[] = [];
+  if (damaged) why.push(`the original file is damaged (${damaged}): a new original is needed`);
   if (flaws.includes("missing_part")) why.push("you marked a missing vehicle part");
   if (flaws.includes("vehicle_altered")) why.push("you marked the vehicle as altered");
   if (checks?.verdict && BLOCKING_VERDICTS.has(checks.verdict)) why.push(`automatic check: ${checks.verdict.replace(/_/g, " ")}`);

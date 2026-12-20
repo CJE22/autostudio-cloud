@@ -17,6 +17,8 @@ export type TriageInput = {
   /** The dealership wants one consistent environment across its inventory: even a good existing studio background
    *  is replaced (default). Off: photos that already have a suitable background are left as they are. */
   consistentEnvironment?: boolean;
+  /** Strict decode failed: the original file is damaged. */
+  damaged?: string | null;
 };
 
 /** Studio-like surroundings: smooth (few edges), little variation, neutral colour. Thresholds deliberately strict:
@@ -26,6 +28,7 @@ export function studioLike(b: NonNullable<TriageInput["border"]>): boolean {
 }
 
 export function triage(t: TriageInput): { decision: TriageDecision; reason: string } {
+  if (t.damaged) return { decision: "manual_review", reason: `damaged original file (${t.damaged}): check whether the damage shows on the vehicle; an edited version cannot be approved` };
   if (!t.typeSettled || !t.shotType) return { decision: "manual_review", reason: "photo type not confirmed" };
   if (t.category === "unsuitable" || t.screening?.verdict === "retake") return { decision: "retake", reason: "the photo check found it unsuitable (vehicle cut off, blurred, too small…)" };
   if (t.shotType !== "exterior") {

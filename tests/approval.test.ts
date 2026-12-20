@@ -16,4 +16,7 @@ describe("approval gate", () => {
     expect(approvalBlockers({ flaws: [], checks: { flags: [{ code: "outline_misaligned", severity: "critical" }] }, missing: [] as { component: string; rebuilt: boolean }[], confirmed: false }).length).toBe(1);
     expect(approvalBlockers({ flaws: [], checks: { verdict: "needs_review" }, missing: [] as { component: string; rebuilt: boolean }[], confirmed: false })).toEqual([]);
   });
+  it("a damaged original blocks approval", () => {
+    expect(approvalBlockers({ flaws: [], checks: {}, missing: [], confirmed: false, damaged: "Corrupt JPEG data" }).length).toBe(1);
+  });
 });
