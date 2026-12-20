@@ -79,18 +79,29 @@ async function checkAllowed(db: Db, provider: string, call: { estCostUsd: number
 export async function recordUsage(db: Db, e: { provider: string; operation: string; ok: boolean; sandbox?: boolean;
   units?: number; costUsd?: number; detail?: string; jobId?: number }): Promise<void> {
   const jobId = e.jobId ?? jobScope.getStore()?.jobId;
+  // a request that timed out or was aborted AFTER it was sent may still have been processed by the provider:
+  // its outcome is unknown, so it is counted (never assumed unsuccessful) and marked uncertain
+  const uncertain = !e.ok && outcomeUnknown(e.detail);
+  const units = uncertain ? Math.max(1, e.units ?? 1) : e.units ?? 1;
+  const state = uncertain ? "uncertain" : "done";
+  const detail = e.detail ? redact((uncertain ? "outcome unknown (no answer after sending), counted: " : "") + e.detail).slice(0, 500) : null;
   if (jobId != null) { // settle the oldest reservation of this job
     const r = await db.query<{ id: string }>(
-      `UPDATE usage_events SET operation = $3, units = $4, cost_usd = $5, ok = $6, detail = $7, state = 'done', created_at = created_at
+      `UPDATE usage_events SET operation = $3, units = $4, cost_usd = $5, ok = $6, detail = $7, state = $8, created_at = created_at
        WHERE id = (SELECT id FROM usage_events WHERE job_id = $1 AND provider = $2 AND state = 'in_flight' ORDER BY created_at, id LIMIT 1) RETURNING id`,
-      [jobId, e.provider, e.operation, e.units ?? 1, e.costUsd ?? 0, e.ok, e.detail ? redact(e.detail).slice(0, 500) : null]);
+      [jobId, e.provider, e.operation, units, e.costUsd ?? 0, e.ok, detail, state]);
     if (r.length) return;
   }
   await db.query(
-    `INSERT INTO usage_events (provider, operation, sandbox, units, cost_usd, ok, detail, job_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [e.provider, e.operation, e.sandbox ?? false, e.units ?? 1, e.costUsd ?? 0, e.ok,
-      e.detail ? redact(e.detail).slice(0, 500) : null, e.jobId ?? null]);
+    `INSERT INTO usage_events (provider, operation, sandbox, units, cost_usd, ok, detail, job_id, state)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [e.provider, e.operation, e.sandbox ?? false, units, e.costUsd ?? 0, e.ok, detail, e.jobId ?? null, state]);
+}
+
+/** True when a failed call may nevertheless have reached the provider (timeout / abort after sending). A refused
+ *  connection or an HTTP answer is a known outcome. */
+export function outcomeUnknown(detail: string | undefined): boolean {
+  return !!detail && /Could not reach/.test(detail) && /timeout|timed out|aborted/i.test(detail);
 }
 
 export async function setMonthlyLimit(db: Db, provider: string, usd: number): Promise<void> {

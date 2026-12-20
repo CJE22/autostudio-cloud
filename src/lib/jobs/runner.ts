@@ -54,6 +54,12 @@ export async function runOnce(db: Db, worker: string, f: typeof fetch = fetch): 
         [job.id, e instanceof Error ? e.message.slice(0, 500) : String(e)]);
       return true;
     }
+    // a second call of this job whose outcome is unknown: not retried automatically (prevents uncontrolled retries)
+    const unk = await db.query<{ n: number }>("SELECT count(*)::int n FROM usage_events WHERE job_id = $1 AND state = 'uncertain'", [job.id]);
+    if (Number(unk[0]?.n ?? 0) >= 2) {
+      await fail(db, job.id, `Two calls of this job ended without a clear answer from the provider (both counted). Not retried automatically. Last: ${e instanceof Error ? e.message : String(e)}`, { retryable: false });
+      return true;
+    }
     // budget and permanent problems are not retried automatically: they need a decision from you
     await fail(db, job.id, e, { retryable: !(e instanceof BudgetError || e instanceof PermanentError) });
   } finally {
