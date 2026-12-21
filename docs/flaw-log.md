@@ -117,3 +117,17 @@ Every one of the 197 photographs (City 89, Innova 108) was reviewed by eye, not 
   of the car (usually the windshield and a wheel) on 20/20 photos. Unusable as evidence; not retried. Overlapping
   objects (Innova I6 tailgate, Camry/Bronco/Avante/Kia Ray backgrounds) stay a manual-review flag.
 - Failure registry with causes and tuning/validation sets: fixtures/failure-registry.json.
+
+## 48. Update failed on the PC: out of memory during the build; app was down (2026-12-21)
+- What happened: "Update AutoStudio Cloud" stopped the app first, then the build ran out of memory
+  ("memory allocation of 14199570 bytes failed"), so the app stayed down until the next attempt. Interior v1.5
+  never reached the PC.
+- Measured in the cloud: next build peaks at about 0.5 GB above idle (Turbopack 997 MB used, webpack 936 MB).
+  The PC fails on 1-14 MB allocations, so the whole machine is out of memory at that moment, not the build alone.
+- Fix (update architecture): the cloud now publishes the tested build for each commit on branch "prebuilt"
+  (scripts/publish-prebuilt.sh). The PC update downloads and unpacks it instead of building (no build memory),
+  keeps the running app up until the new version is ready, reinstalls components only when package-lock.json
+  changed, and returns to the previous version if the new one does not answer. Without a matching prebuilt it
+  builds into a separate folder with webpack and a 1.5 GB Node limit, still without stopping the app first.
+- Verified in the cloud: a build made in one folder starts and answers /api/health from another folder.
+  Not yet verified on Windows (first run of the new update).

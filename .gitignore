@@ -5,6 +5,9 @@
 # deps / build
 node_modules/
 .next/
+.next-new/
+.next-old/
+.deps-hash
 out/
 coverage/
 *.tsbuildinfo
