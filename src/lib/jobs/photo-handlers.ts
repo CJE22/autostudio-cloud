@@ -74,7 +74,8 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const { typeSettled } = await import("@/lib/photo/classify");
     const pt = p as PhotoRow & { shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null };
     if (!typeSettled(pt)) throw new PermanentPhotoError("The photo type is not confirmed yet (exterior or which interior view): confirm it first. Nothing was sent.");
-    const isInterior = pt.shot_type !== "exterior";
+    // mixed views (door, tailgate or hood open) take the exterior process with the openings protected (see assertExterior)
+    const isInterior = pt.shot_type !== "exterior" && pt.shot_type !== "mixed";
     if (!maskId) {
       await requireApproval(db, batchId, p, "segment");
       await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });

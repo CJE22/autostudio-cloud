@@ -254,6 +254,15 @@ describe("sending step (simulated Photoroom)", () => {
     expect(calls).toHaveLength(0);
     expect(await db.query("SELECT 1 FROM jobs WHERE status = 'failed'")).toHaveLength(5);
   });
+  it("a confirmed mixed view goes on to the exterior full test after its outline (regression: was routed as an interior)", async () => {
+    await go(() => A.prepareGalleryTest(form({ gallery: "test" })));
+    const ext = (await db.query<{ id: string }>("SELECT id FROM photo_batches WHERE 'full_test' = ANY(operations)"))[0].id;
+    await approve(ext);
+    await drain(["photo.segment"]);
+    const q = await db.query<{ payload: { photoId: string } }>("SELECT payload FROM jobs WHERE kind = 'photo.sandbox_full'");
+    expect(q.map((j) => j.payload.photoId)).toContain(ID.mixed_manual);
+    expect(await db.query("SELECT 1 FROM jobs WHERE kind = 'photo.interior_outline'")).toHaveLength(0);
+  });
   it("interior gallery batch: two outlines per interior, none for close-ups, none repeated", async () => {
     await go(() => A.prepareGalleryTest(form({ gallery: "test" })));
     const int = (await db.query<{ id: string }>("SELECT id FROM photo_batches WHERE 'interior_outline' = ANY(operations)"))[0].id;

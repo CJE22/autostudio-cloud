@@ -696,3 +696,18 @@ export async function prepareGalleryTest(form: FormData) {
   await audit("batch.prepared", slug, { kind: "gallery_test", batches: made, exterior: ext.length, interior: int.length });
   redirect(made.length ? `/studio/batches/${made[0]}` : "/studio/galleries");
 }
+
+/** Mixed views in approved full-pipeline batches whose exterior step never started (routing bug fixed 2026-12-21):
+ *  re-runs the outline step, which reuses the saved outline (no call) and queues the approved full test once. */
+export async function resumeMixedViews() {
+  const d = await db();
+  const rows = await d.query<{ batch_id: string; photo_id: string }>(
+    `SELECT b.id batch_id, p.id photo_id FROM photo_batches b JOIN photos p ON p.id = ANY(b.photo_ids)
+     WHERE b.status IN ('approved', 'running', 'done') AND 'full_test' = ANY(b.operations) AND p.shot_type = 'mixed' AND p.shot_type_source = 'manual'
+       AND EXISTS (SELECT 1 FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom')
+       AND NOT EXISTS (SELECT 1 FROM photo_versions v WHERE v.photo_id = p.id AND v.provider = 'photoroom-sandbox-hd-shadow-padded')
+       AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'photo.sandbox_full' AND j.payload->>'photoId' = p.id::text AND j.payload->>'batchId' = b.id::text)`);
+  for (const r of rows) await enqueue(d, "photo.segment", { batchId: r.batch_id, photoId: r.photo_id }, { key: `segment:mixed-resume:${r.batch_id}:${r.photo_id}`, maxAttempts: 1 });
+  await audit("batch.mixed_resumed", "mixed", { count: rows.length });
+  redirect("/studio/report");
+}
