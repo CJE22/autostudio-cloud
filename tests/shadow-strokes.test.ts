@@ -41,3 +41,32 @@ describe("mixed view: openings protected", () => {
     expect(v[0]).toBe(0);
   });
 });
+
+describe("v5.4 fillIrregularHoles (regression: Honda City #51/#60/#89 cabin through glass cut into white blotches)", () => {
+  const W = 120, H = 80;
+  const body = () => { const v = new Uint8Array(W * H); for (let y = 10; y < 70; y++) for (let x = 10; x < 110; x++) v[y * W + x] = 255; return v; };
+  it("keeps a clean rectangular see-through window open", async () => {
+    // @ts-expect-error plain JS module
+    const { fillIrregularHoles } = await import("../src/photo-engine/engine.mjs");
+    const v = body(); for (let y = 20; y < 40; y++) for (let x = 20; x < 50; x++) v[y * W + x] = 0;
+    const r = fillIrregularHoles(v, W, H);
+    expect(r.keptOpen).toBe(600); expect(r.filled).toBe(0); expect(v[30 * W + 30]).toBe(0);
+  });
+  it("gives a ragged, torn hole back to the vehicle (original pixels kept)", async () => {
+    // @ts-expect-error plain JS module
+    const { fillIrregularHoles } = await import("../src/photo-engine/engine.mjs");
+    const v = body();
+    // an L/comb-shaped tear: low solidity
+    for (let y = 20; y < 50; y++) for (let x = 60; x < 64; x++) v[y * W + x] = 0;
+    for (let x = 60; x < 100; x++) for (let y = 46; y < 50; y++) v[y * W + x] = 0;
+    for (let k = 0; k < 4; k++) for (let y = 30; y < 46; y++) for (let x = 70 + k * 8; x < 72 + k * 8; x++) v[y * W + x] = 0;
+    const r = fillIrregularHoles(v, W, H);
+    expect(r.filled).toBeGreaterThan(0); expect(r.keptOpen).toBe(0); expect(v[48 * W + 80]).toBe(255);
+  });
+  it("never touches the surroundings outside the vehicle", async () => {
+    // @ts-expect-error plain JS module
+    const { fillIrregularHoles } = await import("../src/photo-engine/engine.mjs");
+    const v = body(); fillIrregularHoles(v, W, H);
+    expect(v[0]).toBe(0); expect(v[75 * W + 60]).toBe(0);
+  });
+});

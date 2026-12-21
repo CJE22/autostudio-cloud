@@ -129,3 +129,33 @@ describe("interior background-only engine", () => {
     expect(r.out[(15 * d.w + 60) * 3]).toBe(d.rgb[(15 * d.w + 60) * 3]);
   });
 });
+
+describe("v1.4 seamless vehicle surface (regression: trunk carpet replaced in Honda City #57)", () => {
+  // 80x60 image: bottom half is one textured carpet; the outline calls the lower 20 rows "outside"
+  const w = 80, h = 60;
+  const make = (fill: (x: number, y: number) => number) => {
+    const rgb = new Uint8Array(w * h * 3);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = fill(x, y); rgb.set([v, v, v], (y * w + x) * 3); }
+    return rgb;
+  };
+  const lab = new Int32Array(w * h), outside = new Uint8Array(w * h);
+  for (let y = 40; y < h; y++) for (let x = 0; x < w; x++) { lab[y * w + x] = 1; outside[y * w + x] = 255; }
+  it("carpet continuing across the outline edge is seamless", async () => {
+    // @ts-expect-error plain JS module
+    const { seamlessShare } = await import("../src/photo-engine/interior.mjs");
+    const rgb = make((x, y) => 110 + ((x * 7 + y * 13) % 9));
+    expect(seamlessShare(rgb, lab, 1, outside, w, h)).toBeGreaterThan(0.8);
+  });
+  it("scenery behind a window frame is not", async () => {
+    // @ts-expect-error plain JS module
+    const { seamlessShare } = await import("../src/photo-engine/interior.mjs");
+    const rgb = make((x, y) => (y >= 40 ? 190 + ((x * 5) % 30) : 35));
+    expect(seamlessShare(rgb, lab, 1, outside, w, h)).toBeLessThan(0.2);
+  });
+  it("blown-out glass next to bright trim does not count as a shared surface", async () => {
+    // @ts-expect-error plain JS module
+    const { seamlessShare } = await import("../src/photo-engine/interior.mjs");
+    const rgb = make(() => 245);
+    expect(seamlessShare(rgb, lab, 1, outside, w, h)).toBe(0);
+  });
+});

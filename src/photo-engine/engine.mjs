@@ -1227,6 +1227,43 @@ export function fillEnclosedHoles(v, w, h) {
   return n;
 }
 
+/** v5.4: holes enclosed by the vehicle outline are either a clean see-through window (regular shape: the far-side
+ *  surroundings, replaced by the studio) or the vehicle's own cabin seen through the glass that the outline tore into
+ *  ragged pieces (seats, headrests, parcel shelf, reflections, watermark letters). Ragged holes (solidity below
+ *  `minSolidity`) and tiny holes are given back to the vehicle, so they keep their original pixels. Changes `v`. */
+export function fillIrregularHoles(v, w, h, { minSolidity = 0.8, minShare = 0.001 } = {}) {
+  const n = w * h, lab = new Int32Array(n);
+  let area = 0; for (let i = 0; i < n; i++) if (v[i] >= 128) area++;
+  const outsideSeen = new Uint8Array(n), q = new Int32Array(n); let qh = 0, qt = 0;
+  const pushO = (i) => { if (!outsideSeen[i] && v[i] < 128) { outsideSeen[i] = 1; q[qt++] = i; } };
+  for (let x = 0; x < w; x++) { pushO(x); pushO((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { pushO(y * w); pushO(y * w + w - 1); }
+  while (qh < qt) { const i = q[qh++], x = i % w; if (x > 0) pushO(i - 1); if (x < w - 1) pushO(i + 1); if (i >= w) pushO(i - w); if (i < n - w) pushO(i + w); }
+  let id = 0, filled = 0, kept = 0;
+  for (let s0 = 0; s0 < n; s0++) {
+    if (v[s0] >= 128 || outsideSeen[s0] || lab[s0]) continue;
+    id++; const pix = []; lab[s0] = id; const st = [s0];
+    while (st.length) { const i = st.pop(); pix.push(i); const x = i % w;
+      for (const k of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (k >= 0 && k < n && !lab[k] && v[k] < 128 && !outsideSeen[k]) { lab[k] = id; st.push(k); } }
+    // convex hull of the hole's boundary pixels (monotone chain) -> solidity = area / hull area
+    const pts = [];
+    for (const i of pix) { const x = i % w, y = (i / w) | 0;
+      if ([x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w].some((k) => k < 0 || k >= n || lab[k] !== id)) pts.push([x, y]); }
+    pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], hi = [];
+    for (const p of pts) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+    for (let k = pts.length - 1; k >= 0; k--) { const p = pts[k]; while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+    const hull = lo.slice(0, -1).concat(hi.slice(0, -1));
+    let ha = 0; for (let k = 0; k < hull.length; k++) { const a = hull[k], b = hull[(k + 1) % hull.length]; ha += a[0] * b[1] - b[0] * a[1]; }
+    ha = Math.abs(ha) / 2 + pts.length / 2; // pixel-area correction for the boundary
+    const solidity = pix.length / Math.max(1, ha);
+    if (pix.length < area * minShare || solidity < minSolidity) { for (const i of pix) v[i] = 255; filled += pix.length; }
+    else kept += pix.length;
+  }
+  return { filled, keptOpen: kept };
+}
+
 /** Mask pixels in the lowest 15% of the vehicle that lie beyond the body's sides (measured at 55-75% of its height). */
 export function groundObject(v, w, h) {
   let x0 = w, x1 = -1, y0 = h, y1 = -1;
@@ -1559,6 +1596,11 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
   // mixed views (doors, tailgate or hood open; interior seen from outside): everything enclosed by the vehicle's
   // outline is kept as original pixels - seats, trim and cargo seen through an opening are never replaced, even where
   // the outline left them out. The old surroundings seen through glass may then stay as they are (flagged).
+  if (corrections?.irregularHoles !== false) {
+    const ih = fillIrregularHoles(v, w, h);
+    report.irregularHoles = ih;
+    if (ih.filled) flag("cabin_through_glass_kept", "info", `${ih.filled} px of the cabin seen through the glass (torn out of the outline in ragged pieces) kept as original; clean see-through windows: ${ih.keptOpen} px replaced`);
+  }
   if (protectOpenings) {
     const filled = fillEnclosedHoles(v, w, h);
     report.openingsProtected = filled;

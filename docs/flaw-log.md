@@ -78,3 +78,12 @@ Status: open · fixed (kept as a regression case) · not fixable from the photo 
 
 ## 42. Mixed views never reached the exterior process (2026-12-21)
 - Found from the complete-gallery results: City 56, Innova 55 and 56 (confirmed mixed views) got their outline, then the outline step treated every non-exterior type as an interior, so the approved full test was never queued. Fixed (mixed -> exterior process with openings protected), regression test added; "Resume approved mixed views" re-runs the outline step (saved outline reused, no call) and queues each approved full test once.
+
+## 43. Interior v1.4: genuine vehicle surfaces removed (2026-12-21)
+- City #57: both outlines called the trunk-floor carpet "outside" and it was replaced by studio gray (a genuine part removed). City #59: the raised cargo floor board replaced. City #66: a patch of the seat replaced.
+- v1.4 rule: a region (>=1% of the photo) whose colour continues without a visible change across most (>=50%) of its edge into the neighbouring vehicle pixels is part of the vehicle: kept, and as for every safety rule the whole original is returned and flagged (possible_vehicle_surface). Blown-out glass next to bright trim does not count (brightness gate).
+- Tuned on the City gallery (28 interiors: changes only #57, #59, #66, all three bad replacements). Must be validated on independent photos (Innova interiors, earlier interior sets) before being trusted.
+
+## 44. Exterior v5.4: cabin seen through glass torn into white blotches (2026-12-21)
+- City #51, #60, #88, #89: Photoroom's outline cut ragged holes where the cabin (seats, headrests, parcel shelf) is seen through the glass; the studio showed through them as white blotches.
+- v5.4: holes enclosed by the vehicle outline are measured. Ragged ones (solidity < 0.8) and tiny ones are given back to the vehicle (original pixels kept: the real cabin through the glass); clean see-through windows (regular shape: the far-side surroundings) are still replaced. Flag cabin_through_glass_kept. Conservative direction only (keeps more original pixels). Validate on independent exteriors.

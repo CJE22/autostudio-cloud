@@ -18,7 +18,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { loadMask, loadRgb, localBackground, renderStudio, PROTECT } from "./engine.mjs";
 
-export const INTERIOR_ENGINE = "interior-background-1.3";
+export const INTERIOR_ENGINE = "interior-background-1.4";
 
 /** Photo types (shot types). Exterior photos use the exterior studio process; every other type uses this engine. */
 export const SHOT_TYPES = {
@@ -139,6 +139,12 @@ export function verifyRegions(outside, w, h, shotType, opts = {}) {
     else if (["dashboard", "seats_front", "seats_rear", "steering_console"].includes(shotType) && c.cy > 0.7 && !c.border.left && !c.border.right) {
       decision = "kept"; reason = "low in the cabin, where windows are not: needs review"; flags.add("unexpected_opening");
     }
+    // v1.4: a region that continues seamlessly from the neighbouring vehicle surface (same colour and texture across
+    // most of its boundary, e.g. trunk carpet into trunk carpet) is part of the vehicle, whatever both outlines say
+    if (decision === "replace" && opts.rgb && share >= 0.01) {
+      const seam = seamlessShare(opts.rgb, lab, c.id, outside, w, h, opts.seam ?? {});
+      if (seam >= (opts.seamShare ?? 0.5)) { decision = "kept"; reason = `continues seamlessly from the neighbouring vehicle surface (${Math.round(seam * 100)}% of its edge): part of the vehicle, left unchanged`; flags.add("possible_vehicle_surface"); }
+    }
     const paint = decision === "replace" && opts.rgb ? paintBlob(opts.rgb, lab, c.id, w, h, c.bbox) : 0;
     if (paint >= (opts.paintShare ?? 0.004)) {
       decision = "kept"; reason = "contains a large smooth area of strong colour, like painted body work: left unchanged for review"; flags.add("possible_body_panel");
@@ -160,6 +166,44 @@ export function verifyRegions(outside, w, h, shotType, opts = {}) {
     for (const i of add) accepted[i] = outside[i];
   }
   return { accepted, decisions, flags: [...flags] };
+}
+
+/** Share of a region's edge across which colour and texture continue without a visible change: scenery behind glass
+ *  meets the vehicle at a frame, seal or pillar (a clear change); a surface of the vehicle that an outline cut in two
+ *  (carpet, headliner, a seat) does not. Computed on 4 px blocks. */
+export function seamlessShare(rgb, lab, id, outside, w, h, opts = {}) {
+  const st = 4, gw = Math.floor(w / st), gh = Math.floor(h / st), R = opts.radius ?? 3;
+  const mean = new Float32Array(gw * gh * 3), side = new Int8Array(gw * gh); // 1 region, -1 vehicle, 0 other
+  for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
+    const ci = (gy * st + 2) * w + gx * st + 2;
+    side[gy * gw + gx] = lab[ci] === id ? 1 : outside[ci] < 128 ? -1 : 0;
+    let r = 0, g = 0, b = 0;
+    for (let y = 0; y < st; y++) for (let x = 0; x < st; x++) { const i = ((gy * st + y) * w + gx * st + x) * 3; r += rgb[i]; g += rgb[i + 1]; b += rgb[i + 2]; }
+    mean[(gy * gw + gx) * 3] = r / 16; mean[(gy * gw + gx) * 3 + 1] = g / 16; mean[(gy * gw + gx) * 3 + 2] = b / 16;
+  }
+  const stats = (cx, cy, want) => {
+    let n = 0, r = 0, g = 0, b = 0, tex = 0, tn = 0;
+    for (let y = Math.max(0, cy - R); y <= Math.min(gh - 1, cy + R); y++) for (let x = Math.max(0, cx - R); x <= Math.min(gw - 1, cx + R); x++) {
+      const k = y * gw + x; if (side[k] !== want) continue;
+      n++; r += mean[k * 3]; g += mean[k * 3 + 1]; b += mean[k * 3 + 2];
+      if (x + 1 < gw && side[k + 1] === want) { tex += Math.abs(mean[k * 3] - mean[(k + 1) * 3]) + Math.abs(mean[k * 3 + 1] - mean[(k + 1) * 3 + 1]) + Math.abs(mean[k * 3 + 2] - mean[(k + 1) * 3 + 2]); tn++; }
+    }
+    return n < 4 ? null : { r: r / n, g: g / n, b: b / n, tex: tn ? tex / tn / 3 : 0 };
+  };
+  let edge = 0, seamless = 0;
+  for (let gy = 0; gy < gh; gy += 2) for (let gx = 0; gx < gw; gx += 2) {
+    const k = gy * gw + gx; if (side[k] !== 1) continue;
+    const nb = [k - 1, k + 1, k - gw, k + gw].some((j) => j >= 0 && j < gw * gh && side[j] === -1);
+    if (!nb) continue;
+    const a = stats(gx, gy, 1), v = stats(gx, gy, -1); if (!a || !v) continue;
+    edge++;
+    const dc = (Math.abs(a.r - v.r) + Math.abs(a.g - v.g) + Math.abs(a.b - v.b)) / 3;
+    const tr = (a.tex + 1) / (v.tex + 1);
+    // blown-out glass next to bright trim is "seamless" only because both are flat white: a real surface has texture
+    const lum = (a.r + a.g + a.b) / 3;
+    if (dc < (opts.colour ?? 12) && tr > 0.6 && tr < 1.6 && Math.min(a.tex, v.tex) >= (opts.minTexture ?? 0) && lum < (opts.maxLum ?? 225)) seamless++;
+  }
+  return edge < 8 ? 0 : seamless / edge;
 }
 
 /** Largest connected patch (share of the photo) of strongly coloured, smooth pixels inside region `id`: painted body
@@ -246,7 +290,7 @@ export function processInterior({ rgb, w, h }, { primary, secondary }, shotType,
   // v1.3: no half-edited photos. When a sizeable region had to be kept for safety (possible body work, an opening
   // where no window should be), the other windows are not replaced either: the original photo is returned whole and
   // flagged, instead of a mix of studio and showroom in one picture.
-  const safetyKept = ver.decisions.filter((d) => d.decision === "kept" && /body work|where windows are/.test(d.reason) && d.share >= 0.01);
+  const safetyKept = ver.decisions.filter((d) => d.decision === "kept" && /body work|where windows are|vehicle surface/.test(d.reason) && d.share >= 0.01);
   if (safetyKept.length) { ver.accepted.fill(0); flags.add("left_unchanged_for_safety"); }
   // objects completely surrounded by replaced glass (a sticker, a hanging ornament... or a piece of the old scenery
   // that an outline kept): never removed automatically, but a person must look
