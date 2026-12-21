@@ -2,7 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { FLAWS } from "@/lib/photo/flaws";
 import { Badge, Card, Empty, Page } from "../../ui";
-import { resumeMixedViews, resumeThrottled, preparePrimaryOutlineBatch, prepareReflectionBatch, rebuildAllExteriors, rebuildEnvironments, resumeUnreachable } from "../actions";
+import { resumeMixedViews, resumeThrottled, rebuildAllExteriors, runIndependentChecks, rebuildEnvironments, resumeUnreachable } from "../actions";
 
 export default async function Report() {
   const d = await db();
@@ -26,6 +26,8 @@ export default async function Report() {
   const pres = ours.filter((r) => r.changed === 0).length;
   const fails = await d.query<{ kind: string; last_error: string; n: number }>(
     "SELECT kind, last_error, count(*)::int n FROM jobs WHERE status = 'failed' GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 20");
+  const checks = await d.query<{ flags: string[]; ms: number }>("SELECT flags, ms FROM outline_checks");
+  const median = (a: number[]) => { const x = [...a].sort((p, q) => p - q); return x[Math.floor(x.length / 2)] ?? 0; };
   return (
     <Page title="Photography test report" sub="Every result, its automatic findings and your review. Nothing here is production-ready until reviewed.">
       <div className="grid">
@@ -35,11 +37,12 @@ export default async function Report() {
           <p className="small muted">{reviewed.filter((r) => r.review === "acceptable").length} acceptable · {reviewed.filter((r) => r.review === "needs_correction").length} need correction · {reviewed.filter((r) => r.review === "unacceptable").length} unacceptable</p></Card>
       </div>
       {(await (await db()).query<{ n: number }>("SELECT count(*)::int n FROM usage_events WHERE state <> 'done'"))[0].n > 0 && <p className="small"><Badge tone="warn">uncertain calls</Badge> {(await (await db()).query<{ n: number }>("SELECT count(*)::int n FROM usage_events WHERE state <> 'done'"))[0].n} call(s) were interrupted (sleep, restart) before an answer arrived: counted against the free allowance to be safe, and re-sent only when no result was saved.</p>}
-      <div style={{ marginTop: 16 }}><Card title="Interior research: reflections">
-        <p className="small muted">Prepares a batch (waits for your approval, free sandbox) asking Photoroom to outline only reflections and glare on the glass, one call per interior photo that already has both outlines.</p>
-        <form action={prepareReflectionBatch}><button>Prepare reflection test batch for approval</button></form></Card>
-        <Card title="Crowded lots: main vehicle only"><p className="small muted">Prepares a batch (waits for your approval, free sandbox): one outline per exterior photo where other vehicles or objects were found attached, asking Photoroom for the main vehicle only. Used as evidence; thin parts are never removed on it alone.</p>
-        <form action={preparePrimaryOutlineBatch}><button>Prepare crowded-lot batch for approval</button></form></Card>
+      <div style={{ marginTop: 16 }}><Card title="Independent outline check (local, $0)">
+        <p className="small muted">An independent model (ISNet, on this PC) outlines each exterior and mixed view; where it and Photoroom disagree
+        (another vehicle attached, an obstruction, a part left out) the photo goes to a person. It never cuts a vehicle. Photoroom's text-guided
+        outlines (reflections, main vehicle only) were retired after failing 15/15 and 20/20 tests.</p>
+        <p className="small">{checks.length} checked · {checks.filter((c) => c.flags.length).length} disagree{checks.length ? ` · median ${median(checks.map((c) => c.ms))} ms per photo` : ""}</p>
+        <form action={runIndependentChecks}><button>Check every exterior and mixed view ($0)</button></form></Card>
         <Card title="Throttled by Photoroom"><p className="small muted">Approved jobs that Photoroom refused with "throttled" (HTTP 429, nothing charged) wait until the time Photoroom gave. Same jobs: nothing is sent twice.</p>
         <form action={resumeThrottled}><button>Resume throttled approved jobs</button></form>
         <form action={resumeMixedViews} style={{ marginTop: 6 }}><button title="Approved steps that never started (mixed-view full tests, crowded-lot main-vehicle outlines): one approved call each, never twice">Resume approved steps that never started</button></form></Card>

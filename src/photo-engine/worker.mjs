@@ -2,8 +2,9 @@
 import { parentPort } from "node:worker_threads";
 import * as core from "./engine.mjs";
 import * as interior from "./interior.mjs";
+import * as independent from "./independent.mjs";
 
-const engine = { ...core, ...interior };
+const engine = { ...core, ...interior, ...independent };
 
 parentPort.on("message", async ({ id, fn, args }) => {
   try {

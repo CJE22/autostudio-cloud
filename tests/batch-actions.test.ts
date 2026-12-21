@@ -157,22 +157,10 @@ describe("every batch-preparation action selects only allowed, correctly routed 
     expect(b.operations).toEqual(["segment", "interior_outline"]);
     expect(b.calls_planned).toBe(4);
   });
-  it("preparePrimaryOutlineBatch (crowded lot)", async () => {
-    for (const k of ["ext", "unauth", "unconfirmed", "bg_ok", "retake", "int", "mixed_manual"])
-      await db.query("INSERT INTO photo_versions (photo_id, kind, path, provider, checks) VALUES ($1, 'composite', 'x', 'local', '{\"flags\":[{\"code\":\"second_vehicle\"}]}')", [ID[k]]);
-    await db.query("INSERT INTO masks (photo_id, provider, path) VALUES ($1, 'photoroom', 'm.png')", [ID.ext]);
-    const b = await batchOf(await go(() => A.preparePrimaryOutlineBatch()));
-    expect(names(b.photo_ids)).toEqual(["ext"]);
-    expect(b.calls_planned).toBe(1); // existing outline reused
-  });
-  it("prepareReflectionBatch (confirmed interiors with both outlines only)", async () => {
-    for (const k of ["int", "closeup", "unauth_int", "ext", "mixed_manual", "int_unconfirmed", "no_ext_bg"]) {
-      await db.query("INSERT INTO masks (photo_id, provider, path) VALUES ($1, 'photoroom', 'm.png')", [ID[k]]);
-      await db.query("INSERT INTO masks (photo_id, provider, path) VALUES ($1, 'photoroom-interior', 'i.png')", [ID[k]]);
-    }
-    const b = await batchOf(await go(() => A.prepareReflectionBatch()));
-    expect(names(b.photo_ids)).toEqual(["int"]);
-    expect(b.calls_planned).toBe(1);
+  it("text-guided outline batches are retired: nothing is prepared, nothing can be sent", async () => {
+    await expect(A.preparePrimaryOutlineBatch()).rejects.toThrow(/Retired/);
+    await expect(A.prepareReflectionBatch()).rejects.toThrow(/Retired/);
+    expect(await db.query("SELECT 1 FROM photo_batches")).toHaveLength(0);
   });
   it("prepareGalleryTest (exterior + mixed batch, interior batch; close-ups and no-edit photos in neither)", async () => {
     await go(() => A.prepareGalleryTest(form({ gallery: "test" })));
@@ -274,15 +262,6 @@ describe("sending step (simulated Photoroom)", () => {
     expect(calls.length).toBe(first); // nothing sent again
     const q = await db.query<{ payload: { batchId: string } }>("SELECT payload FROM jobs WHERE kind = 'photo.live_analysis'");
     expect(q.map((j) => j.payload.batchId)).toContain(b2); // the local analysis still runs for the new batch
-  });
-  it("an approved crowded-lot batch sends one main-vehicle outline per exterior photo (regression: never queued for exteriors)", async () => {
-    await db.query("INSERT INTO photo_versions (photo_id, kind, path, provider, checks) VALUES ($1, 'composite', 'x', 'local', '{\"flags\":[{\"code\":\"second_vehicle\"}]}')", [ID.ext]);
-    await approve(await go(() => A.preparePrimaryOutlineBatch()));
-    await drain();
-    expect(calls).toHaveLength(2); // the normal outline + the main-vehicle outline
-    expect(await db.query("SELECT 1 FROM masks WHERE provider = 'photoroom-primary'")).toHaveLength(1);
-    await drain();
-    expect(calls).toHaveLength(2);
   });
   it("interior gallery batch: two outlines per interior, none for close-ups, none repeated", async () => {
     await go(() => A.prepareGalleryTest(form({ gallery: "test" })));

@@ -146,3 +146,21 @@ Every one of the 197 photographs (City 89, Innova 108) was reviewed by eye, not 
 - Found: 21 exterior photos had the sandbox HD full test sent twice (two approved batches, each sent it again).
   Free sandbox calls, but they used the daily allowance. Fix: an HD result with the same shadow style already
   stored for a photo is reused; only the local analysis runs again. Regression test fails without the fix.
+
+## 50. Local segmentation benchmark; independent outline check; routes (2026-12-21)
+- Previous AutoStudio lab (read only): BiRefNet-general-lite 14 s per photo on the PC CPU (ISNet 2.2 s); the
+  Intel-graphics run used about 14.5 GB and made the PC lag; it measured speed and repeatability, not accuracy.
+- New, same 37 photos (20 crowded-lot exteriors + 17 gallery exteriors incl. known failures):
+  - BiRefNet-general-lite: could not run within 8 GB (killed at > 6 GB). Not suitable for this PC.
+  - ISNet general-use: 1.3-2.3 s per photo on 2 CPU threads, about 1.1 GB for the process, $0.
+  - ISNet as a mask source: unsafe. It drops genuine parts (raised tailgates I56/I58, lower bumpers Kia Ray 46,
+    Avante 15) and sometimes includes another car (Camry) or a pillar (C36, Musso).
+  - ISNet as an independent check (disagreement >= 3% of the vehicle): found 6 of 9 photos whose Photoroom
+    outline has a real problem (other cars kept: Sentra, Outback, Jeep; two vehicles: Ridgeline+Pilot; pillar: C36;
+    wheel stopper: Avante 15). Missed I6 (other tailgate on the roof) and the kiosks (C87, C88). 5 false alarms
+    (Camry, Kia Ray 46, Musso LD 3, I56, I58). Precision 55%, recall 67%: a review trigger only.
+- Not testable here: SAM 2.1, SAM 3, RF-DETR (weights are on huggingface.co, which this session cannot reach;
+  RF-DETR also needs PyTorch). Adobe Photoshop: paid subscription, not used without approval.
+- Built: independent outline check job ($0, local, one photo at a time), outline_checks table, report card;
+  processing routes (src/lib/photo/routes.ts) with per-route requirements and failure handling, shown per photo in
+  the gallery manifest; Photoroom text-guided batch types retired (reflections 15/15 failed, main vehicle 20/20).

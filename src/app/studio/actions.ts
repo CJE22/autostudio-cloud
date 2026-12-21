@@ -487,6 +487,7 @@ export async function prepareInteriorBatch(form: FormData) {
 /** Crowded-lot research batch: one "main vehicle only" outline per exterior photo whose check found other vehicles
  *  or objects attached to the outline. Waits for your approval. */
 export async function preparePrimaryOutlineBatch() {
+  throw new Error("Retired: Photoroom's text-guided outlines failed every test (reflections 15/15, main vehicle 20/20). Nothing was prepared.");
   const d = await db();
   // realistic crowded-lot cases: other vehicles/objects attached to the outline, vehicles cut off by the frame,
   // objects touching tyres, a known missing thin antenna, plus a few wheel-stopper photos from the Kia Ray hold-out set
@@ -522,6 +523,7 @@ export async function preparePrimaryOutlineBatch() {
 /** Reflection research batch: one text-guided "reflection" outline per interior photo that has glass and already
  *  has both interior outlines (so the default outline step makes no new call). Waits for your approval. */
 export async function prepareReflectionBatch() {
+  throw new Error("Retired: Photoroom's text-guided outlines failed every test (reflections 15/15, main vehicle 20/20). Nothing was prepared.");
   const d = await db();
   const rows = await d.query<PhotoRow & { shot_type: string }>(
     `SELECT p.* FROM photos p WHERE p.shot_type IS NOT NULL AND p.shot_type <> 'exterior' AND p.shot_type_source = 'manual'
@@ -717,5 +719,16 @@ export async function resumeMixedViews() {
        AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'photo.primary_outline' AND j.payload->>'photoId' = p.id::text AND j.payload->>'batchId' = b.id::text)`);
   for (const r of prim) await enqueue(d, "photo.primary_outline", { batchId: r.batch_id, photoId: r.photo_id }, { key: `primary_outline:${r.batch_id}:${r.photo_id}`, maxAttempts: 2 });
   await audit("batch.mixed_resumed", "mixed", { count: rows.length, primaryOutlines: prim.length });
+  redirect("/studio/report");
+}
+
+/** $0, local: independent outline check (ISNet on this PC) for every exterior and mixed view that has a Photoroom
+ *  outline and no check yet. Runs one photo at a time at low priority; nothing is sent anywhere. */
+export async function runIndependentChecks() {
+  const d = await db();
+  const rows = await d.query<{ id: string }>(`SELECT p.id FROM photos p JOIN masks m ON m.photo_id = p.id AND m.provider = 'photoroom'
+    WHERE p.shot_type IN ('exterior', 'mixed') AND NOT EXISTS (SELECT 1 FROM outline_checks c WHERE c.photo_id = p.id)`);
+  for (const r of rows) await enqueue(d, "photo.independent_check", { photoId: r.id }, { key: `independent_check:${r.id}`, maxAttempts: 1, priority: 6 });
+  await audit("outline.independent_check", "all", { photos: rows.length });
   redirect("/studio/report");
 }

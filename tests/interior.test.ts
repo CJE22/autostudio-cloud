@@ -192,3 +192,29 @@ describe("v1.5 dark-area guard (Innova I64: door top replaced by studio)", () =>
     expect(r.report.flags).not.toContain("dark_area_kept");
   });
 });
+
+describe("independent outline comparison (local ISNet check)", () => {
+  it("flags an area only the used outline keeps (another vehicle attached) and one only the independent model keeps", async () => {
+    // @ts-expect-error plain JS module
+    const { compareOutlines } = await import("../src/photo-engine/independent.mjs");
+    const w = 120, h = 80, used = new Uint8Array(w * h), ind = new Uint8Array(w * h);
+    for (let y = 30; y < 70; y++) for (let x = 20; x < 80; x++) { used[y * w + x] = 255; ind[y * w + x] = 255; } // the car, both agree
+    for (let y = 40; y < 70; y++) for (let x = 80; x < 110; x++) used[y * w + x] = 255;                        // other car kept by the used outline
+    const a = compareOutlines(used, ind, w, h);
+    expect(a.flags).toContain("independent_extra_area");
+    expect(a.extraShare).toBeGreaterThan(0.2);
+    const b = compareOutlines(ind, used, w, h);
+    expect(b.flags).toContain("independent_missing_area");
+    const same = compareOutlines(ind, ind, w, h);
+    expect(same.flags).toEqual([]);
+    expect(same.iou).toBe(1);
+  });
+  it("ignores thin edge slivers where two outlines always differ slightly", async () => {
+    // @ts-expect-error plain JS module
+    const { compareOutlines } = await import("../src/photo-engine/independent.mjs");
+    const w = 300, h = 200, used = new Uint8Array(w * h), ind = new Uint8Array(w * h);
+    for (let y = 50; y < 150; y++) for (let x = 50; x < 250; x++) { ind[y * w + x] = 255; used[y * w + x] = 255; }
+    for (let y = 48; y < 50; y++) for (let x = 50; x < 250; x++) used[y * w + x] = 255; // 2-px rim
+    expect(compareOutlines(used, ind, w, h).flags).toEqual([]);
+  });
+});

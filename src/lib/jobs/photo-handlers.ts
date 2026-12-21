@@ -46,6 +46,11 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.primary_outline": (ctx) => runPrimaryOutline(ctx),
   "photo.environment_recompose": (ctx) => runEnvironmentRecompose(ctx),
   "photo.interior_render": (ctx) => runInteriorRender(ctx),
+  // $0, local: independent outline (ISNet) compared with Photoroom's; disagreement sends the photo to a person
+  async "photo.independent_check"({ db, job }) {
+    const { runIndependentCheck } = await import("@/lib/photo/independent");
+    return runIndependentCheck(db, (job.payload as { photoId: string }).photoId);
+  },
   async "photo.classify"({ db, job }) {
     const { photoId } = job.payload as { photoId: string };
     const p = await photo(db, photoId);
