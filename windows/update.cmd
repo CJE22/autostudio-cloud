@@ -9,7 +9,7 @@ for /f %%c in ('git rev-parse HEAD') do set "HEAD=%%c"
 if exist ".next-new" rmdir /s /q ".next-new"
 mkdir ".next-new"
 set "PREBUILT="
-git fetch -q origin prebuilt 2>nul && for /f %%c in ('git cat-file blob origin/prebuilt:BUILD_COMMIT 2^>nul') do if /i "%%c"=="!HEAD!" set "PREBUILT=1"
+git fetch -q origin prebuilt 2>nul && for /f %%c in ('git cat-file blob FETCH_HEAD:BUILD_COMMIT 2^>nul') do if /i "%%c"=="!HEAD!" set "PREBUILT=1"
 rem dependencies: reinstall only when package-lock.json changed (the app must be stopped for that)
 for /f "delims=" %%h in ('certutil -hashfile package-lock.json SHA256 ^| findstr /v ":"') do if not defined NEWDEPS set "NEWDEPS=%%h"
 set "OLDDEPS="
@@ -23,7 +23,7 @@ if /i not "!NEWDEPS!"=="!OLDDEPS!" (
 )
 if defined PREBUILT (
   echo Using the tested build for version !HEAD:~0,7!...
-  git cat-file blob origin/prebuilt:next-build.tgz > "%TEMP%\autostudio-next.tgz" || set "PREBUILT="
+  git cat-file blob FETCH_HEAD:next-build.tgz > "%TEMP%\autostudio-next.tgz" || set "PREBUILT="
 )
 if defined PREBUILT (
   tar -xzf "%TEMP%\autostudio-next.tgz" -C ".next-new" --strip-components=1 || set "PREBUILT="
