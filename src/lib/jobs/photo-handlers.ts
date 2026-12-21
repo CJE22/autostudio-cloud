@@ -110,6 +110,9 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     }
     await enqueue(db, "photo.screen", { photoId }, { key: `screen:${maskId}`, maxAttempts: 2 });
     await queueComposites(db, photoId, maskId);
+    // crowded-lot research: the "main vehicle only" outline (regression: was only queued for interior photos)
+    if (b[0]?.operations.includes("primary_outline"))
+      await enqueue(db, "photo.primary_outline", { batchId, photoId }, { key: `primary_outline:${batchId}:${photoId}`, maxAttempts: 2 });
     for (const op of b[0]?.operations ?? []) {
       if (op.startsWith("style_test:"))
         await enqueue(db, "photo.style_test", { batchId, photoId, style: op.slice(11) }, { key: `style_test:${batchId}:${photoId}:${op}`, maxAttempts: 2 });

@@ -263,6 +263,15 @@ describe("sending step (simulated Photoroom)", () => {
     expect(q.map((j) => j.payload.photoId)).toContain(ID.mixed_manual);
     expect(await db.query("SELECT 1 FROM jobs WHERE kind = 'photo.interior_outline'")).toHaveLength(0);
   });
+  it("an approved crowded-lot batch sends one main-vehicle outline per exterior photo (regression: never queued for exteriors)", async () => {
+    await db.query("INSERT INTO photo_versions (photo_id, kind, path, provider, checks) VALUES ($1, 'composite', 'x', 'local', '{\"flags\":[{\"code\":\"second_vehicle\"}]}')", [ID.ext]);
+    await approve(await go(() => A.preparePrimaryOutlineBatch()));
+    await drain();
+    expect(calls).toHaveLength(2); // the normal outline + the main-vehicle outline
+    expect(await db.query("SELECT 1 FROM masks WHERE provider = 'photoroom-primary'")).toHaveLength(1);
+    await drain();
+    expect(calls).toHaveLength(2);
+  });
   it("interior gallery batch: two outlines per interior, none for close-ups, none repeated", async () => {
     await go(() => A.prepareGalleryTest(form({ gallery: "test" })));
     const int = (await db.query<{ id: string }>("SELECT id FROM photo_batches WHERE 'interior_outline' = ANY(operations)"))[0].id;

@@ -708,6 +708,14 @@ export async function resumeMixedViews() {
        AND NOT EXISTS (SELECT 1 FROM photo_versions v WHERE v.photo_id = p.id AND v.provider = 'photoroom-sandbox-hd-shadow-padded')
        AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'photo.sandbox_full' AND j.payload->>'photoId' = p.id::text AND j.payload->>'batchId' = b.id::text)`);
   for (const r of rows) await enqueue(d, "photo.segment", { batchId: r.batch_id, photoId: r.photo_id }, { key: `segment:mixed-resume:${r.batch_id}:${r.photo_id}`, maxAttempts: 1 });
-  await audit("batch.mixed_resumed", "mixed", { count: rows.length });
+  // approved crowded-lot outlines of exterior photos that were never queued (routing bug fixed 2026-12-21); the job
+  // itself refuses to send twice (it reuses an existing outline)
+  const prim = await d.query<{ batch_id: string; photo_id: string }>(
+    `SELECT b.id batch_id, p.id photo_id FROM photo_batches b JOIN photos p ON p.id = ANY(b.photo_ids)
+     WHERE b.status IN ('approved', 'running', 'done') AND 'primary_outline' = ANY(b.operations) AND p.shot_type = 'exterior'
+       AND NOT EXISTS (SELECT 1 FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom-primary')
+       AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'photo.primary_outline' AND j.payload->>'photoId' = p.id::text AND j.payload->>'batchId' = b.id::text)`);
+  for (const r of prim) await enqueue(d, "photo.primary_outline", { batchId: r.batch_id, photoId: r.photo_id }, { key: `primary_outline:${r.batch_id}:${r.photo_id}`, maxAttempts: 2 });
+  await audit("batch.mixed_resumed", "mixed", { count: rows.length, primaryOutlines: prim.length });
   redirect("/studio/report");
 }

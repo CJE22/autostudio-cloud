@@ -42,7 +42,7 @@ export default async function Report() {
         <form action={preparePrimaryOutlineBatch}><button>Prepare crowded-lot batch for approval</button></form></Card>
         <Card title="Throttled by Photoroom"><p className="small muted">Approved jobs that Photoroom refused with "throttled" (HTTP 429, nothing charged) wait until the time Photoroom gave. Same jobs: nothing is sent twice.</p>
         <form action={resumeThrottled}><button>Resume throttled approved jobs</button></form>
-        <form action={resumeMixedViews} style={{ marginTop: 6 }}><button title="Approved mixed views whose exterior full test never started: reuses the saved outline, one approved call each, never twice">Resume approved mixed views</button></form></Card>
+        <form action={resumeMixedViews} style={{ marginTop: 6 }}><button title="Approved steps that never started (mixed-view full tests, crowded-lot main-vehicle outlines): one approved call each, never twice">Resume approved steps that never started</button></form></Card>
         <Card title="Exterior engine update"><p className="small muted">Rebuilds the newest saved Photoroom result of every exterior photo with the current engine, in the background. $0, nothing is sent.</p>
         <form action={rebuildAllExteriors}><button>Rebuild all exteriors with the current engine ($0)</button></form></Card></div>
       <div className="grid two" style={{ marginTop: 16 }}>
