@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 commit=$(git rev-parse HEAD)
 git diff --quiet HEAD || { echo "Uncommitted changes: commit first."; exit 1; }
-rm -rf .next && npx next build >/dev/null
+rm -rf .next && npx next build --webpack >/dev/null
 tmp=$(mktemp -d)
 tar --exclude=.next/cache -czf "$tmp/next-build.tgz" .next
 echo "$commit" > "$tmp/BUILD_COMMIT"

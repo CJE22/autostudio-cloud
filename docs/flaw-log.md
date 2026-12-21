@@ -131,3 +131,9 @@ Every one of the 197 photographs (City 89, Innova 108) was reviewed by eye, not 
   builds into a separate folder with webpack and a 1.5 GB Node limit, still without stopping the app first.
 - Verified in the cloud: a build made in one folder starts and answers /api/health from another folder.
   Not yet verified on Windows (first run of the new update).
+- First run of the new update on the PC (49199e9): the app answered 500 on every page. Cause: a Turbopack build
+  keeps server-only packages (local database, sharp, transformers) as symbolic links inside .next/node_modules;
+  Windows' tar does not create those links, so the database package was missing. Fix: builds use webpack (no
+  links; verified: a build made in one folder answers /api/health, /studio, /studio/report and /studio/galleries
+  with 200 from another folder). The start check now requires a healthy answer (curl -f), so a version that
+  answers 500 is rolled back instead of being reported as started.
