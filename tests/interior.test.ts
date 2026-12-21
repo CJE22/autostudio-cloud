@@ -170,3 +170,25 @@ describe("v1.4 dark cabin trim inside an 'outside' region (regression: Innova I2
     expect(darkBlob(new Uint8Array(w * h * 3).fill(200), lab, 1, w, h, [0, 0, w - 1, h - 1])).toBe(0);
   });
 });
+
+describe("v1.5 dark-area guard (Innova I64: door top replaced by studio)", () => {
+  it("measures the area to replace and refuses it when it is mostly dark", () => {
+    const n = 100 * 100, acc = new Uint8Array(n);
+    for (let i = 0; i < 3000; i++) acc[i] = 255;
+    const dark = new Uint8Array(n * 3).fill(70), bright = new Uint8Array(n * 3).fill(220);
+    expect(interior.darkReplacement(dark, acc, n)).toMatchObject({ median: 70, darkShare: 1 });
+    expect(interior.darkReplacement(bright, acc, n)).toBeNull();
+  });
+  it("returns the whole original when both outlines call dark trim 'outside'", () => {
+    const w = 120, h = 90, n = w * h, rgb = new Uint8Array(n * 3).fill(60), outside = new Uint8Array(n).fill(255);
+    for (let y = 0; y < 30; y++) for (let x = 0; x < w; x++) outside[y * w + x] = 0; // top band "outside" but dark
+    const r = interior.processInterior({ rgb, w, h }, { primary: outside, secondary: outside }, "door_panel", STUDIO, { seamShare: 2, darkShare: 2 }); // earlier guards off
+    expect(r.unchanged).toBe(true);
+    expect(r.report.flags).toContain("dark_area_kept");
+  });
+  it("still replaces a bright windshield", () => {
+    const { rgb, vehicle, w, h } = dashboard();
+    const r = interior.processInterior({ rgb, w, h }, { primary: vehicle, secondary: vehicle }, "dashboard", STUDIO, {});
+    expect(r.report.flags).not.toContain("dark_area_kept");
+  });
+});

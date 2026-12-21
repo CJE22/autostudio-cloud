@@ -18,7 +18,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { loadMask, loadRgb, localBackground, renderStudio, PROTECT } from "./engine.mjs";
 
-export const INTERIOR_ENGINE = "interior-background-1.4";
+export const INTERIOR_ENGINE = "interior-background-1.5";
 
 /** Photo types (shot types). Exterior photos use the exterior studio process; every other type uses this engine. */
 export const SHOT_TYPES = {
@@ -314,6 +314,11 @@ export function processInterior({ rgb, w, h }, { primary, secondary }, shotType,
   // where no window should be), the other windows are not replaced either: the original photo is returned whole and
   // flagged, instead of a mix of studio and showroom in one picture.
   const safetyKept = ver.decisions.filter((d) => d.decision === "kept" && /body work|where windows are|vehicle surface|very dark patch/.test(d.reason) && d.share >= 0.01);
+  // v1.5: what real windows show from inside a car is brighter than the cabin. If most of what would be replaced is
+  // dark (median luminance < 120, or half of it below 100), it is far more likely upholstery, door trim or tinted
+  // glass than scenery: nothing is replaced, the original is returned and flagged (found on Innova I64, door top).
+  const dark = safetyKept.length ? null : darkReplacement(rgb, ver.accepted, n, opts.dark);
+  if (dark) { safetyKept.push({ decision: "kept", reason: "area to replace is mostly dark (likely trim, upholstery or tinted glass)", share: dark.share, median: dark.median, darkShare: dark.darkShare }); flags.add("dark_area_kept"); }
   if (safetyKept.length) { ver.accepted.fill(0); flags.add("left_unchanged_for_safety"); }
   // objects completely surrounded by replaced glass (a sticker, a hanging ornament... or a piece of the old scenery
   // that an outline kept): never removed automatically, but a person must look
@@ -403,6 +408,17 @@ export async function borderStats({ path: file }) {
   }
   const mean = sum / n;
   return { mean: +mean.toFixed(1), sd: +Math.sqrt(Math.max(0, sum2 / n - mean * mean)).toFixed(1), sat: +(sat / n).toFixed(3), edges: +(edges / n).toFixed(3) };
+}
+
+/** Median luminance and share of dark pixels (< 100) of the area to be replaced; returns them when it is mostly dark. */
+export function darkReplacement(rgb, accepted, n, o = {}) {
+  const medMax = o?.median ?? 120, darkMax = o?.darkShare ?? 0.5;
+  const hist = new Uint32Array(256); let c = 0;
+  for (let i = 0; i < n; i++) if (accepted[i] >= 128) { const q = i * 3; hist[Math.round(rgb[q] * 0.2126 + rgb[q + 1] * 0.7152 + rgb[q + 2] * 0.0722)]++; c++; }
+  if (c < n * 0.002) return null;
+  let acc = 0, median = 0, dk = 0; for (let k = 0; k < 256; k++) { acc += hist[k]; if (!median && acc >= c / 2) median = k; if (k < 100) dk += hist[k]; }
+  const darkShare = dk / c;
+  return median < medMax || darkShare >= darkMax ? { share: +(c / n).toFixed(4), median, darkShare: +darkShare.toFixed(2) } : null;
 }
 
 /** Brightness ratio and colour-cast difference between the original and the new content of the replaced glass. */

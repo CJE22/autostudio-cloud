@@ -1,0 +1,702 @@
+{
+"engine": "interior-background-1.5",
+"note": "Baseline of the current interior engine on every interior photo with two outlines. scripts/regression-interior.mjs re-runs the engine ($0, local) and lists every photo whose result changed.",
+"photos": [
+{
+"code": "I18",
+"type": "door_panel",
+"set": "tuning",
+"original": "originals/90/902f6f0aff61d9aed27c4fd8bd53e23f58e18760b408c3a1c1fe5fe4378ff003.jpg",
+"primary": "masks/5fe5710c-e8ab-4f90-a2be-f2d28f070863/photoroom.png",
+"secondary": "masks/5fe5710c-e8ab-4f90-a2be-f2d28f070863/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.1997
+}
+},
+{
+"code": "I19",
+"type": "dashboard",
+"set": "tuning",
+"original": "originals/e1/e178647bf5962755da90e55ee3131ae61d4066ed1992edc0773b88f7b1a224fb.jpg",
+"primary": "masks/150fb93f-86cd-4080-a176-811fc2a3ff35/photoroom.png",
+"secondary": "masks/150fb93f-86cd-4080-a176-811fc2a3ff35/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.1078
+}
+},
+{
+"code": "I20",
+"type": "seats_front",
+"set": "tuning",
+"original": "originals/35/35bc79d969122acd844b32856d8d91f9d0810231ad7d23b5545dd4fead2d5178.jpg",
+"primary": "masks/5f9242b3-c555-4057-b423-71e3c2a75e1a/photoroom.png",
+"secondary": "masks/5f9242b3-c555-4057-b423-71e3c2a75e1a/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0225
+}
+},
+{
+"code": "I21",
+"type": "seats_rear",
+"set": "tuning",
+"original": "originals/17/176bb09fbaaf2f0fa2d17c0e6e7aae2409d837d0e26ddf9225fa9e6f773c7ef2.jpg",
+"primary": "masks/3f7eb07c-1fd6-4938-a20d-bb6838f8dcb1/photoroom.png",
+"secondary": "masks/3f7eb07c-1fd6-4938-a20d-bb6838f8dcb1/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "I22",
+"type": "seats_rear",
+"set": "tuning",
+"original": "originals/29/29ff56508aca34bb8313c0bac4ba0135fe22c138f3539253a23894e76af28c3f.jpg",
+"primary": "masks/62a922a0-3075-472f-b266-91395e7a9df9/photoroom.png",
+"secondary": "masks/62a922a0-3075-472f-b266-91395e7a9df9/photoroom-interior.png",
+"expect": {
+"verdict": "unchanged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "I25",
+"type": "dashboard",
+"set": "tuning",
+"original": "originals/de/def62963f63667e15983ee1e00ac2ed295159ed19fe345ad389964d64735735f.jpg",
+"primary": "masks/da24f6a2-da9a-4214-b089-a6125dff6954/photoroom.png",
+"secondary": "masks/da24f6a2-da9a-4214-b089-a6125dff6954/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.1419
+}
+},
+{
+"code": "I50",
+"type": "door_panel",
+"set": "tuning",
+"original": "originals/28/28304d1feed77ba18f3fcff41b2efec52a1e3a043f30b7fcf2e0fb43ec1bed33.jpg",
+"primary": "masks/e84ca910-38ba-4424-a34e-51ff48553bcd/photoroom.png",
+"secondary": "masks/e84ca910-38ba-4424-a34e-51ff48553bcd/photoroom-interior.png",
+"expect": {
+"verdict": "unchanged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "I51",
+"type": "door_panel",
+"set": "tuning",
+"original": "originals/bb/bbb8d0d7998391877a6161dad87e66374ff61329d13462ba80d1fe137067bd73.jpg",
+"primary": "masks/b53b97bb-d5fb-4733-8b3b-7171c0d16da7/photoroom.png",
+"secondary": "masks/b53b97bb-d5fb-4733-8b3b-7171c0d16da7/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0122
+}
+},
+{
+"code": "I52",
+"type": "cargo",
+"set": "tuning",
+"original": "originals/fb/fb42650854a645297556ea9dbfed5cf31aa4ddee1be594093c709f0d9ec71e33.jpg",
+"primary": "masks/ddea4a01-8cb0-4d51-95b2-21e7292e9043/photoroom.png",
+"secondary": "masks/ddea4a01-8cb0-4d51-95b2-21e7292e9043/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "I53",
+"type": "seats_rear",
+"set": "tuning",
+"original": "originals/5b/5b85c29cee333b726c430f69ab96d4fce538c1cea3b0d90e4673cbe60c53e82f.jpg",
+"primary": "masks/d2a1f1fa-f770-4d9f-b25c-49e6aee031be/photoroom.png",
+"secondary": "masks/d2a1f1fa-f770-4d9f-b25c-49e6aee031be/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.0273
+}
+},
+{
+"code": "I63",
+"type": "door_panel",
+"set": "tuning",
+"original": "originals/b1/b1609644586507f1a15d57d9bdd7882060322ea4e2a3b1c0e9020a629e8e786a.jpg",
+"primary": "masks/9712a5d5-a7a3-49cd-94de-d96ebc50ef4d/photoroom.png",
+"secondary": "masks/9712a5d5-a7a3-49cd-94de-d96ebc50ef4d/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.2035
+}
+},
+{
+"code": "I64",
+"type": "door_panel",
+"set": "tuning",
+"original": "originals/ce/ce4c28ed5143b810cde33a6495e862881d5351aec2af37bd9521eb14c9bfb37a.jpg",
+"primary": "masks/58c9fbbc-bf07-45d4-9b1b-b72263eb2be6/photoroom.png",
+"secondary": "masks/58c9fbbc-bf07-45d4-9b1b-b72263eb2be6/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "I65",
+"type": "seats_front",
+"set": "tuning",
+"original": "originals/2b/2bbf1e15df9dfb48b11e1ac62bdf696f93cb13acf19c814b824691d1f9c045f8.jpg",
+"primary": "masks/85c0cede-9d82-4ceb-8b44-f799f3c84927/photoroom.png",
+"secondary": "masks/85c0cede-9d82-4ceb-8b44-f799f3c84927/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.1008
+}
+},
+{
+"code": "I66",
+"type": "dashboard",
+"set": "tuning",
+"original": "originals/37/373c13726ac8e5b3becfccc05572904ede62999a282c87234ca1e6a090e50042.jpg",
+"primary": "masks/990b6c0d-cbaa-48c3-ad38-5a16538c9106/photoroom.png",
+"secondary": "masks/990b6c0d-cbaa-48c3-ad38-5a16538c9106/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.1633
+}
+},
+{
+"code": "I100",
+"type": "seats_rear",
+"set": "tuning",
+"original": "originals/73/733df9d133c3d123bead5c3f034c40eae5d31109679770335d496a3ffe57cea1.jpg",
+"primary": "masks/5d8fbb15-1665-4e7e-af70-f0a361d3a082/photoroom.png",
+"secondary": "masks/5d8fbb15-1665-4e7e-af70-f0a361d3a082/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0435
+}
+},
+{
+"code": "C13",
+"type": "door_panel",
+"set": "tuning",
+"original": "originals/e9/e9cfeec42e5dd08a309e58b91fe21c15ebd76fb78fc0a43f4f0bb77d2fdd8d58.jpg",
+"primary": "masks/5d78df4f-39df-4eae-af47-fccb6aca8269/photoroom.png",
+"secondary": "masks/5d78df4f-39df-4eae-af47-fccb6aca8269/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "C14",
+"type": "door_panel",
+"set": "tuning",
+"original": "originals/a7/a7de0514aa2285dbe07bd109ffa7b7c09b29ab045511564f18ee2616ce063da4.jpg",
+"primary": "masks/e9c28f28-799e-4abe-9b78-d3a17cf6f4a4/photoroom.png",
+"secondary": "masks/e9c28f28-799e-4abe-9b78-d3a17cf6f4a4/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.059
+}
+},
+{
+"code": "C17",
+"type": "seats_front",
+"set": "tuning",
+"original": "originals/79/792c16e117a3765d822017547e63d7850a61a6d87fbbd2ffbb70353bb9276984.jpg",
+"primary": "masks/a663c74e-0cf0-4bee-8f54-d608051c8f22/photoroom.png",
+"secondary": "masks/a663c74e-0cf0-4bee-8f54-d608051c8f22/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.042
+}
+},
+{
+"code": "C19",
+"type": "dashboard",
+"set": "tuning",
+"original": "originals/d3/d39c104c5d67542318a90a3fd5e453554070c6b910e90d27248746d58d079901.jpg",
+"primary": "masks/e0ad72ca-79ef-40dd-a332-60d943f321d2/photoroom.png",
+"secondary": "masks/e0ad72ca-79ef-40dd-a332-60d943f321d2/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.0942
+}
+},
+{
+"code": "C27",
+"type": "dashboard",
+"set": "tuning",
+"original": "originals/08/088ec34f62a8e9074eb73ac4c0fe94b33994bd026201ff3b38b82ae6cdd9b6b6.jpg",
+"primary": "masks/510cee7b-0e29-4609-89e1-3b2d1a2cc4b6/photoroom.png",
+"secondary": "masks/510cee7b-0e29-4609-89e1-3b2d1a2cc4b6/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "C30",
+"type": "door_panel",
+"set": "tuning",
+"original": "originals/d1/d116a57b3cb3a5256330769f25207119bd4d695ec96e319febd76d05b153c25d.jpg",
+"primary": "masks/ddc74431-8d1c-4557-80fa-42be7c6bc4bb/photoroom.png",
+"secondary": "masks/ddc74431-8d1c-4557-80fa-42be7c6bc4bb/photoroom-interior.png",
+"expect": {
+"verdict": "unchanged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "C38",
+"type": "seats_rear",
+"set": "tuning",
+"original": "originals/70/70864b3b1ca40c487908e24eb2b3acefe931d520dce9de27a7be22526d33687b.jpg",
+"primary": "masks/5d852e96-01c4-4d7c-b36f-a30d65f11bfc/photoroom.png",
+"secondary": "masks/5d852e96-01c4-4d7c-b36f-a30d65f11bfc/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.117
+}
+},
+{
+"code": "C39",
+"type": "door_panel",
+"set": "tuning",
+"original": "originals/e8/e85a32c97ff503f96d89fe1010ea870dbfb1ed53b1d9ee80ec6a4e60a859b663.jpg",
+"primary": "masks/fcb784ad-7b8b-4000-a7d9-cdcdcbf8291e/photoroom.png",
+"secondary": "masks/fcb784ad-7b8b-4000-a7d9-cdcdcbf8291e/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.3486
+}
+},
+{
+"code": "C40",
+"type": "door_panel",
+"set": "tuning",
+"original": "originals/18/18dd3d91bbd430d6d26e8c19416c9eb3d160ec161910af62af207144fed91e52.jpg",
+"primary": "masks/fbd931d6-37a6-4a1a-8906-1752240309c1/photoroom.png",
+"secondary": "masks/fbd931d6-37a6-4a1a-8906-1752240309c1/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "C41",
+"type": "seats_rear",
+"set": "tuning",
+"original": "originals/5c/5c6e92c71695977d49899be9eddaf5f1ace27a296046befecc8d24329b15174a.jpg",
+"primary": "masks/0a262609-3c8d-46e2-a995-6c0d369350ef/photoroom.png",
+"secondary": "masks/0a262609-3c8d-46e2-a995-6c0d369350ef/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0977
+}
+},
+{
+"code": "C42",
+"type": "seats_rear",
+"set": "tuning",
+"original": "originals/87/8715ca0f61a45f75e56ffa7cac01519acab055586e3b51a792e0bb14cb476292.jpg",
+"primary": "masks/781d3a72-483c-4d3f-be4b-fc65241e886a/photoroom.png",
+"secondary": "masks/781d3a72-483c-4d3f-be4b-fc65241e886a/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0947
+}
+},
+{
+"code": "C43",
+"type": "seats_rear",
+"set": "tuning",
+"original": "originals/53/532cb47af977ac2e20b4d1f5ccbc3fdec6889bae677a5163d55def37c73a8dab.jpg",
+"primary": "masks/2b84c972-2130-4cf8-9f6a-d5d4056c9598/photoroom.png",
+"secondary": "masks/2b84c972-2130-4cf8-9f6a-d5d4056c9598/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0448
+}
+},
+{
+"code": "C44",
+"type": "dashboard",
+"set": "tuning",
+"original": "originals/a5/a5404ccf50e480f99023e62ff7cb5b5e87b326e9707daf4783ad209ac8f97fc9.jpg",
+"primary": "masks/18d3df86-e57b-442b-9390-d7df9a0e4ed1/photoroom.png",
+"secondary": "masks/18d3df86-e57b-442b-9390-d7df9a0e4ed1/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.1304
+}
+},
+{
+"code": "C57",
+"type": "cargo",
+"set": "tuning",
+"original": "originals/66/6643c1892e386f720d4a91409cf14dc3758bc8d342b784aafd83c7a3db8edfd4.jpg",
+"primary": "masks/dfac1596-b11e-4c63-95bd-a99d953d9de2/photoroom.png",
+"secondary": "masks/dfac1596-b11e-4c63-95bd-a99d953d9de2/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "C58",
+"type": "cargo",
+"set": "tuning",
+"original": "originals/2b/2bae62cd81e188678d4484d1d296bc35d21a04ee1446c4cd4aeb19a4bf107410.jpg",
+"primary": "masks/e9763605-c008-4506-9291-2f683e6f938d/photoroom.png",
+"secondary": "masks/e9763605-c008-4506-9291-2f683e6f938d/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.0402
+}
+},
+{
+"code": "C59",
+"type": "cargo",
+"set": "tuning",
+"original": "originals/68/680a3db319822dfc14746ee856e05dbb788ac20646728d72ab267061e9831816.jpg",
+"primary": "masks/bd4cb776-69d3-48bc-953c-c7c16542ed71/photoroom.png",
+"secondary": "masks/bd4cb776-69d3-48bc-953c-c7c16542ed71/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "C63",
+"type": "door_panel",
+"set": "tuning",
+"original": "originals/62/6263a5b22225486d840670d7f04d14cedd7f23f512995a8be0e968be723ffec8.jpg",
+"primary": "masks/1de5b838-31f8-4a28-adfe-cc8fd8f21a68/photoroom.png",
+"secondary": "masks/1de5b838-31f8-4a28-adfe-cc8fd8f21a68/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.2508
+}
+},
+{
+"code": "C64",
+"type": "door_panel",
+"set": "tuning",
+"original": "originals/d0/d012490054446f59d73c804cd120591c4e33284916a56962b93d396a5752f0f1.jpg",
+"primary": "masks/1578b4dc-c682-4861-88f4-96aa79503a06/photoroom.png",
+"secondary": "masks/1578b4dc-c682-4861-88f4-96aa79503a06/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.1312
+}
+},
+{
+"code": "C66",
+"type": "seats_rear",
+"set": "tuning",
+"original": "originals/aa/aa1a36d3ffe72d07172f6b8045c85c650e957775034033c14695dfa54b6cc1df.jpg",
+"primary": "masks/82138584-3cf2-4dae-9d44-dfbc811cd36b/photoroom.png",
+"secondary": "masks/82138584-3cf2-4dae-9d44-dfbc811cd36b/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "C67",
+"type": "seats_rear",
+"set": "tuning",
+"original": "originals/0c/0c77ec7ac69a6c3f0434b5a410728d2a235feb3484880da481cd753b50f6d9db.jpg",
+"primary": "masks/59028cb8-9664-45ba-bb31-84b7b8dd7eb1/photoroom.png",
+"secondary": "masks/59028cb8-9664-45ba-bb31-84b7b8dd7eb1/photoroom-interior.png",
+"expect": {
+"verdict": "unchanged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "C68",
+"type": "seats_rear",
+"set": "tuning",
+"original": "originals/44/44d91ec35548257ca2b894edd4a93476003975dc6317f46c8120e3c8aa4486ec.jpg",
+"primary": "masks/fda35020-250d-40c0-86a7-949b04e7cabd/photoroom.png",
+"secondary": "masks/fda35020-250d-40c0-86a7-949b04e7cabd/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.0955
+}
+},
+{
+"code": "C69",
+"type": "seats_rear",
+"set": "tuning",
+"original": "originals/61/61bd901dac78eddd77e975a318b89ea39004cc4088fdc9bad4edff6aecefeac8.jpg",
+"primary": "masks/f1db0c62-c069-49af-aa67-bd252746b32f/photoroom.png",
+"secondary": "masks/f1db0c62-c069-49af-aa67-bd252746b32f/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0248
+}
+},
+{
+"code": "C70",
+"type": "dashboard",
+"set": "tuning",
+"original": "originals/14/1403ef0ab80397873c8311a2e23ee84d3d1231ad6b53059872a72288da179195.jpg",
+"primary": "masks/96041536-f3c2-4dcc-b832-f9b989b3142c/photoroom.png",
+"secondary": "masks/96041536-f3c2-4dcc-b832-f9b989b3142c/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.1186
+}
+},
+{
+"code": "C71",
+"type": "dashboard",
+"set": "tuning",
+"original": "originals/79/7981cbb2db4c2640ab8916f52507c57166de5c990dc311c54d5bd2cf12564b8b.jpg",
+"primary": "masks/4c63f00c-2a0e-4251-a002-2bdead4431c8/photoroom.png",
+"secondary": "masks/4c63f00c-2a0e-4251-a002-2bdead4431c8/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "C73",
+"type": "seats_front",
+"set": "tuning",
+"original": "originals/a4/a4365d7cffc89c452592ecea8ef5683ea4fb5c708e59f0e468065738603e5402.jpg",
+"primary": "masks/a6593e4c-aeaf-4b78-96d4-0bbeb166b5fc/photoroom.png",
+"secondary": "masks/a6593e4c-aeaf-4b78-96d4-0bbeb166b5fc/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.1091
+}
+},
+{
+"code": "C74",
+"type": "door_panel",
+"set": "tuning",
+"original": "originals/19/19081fc964c0d122dae7c873588d4053f37f14bd6499f8f5e9fd3a17abcca22a.jpg",
+"primary": "masks/869ebff9-7a60-47a1-b073-37e1fef5ca15/photoroom.png",
+"secondary": "masks/869ebff9-7a60-47a1-b073-37e1fef5ca15/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "C75",
+"type": "door_panel",
+"set": "tuning",
+"original": "originals/60/60e44d34faeffe1e2b9bd5d4b05165f0ef5e194e1834fe90cce3843ded933f3a.jpg",
+"primary": "masks/ef0623b7-016e-402e-93f1-a71ab5275a38/photoroom.png",
+"secondary": "masks/ef0623b7-016e-402e-93f1-a71ab5275a38/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.1489
+}
+},
+{
+"code": "C76",
+"type": "door_panel",
+"set": "tuning",
+"original": "originals/21/210cbc40b4f365cf9b66a7d0c92c04402fd565f1789964f223e7bf78c14c29cd.jpg",
+"primary": "masks/b24faf66-9c89-4f29-b447-23f664eb3766/photoroom.png",
+"secondary": "masks/b24faf66-9c89-4f29-b447-23f664eb3766/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.0586
+}
+},
+{
+"code": "V:Raize_trunk",
+"type": "cargo",
+"set": "validation",
+"original": "originals/1c/1cc65507dc8b42e618b037139d0207681bfe43cbb19983fe31c58a773c937222.jpg",
+"primary": "masks/b20e7a14-5aee-4f29-b27a-3cc88757c154/photoroom.png",
+"secondary": "masks/b20e7a14-5aee-4f29-b27a-3cc88757c154/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.2026
+}
+},
+{
+"code": "V:Corolla_Cross_trunk",
+"type": "cargo",
+"set": "validation",
+"original": "originals/30/30c0eb56c7fe3ea6daf2d392be5c45759fb457f0d0dbdd45aac61f7ae297d663.jpg",
+"primary": "masks/d70726d5-1983-48f0-9d6b-3bb2194a5f68/photoroom.png",
+"secondary": "masks/d70726d5-1983-48f0-9d6b-3bb2194a5f68/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.1905
+}
+},
+{
+"code": "V:BR-V_trunk",
+"type": "cargo",
+"set": "validation",
+"original": "originals/62/620212687482a8ada354ba2a14b354a9b2847bc95e0ed7720336f965640c9349.jpg",
+"primary": "masks/4f5385c2-82b2-489d-9472-deb7fcca9a25/photoroom.png",
+"secondary": "masks/4f5385c2-82b2-489d-9472-deb7fcca9a25/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "V:Creta_rear_seats",
+"type": "seats_rear",
+"set": "validation",
+"original": "originals/66/66d5edf3386d9d13ef90dec6a5ade86e4f0e5665517e80869a98ec4b1f81d9bf.jpg",
+"primary": "masks/e2657e68-dab3-4cff-889f-a3ac059b7f1d/photoroom.png",
+"secondary": "masks/e2657e68-dab3-4cff-889f-a3ac059b7f1d/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0655
+}
+},
+{
+"code": "V:Creta_trunk_open",
+"type": "cargo",
+"set": "validation",
+"original": "originals/12/123e0fe46c3adfd78eb935cb48dee925945dc7a639956d542e04c92281f4f393.jpg",
+"primary": "masks/5ec1f3fa-70f9-4e75-ac30-0d4d282f704a/photoroom.png",
+"secondary": "masks/5ec1f3fa-70f9-4e75-ac30-0d4d282f704a/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "V:Raize_interior",
+"type": "dashboard",
+"set": "validation",
+"original": "originals/a4/a4b84de1bd78617a66f50a29b41dcf337a60da7bb5e7e1fbe234ab8eabf5f389.jpg",
+"primary": "masks/48693dcb-a27d-4ec0-ae71-78d4c58a4876/photoroom.png",
+"secondary": "masks/48693dcb-a27d-4ec0-ae71-78d4c58a4876/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.1974
+}
+},
+{
+"code": "V:Levorg_11",
+"type": "dashboard",
+"set": "validation",
+"original": "originals/fa/fa89453e1f212b088e503471e1221f034d600c2719d9c32eb237d25003163a8b.jpg",
+"primary": "masks/aa6c2674-f183-4ce7-88c0-f64e447796f0/photoroom.png",
+"secondary": "masks/aa6c2674-f183-4ce7-88c0-f64e447796f0/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.0653
+}
+},
+{
+"code": "V:Levorg_13",
+"type": "dashboard",
+"set": "validation",
+"original": "originals/4b/4b3bcd81e7ac778ca4fd4e4323431c558f0deb5b8f36e55d8d8d201d79d33ff7.jpg",
+"primary": "masks/81ff08e1-7358-44c5-bd43-36aff55a6599/photoroom.png",
+"secondary": "masks/81ff08e1-7358-44c5-bd43-36aff55a6599/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.1349
+}
+},
+{
+"code": "V:Musso_interior_1",
+"type": "dashboard",
+"set": "validation",
+"original": "originals/e7/e7936666bef0c68f00b8981aa9244c2b8f1ffc6f0bd161a77d3d57e4a84010dd.jpg",
+"primary": "masks/05e8d459-f8ff-4284-9c7a-e3e47d53a049/photoroom.png",
+"secondary": "masks/05e8d459-f8ff-4284-9c7a-e3e47d53a049/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.1762
+}
+},
+{
+"code": "V:Musso_interior_2",
+"type": "seats_front",
+"set": "validation",
+"original": "originals/cc/cc6f5119460d57c541c64b143f0546308ad94a27944ffcebfc90c564bbdd8b3a.jpg",
+"primary": "masks/74f24704-2e91-4de6-85f2-fdb537847f9e/photoroom.png",
+"secondary": "masks/74f24704-2e91-4de6-85f2-fdb537847f9e/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "V:Creta_front_seats",
+"type": "seats_front",
+"set": "validation",
+"original": "originals/55/55f3a2add229dc817ccd6286e0f2c5c34d38260416869a30ed91e47c1d5902b5.jpg",
+"primary": "masks/89d6644c-ebe1-48ee-b39e-24216ad86f22/photoroom.png",
+"secondary": "masks/89d6644c-ebe1-48ee-b39e-24216ad86f22/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0
+}
+},
+{
+"code": "V:Carnival_interior",
+"type": "dashboard",
+"set": "validation",
+"original": "originals/b9/b9d93f62005fb3ec96e1286483d6209f35d7792c3f462e37285c02aa302d9837.jpg",
+"primary": "masks/bf15c0ff-6553-44d0-8545-b16b98b76f06/photoroom.png",
+"secondary": "masks/bf15c0ff-6553-44d0-8545-b16b98b76f06/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.199
+}
+},
+{
+"code": "V:Creta_interior",
+"type": "dashboard",
+"set": "validation",
+"original": "originals/1d/1d4a290665fcac3f4696854e8c799cb81ff16479a1df220bb483810c3a0a6978.jpg",
+"primary": "masks/3395b8d5-c2b8-4c7a-a4a7-b50d14ad1db3/photoroom.png",
+"secondary": "masks/3395b8d5-c2b8-4c7a-a4a7-b50d14ad1db3/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.2735
+}
+},
+{
+"code": "V:Corolla_Cross_interior",
+"type": "dashboard",
+"set": "validation",
+"original": "originals/71/713327e4d9a64c6c203b825345010f5c446c0cd67a1682f2d670b7290b43fe46.jpg",
+"primary": "masks/35fe1746-35ff-4a4f-9afa-3fee3f66ab06/photoroom.png",
+"secondary": "masks/35fe1746-35ff-4a4f-9afa-3fee3f66ab06/photoroom-interior.png",
+"expect": {
+"verdict": "needs_review",
+"outsideShare": 0.1269
+}
+},
+{
+"code": "V:BR-V_interior",
+"type": "dashboard",
+"set": "validation",
+"original": "originals/47/47437f608a1c9dbe9f71f0c083bd9658a9dedccf005e3fb3aef030a78535876e.jpg",
+"primary": "masks/3efaf16a-c15b-4918-a693-482ec239a0fc/photoroom.png",
+"secondary": "masks/3efaf16a-c15b-4918-a693-482ec239a0fc/photoroom-interior.png",
+"expect": {
+"verdict": "flagged",
+"outsideShare": 0.0
+}
+}
+]
+}

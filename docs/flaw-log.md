@@ -104,3 +104,16 @@ Every one of the 197 photographs (City 89, Innova 108) was reviewed by eye, not 
   scenery through the tailgate glass; leftover objects C17, C39, I18, I20, I100.
 - Routing: I52 (tailgate-open rear view filed as cargo) needs mixed-view confirmation.
 - These galleries were used for tuning; any correction must be validated on independent photographs.
+
+## 47. Interior v1.5 dark-area guard; crowded-lot outlines rejected (2026-12-21)
+- Innova I64: the result was described as "tinted glass lost" in the gallery review; the masks show it was the dark
+  leather door top, which both outlines called outside. A genuine part was replaced. Interior v1.5 refuses any
+  replacement whose area is mostly dark (median luminance < 120, or half of it below 100) and returns the original.
+  Survey of all 58 interiors with two outlines: real scenery medians 173-255, dark share <= 0.30; I64 median 83,
+  dark share 0.78. Only I64 changes (tuning photo); 0 changes on the 15 independent photos. Not yet validated on an
+  independent failure of the same kind. Baseline + regression script: fixtures/interior-baseline.json,
+  scripts/regression-interior.mjs.
+- Crowded-lot analysis (20 approved "main vehicle only" outlines): Photoroom's text-guided outline keeps only 0-54%
+  of the car (usually the windshield and a wheel) on 20/20 photos. Unusable as evidence; not retried. Overlapping
+  objects (Innova I6 tailgate, Camry/Bronco/Avante/Kia Ray backgrounds) stay a manual-review flag.
+- Failure registry with causes and tuning/validation sets: fixtures/failure-registry.json.
