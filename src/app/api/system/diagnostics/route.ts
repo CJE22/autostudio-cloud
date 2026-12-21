@@ -22,8 +22,8 @@ export async function GET(req: Request) {
   const dupCalls = await d.query<{ operation: string; photo_id: string; n: number }>(
     `SELECT u.operation, j.payload->>'photoId' photo_id, count(*)::int n FROM usage_events u JOIN jobs j ON j.id = u.job_id
      WHERE u.ok AND u.provider = 'photoroom' GROUP BY 1, 2 HAVING count(*) > 1 ORDER BY n DESC LIMIT 50`);
-  const calls = await d.query<{ day: string; sandbox: boolean; ok: boolean; state: string | null; n: number; units: number; cost: string }>(
-    `SELECT created_at::date::text day, sandbox, ok, NULL::text state, count(*)::int n, sum(units)::int units, sum(cost_usd)::text cost
+  const calls = await d.query<{ day: string; sandbox: boolean; ok: boolean; n: number; units: number; cost: string }>(
+    `SELECT created_at::date::text AS day, sandbox, ok, count(*)::int n, sum(units)::int units, sum(cost_usd)::text cost
      FROM usage_events WHERE provider = 'photoroom' AND created_at > now() - interval '7 days' GROUP BY 1, 2, 3 ORDER BY 1`);
   const photos = await d.query<{ id: string; original_path: string; sha256: string }>("SELECT id, original_path, sha256 FROM photos");
   let missingOriginals = 0, changedOriginals = 0;
