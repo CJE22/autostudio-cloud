@@ -2,7 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { FLAWS } from "@/lib/photo/flaws";
 import { Badge, Card, Empty, Page } from "../../ui";
-import { resumeMixedViews, resumeThrottled, rebuildAllExteriors, runIndependentChecks, rebuildEnvironments, resumeUnreachable } from "../actions";
+import { resumeMixedViews, resumeThrottled, rebuildAllExteriors, runIndependentChecks, importAutoLearn, rebuildEnvironments, resumeUnreachable } from "../actions";
 
 export default async function Report() {
   const d = await db();
@@ -26,6 +26,7 @@ export default async function Report() {
   const pres = ours.filter((r) => r.changed === 0).length;
   const fails = await d.query<{ kind: string; last_error: string; n: number }>(
     "SELECT kind, last_error, count(*)::int n FROM jobs WHERE status = 'failed' GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 20");
+  const fl = await d.query<{ category: string; n: number }>("SELECT category, count(*)::int n FROM failure_cases GROUP BY 1 ORDER BY 2 DESC");
   const checks = await d.query<{ flags: string[]; ms: number }>("SELECT flags, ms FROM outline_checks");
   const median = (a: number[]) => { const x = [...a].sort((p, q) => p - q); return x[Math.floor(x.length / 2)] ?? 0; };
   return (
@@ -43,6 +44,11 @@ export default async function Report() {
         outlines (reflections, main vehicle only) were retired after failing 15/15 and 20/20 tests.</p>
         <p className="small">{checks.length} checked · {checks.filter((c) => c.flags.length).length} disagree{checks.length ? ` · median ${median(checks.map((c) => c.ms))} ms per photo` : ""}</p>
         <form action={runIndependentChecks}><button>Check every exterior and mixed view ($0)</button></form></Card>
+        <Card title="AutoLearn failure library">
+        <p className="small muted">Every failure found by looking at results, with its route, engine, outline evidence, correction, outcome,
+        independent validation and regression result. Quality figures by category and route: <a href="/api/studio/quality-metrics">quality metrics</a>.</p>
+        <p className="small">{fl.length ? fl.map((f) => `${f.category}: ${f.n}`).join(" · ") : "Not loaded yet."}</p>
+        <form action={importAutoLearn}><button>Load the documented review and failure registry</button></form></Card>
         <Card title="Throttled by Photoroom"><p className="small muted">Approved jobs that Photoroom refused with "throttled" (HTTP 429, nothing charged) wait until the time Photoroom gave. Same jobs: nothing is sent twice.</p>
         <form action={resumeThrottled}><button>Resume throttled approved jobs</button></form>
         <form action={resumeMixedViews} style={{ marginTop: 6 }}><button title="Approved steps that never started (mixed-view full tests, crowded-lot main-vehicle outlines): one approved call each, never twice">Resume approved steps that never started</button></form></Card>

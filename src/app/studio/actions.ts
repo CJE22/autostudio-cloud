@@ -732,3 +732,12 @@ export async function runIndependentChecks() {
   await audit("outline.independent_check", "all", { photos: rows.length });
   redirect("/studio/report");
 }
+
+/** Loads the documented visual review (ground truth for AutoQuality) and the failure registry into AutoLearn. */
+export async function importAutoLearn() {
+  const { importEvaluations, importFailures } = await import("@/lib/photo/autolearn");
+  const d = await db();
+  const e = await importEvaluations(d), f = await importFailures(d);
+  await audit("autolearn.import", "fixtures", { evaluations: e, failures: f });
+  redirect("/studio/report");
+}

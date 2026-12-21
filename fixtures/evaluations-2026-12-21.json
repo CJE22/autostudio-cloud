@@ -1,0 +1,1393 @@
+{
+"evaluator": "visual review (assistant), 2026-12-21, sandbox results v5.4 / interior v1.4",
+"set": "tuning",
+"statuses": {
+"edited_ok": "successfully edited",
+"unchanged_ok": "correctly returned unchanged",
+"not_processed": "not yet processed",
+"needs_correction": "requires further correction",
+"manual": "requires manual intervention",
+"unsuitable": "unsuitable original"
+},
+"photos": [
+{
+"photo": "2018 Honda City Hybrid (1).jpg",
+"code": "C1",
+"status": "edited_ok",
+"altered": false,
+"note": "Clean studio background; front bumper meets frame edge as in original."
+},
+{
+"photo": "2018 Honda City Hybrid (2).jpg",
+"code": "C2",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (3).jpg",
+"code": "C3",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (4).jpg",
+"code": "C4",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (5).jpg",
+"code": "C5",
+"status": "edited_ok",
+"altered": false,
+"note": "Clean edit; vehicle complete."
+},
+{
+"photo": "2018 Honda City Hybrid (6).jpg",
+"code": "C6",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (7).jpg",
+"code": "C7",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (8).jpg",
+"code": "C8",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (9).jpg",
+"code": "C9",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (10).jpg",
+"code": "C10",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (11).jpg",
+"code": "C11",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (12).jpg",
+"code": "C12",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (13).jpg",
+"code": "C13",
+"status": "needs_correction",
+"altered": false,
+"note": "Returned unchanged for safety: a person and mall floor remain visible through the open door."
+},
+{
+"photo": "2018 Honda City Hybrid (14).jpg",
+"code": "C14",
+"status": "edited_ok",
+"altered": false,
+"note": "Small floor area beside the door replaced."
+},
+{
+"photo": "2018 Honda City Hybrid (15).jpg",
+"code": "C15",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (16).jpg",
+"code": "C16",
+"status": "unchanged_ok",
+"altered": false,
+"note": "hybrid-battery warning label close-up"
+},
+{
+"photo": "2018 Honda City Hybrid (17).jpg",
+"code": "C17",
+"status": "needs_correction",
+"altered": false,
+"note": "Mall column still visible through the windshield."
+},
+{
+"photo": "2018 Honda City Hybrid (18).jpg",
+"code": "C18",
+"status": "not_processed",
+"altered": false,
+"note": "rear seats seen past front seat; mall visible through rear side window (top left). Type should be seats_rear - needs your confirmation"
+},
+{
+"photo": "2018 Honda City Hybrid (19).jpg",
+"code": "C19",
+"status": "edited_ok",
+"altered": false,
+"note": "Windshield scenery and passer-by replaced; interior untouched."
+},
+{
+"photo": "2018 Honda City Hybrid (20).jpg",
+"code": "C20",
+"status": "unsuitable",
+"altered": false,
+"note": "glovebox shot dominated by photographer's legs and shoes"
+},
+{
+"photo": "2018 Honda City Hybrid (21).jpg",
+"code": "C21",
+"status": "unsuitable",
+"altered": false,
+"note": "open glovebox with photographer's legs and shoes"
+},
+{
+"photo": "2018 Honda City Hybrid (22).jpg",
+"code": "C22",
+"status": "not_processed",
+"altered": false,
+"note": "sun-visor airbag label; mall (GUESS store) through windshield, lower third"
+},
+{
+"photo": "2018 Honda City Hybrid (23).jpg",
+"code": "C23",
+"status": "manual",
+"altered": false,
+"note": "vanity mirror reflects the photographer and phone; windshield shows mall. Mirror content cannot be edited"
+},
+{
+"photo": "2018 Honda City Hybrid (24).jpg",
+"code": "C24",
+"status": "not_processed",
+"altered": false,
+"note": "sun-visor airbag label; mall through windshield along the bottom"
+},
+{
+"photo": "2018 Honda City Hybrid (25).jpg",
+"code": "C25",
+"status": "not_processed",
+"altered": false,
+"note": "view through windshield: mall, SALE sign, GUESS column fill most of the frame"
+},
+{
+"photo": "2018 Honda City Hybrid (26).jpg",
+"code": "C26",
+"status": "not_processed",
+"altered": false,
+"note": "overhead console and mirror; mall through windshield"
+},
+{
+"photo": "2018 Honda City Hybrid (27).jpg",
+"code": "C27",
+"status": "needs_correction",
+"altered": false,
+"note": "Returned unchanged: shop fronts and a GUESS display remain through the windshield."
+},
+{
+"photo": "2018 Honda City Hybrid (28).jpg",
+"code": "C28",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (29).jpg",
+"code": "C29",
+"status": "unsuitable",
+"altered": false,
+"note": "Finger in the frame (USB port demonstration)."
+},
+{
+"photo": "2018 Honda City Hybrid (30).jpg",
+"code": "C30",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Glovebox close-up; nothing outside the car to replace."
+},
+{
+"photo": "2018 Honda City Hybrid (31).jpg",
+"code": "C31",
+"status": "unchanged_ok",
+"altered": false,
+"note": "gear selector close-up"
+},
+{
+"photo": "2018 Honda City Hybrid (32).jpg",
+"code": "C32",
+"status": "unchanged_ok",
+"altered": false,
+"note": "gear knob close-up"
+},
+{
+"photo": "2018 Honda City Hybrid (33).jpg",
+"code": "C33",
+"status": "manual",
+"altered": false,
+"note": "parking brake; photographer's knee at bottom right (crop needed)"
+},
+{
+"photo": "2018 Honda City Hybrid (34).jpg",
+"code": "C34",
+"status": "manual",
+"altered": false,
+"note": "parking brake; photographer's knee at bottom right (crop needed)"
+},
+{
+"photo": "2018 Honda City Hybrid (35).jpg",
+"code": "C35",
+"status": "manual",
+"altered": false,
+"note": "console; photographer's jeans across the bottom (crop needed)"
+},
+{
+"photo": "2018 Honda City Hybrid (36).jpg",
+"code": "C36",
+"status": "unsuitable",
+"altered": false,
+"note": "A mall pillar cuts the car in two; the edit leaves a floating rear section. Retake needed."
+},
+{
+"photo": "2018 Honda City Hybrid (37).jpg",
+"code": "C37",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (38).jpg",
+"code": "C38",
+"status": "edited_ok",
+"altered": false,
+"note": "Window scenery and people replaced; faint shop sign at the very top right."
+},
+{
+"photo": "2018 Honda City Hybrid (39).jpg",
+"code": "C39",
+"status": "needs_correction",
+"altered": false,
+"note": "Another car and a showroom pole remain at the top of the door opening."
+},
+{
+"photo": "2018 Honda City Hybrid (40).jpg",
+"code": "C40",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Door-trim close-up; effectively unchanged."
+},
+{
+"photo": "2018 Honda City Hybrid (41).jpg",
+"code": "C41",
+"status": "edited_ok",
+"altered": false,
+"note": "Windows replaced cleanly."
+},
+{
+"photo": "2018 Honda City Hybrid (42).jpg",
+"code": "C42",
+"status": "edited_ok",
+"altered": false,
+"note": "Window scenery replaced."
+},
+{
+"photo": "2018 Honda City Hybrid (43).jpg",
+"code": "C43",
+"status": "edited_ok",
+"altered": false,
+"note": "Window scenery replaced."
+},
+{
+"photo": "2018 Honda City Hybrid (44).jpg",
+"code": "C44",
+"status": "edited_ok",
+"altered": false,
+"note": "Windshield replaced; tiny dark mark at the top right edge."
+},
+{
+"photo": "2018 Honda City Hybrid (45).jpg",
+"code": "C45",
+"status": "unchanged_ok",
+"altered": false,
+"note": "rear air vents"
+},
+{
+"photo": "2018 Honda City Hybrid (46).jpg",
+"code": "C46",
+"status": "unchanged_ok",
+"altered": false,
+"note": "headliner light"
+},
+{
+"photo": "2018 Honda City Hybrid (47).jpg",
+"code": "C47",
+"status": "not_processed",
+"altered": false,
+"note": "B-pillar / open-door view; most of the frame is the mall (Chanel). Type needs your confirmation"
+},
+{
+"photo": "2018 Honda City Hybrid (48).jpg",
+"code": "C48",
+"status": "not_processed",
+"altered": false,
+"note": "rear door panel with door open; shoppers and mall behind. Type needs your confirmation"
+},
+{
+"photo": "2018 Honda City Hybrid (49).jpg",
+"code": "C49",
+"status": "not_processed",
+"altered": false,
+"note": "dashboard vent; thin strip of mall through windshield at top"
+},
+{
+"photo": "2018 Honda City Hybrid (50).jpg",
+"code": "C50",
+"status": "not_processed",
+"altered": false,
+"note": "A-pillar; mall and a shopper through side window/windshield"
+},
+{
+"photo": "2018 Honda City Hybrid (51).jpg",
+"code": "C51",
+"status": "edited_ok",
+"altered": false,
+"note": "v5.4 fix confirmed: cabin seen through the glass is kept, no white blotches."
+},
+{
+"photo": "2018 Honda City Hybrid (52).jpg",
+"code": "C52",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (53).jpg",
+"code": "C53",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (54).jpg",
+"code": "C54",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (55).jpg",
+"code": "C55",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (56).jpg",
+"code": "C56",
+"status": "edited_ok",
+"altered": false,
+"note": "Trunk-open rear view; original framing crops the bumper at the bottom edge."
+},
+{
+"photo": "2018 Honda City Hybrid (57).jpg",
+"code": "C57",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Trunk carpet; v1.4 correctly keeps it (v1.3 had removed it)."
+},
+{
+"photo": "2018 Honda City Hybrid (58).jpg",
+"code": "C58",
+"status": "unsuitable",
+"altered": false,
+"note": "Photographer's arm covers part of the frame."
+},
+{
+"photo": "2018 Honda City Hybrid (59).jpg",
+"code": "C59",
+"status": "unsuitable",
+"altered": false,
+"note": "Photographer's hand in the frame."
+},
+{
+"photo": "2018 Honda City Hybrid (60).jpg",
+"code": "C60",
+"status": "edited_ok",
+"altered": false,
+"note": "v5.4 fix confirmed: windows now show the cabin."
+},
+{
+"photo": "2018 Honda City Hybrid (61).jpg",
+"code": "C61",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (62).jpg",
+"code": "C62",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (63).jpg",
+"code": "C63",
+"status": "edited_ok",
+"altered": false,
+"note": "Door opening and window replaced cleanly."
+},
+{
+"photo": "2018 Honda City Hybrid (64).jpg",
+"code": "C64",
+"status": "edited_ok",
+"altered": false,
+"note": "Floor beside the door replaced."
+},
+{
+"photo": "2018 Honda City Hybrid (65).jpg",
+"code": "C65",
+"status": "not_processed",
+"altered": false,
+"note": "dashboard top with dash mat; other cars and showroom through windshield"
+},
+{
+"photo": "2018 Honda City Hybrid (66).jpg",
+"code": "C66",
+"status": "unsuitable",
+"altered": false,
+"note": "Hand in the frame."
+},
+{
+"photo": "2018 Honda City Hybrid (67).jpg",
+"code": "C67",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Seat close-up; nothing to replace."
+},
+{
+"photo": "2018 Honda City Hybrid (68).jpg",
+"code": "C68",
+"status": "edited_ok",
+"altered": false,
+"note": "Small window area replaced."
+},
+{
+"photo": "2018 Honda City Hybrid (69).jpg",
+"code": "C69",
+"status": "edited_ok",
+"altered": false,
+"note": "Window strip replaced."
+},
+{
+"photo": "2018 Honda City Hybrid (70).jpg",
+"code": "C70",
+"status": "edited_ok",
+"altered": false,
+"note": "Windshield scenery replaced."
+},
+{
+"photo": "2018 Honda City Hybrid (71).jpg",
+"code": "C71",
+"status": "needs_correction",
+"altered": false,
+"note": "Returned unchanged: SALE banner and mall remain through the windshield."
+},
+{
+"photo": "2018 Honda City Hybrid (72).jpg",
+"code": "C72",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (73).jpg",
+"code": "C73",
+"status": "edited_ok",
+"altered": false,
+"note": "Window scenery and people replaced."
+},
+{
+"photo": "2018 Honda City Hybrid (74).jpg",
+"code": "C74",
+"status": "needs_correction",
+"altered": false,
+"note": "Returned unchanged: mall floor, people and red carpet remain outside the door."
+},
+{
+"photo": "2018 Honda City Hybrid (75).jpg",
+"code": "C75",
+"status": "edited_ok",
+"altered": false,
+"note": "Carpet outside the door replaced with studio floor."
+},
+{
+"photo": "2018 Honda City Hybrid (76).jpg",
+"code": "C76",
+"status": "edited_ok",
+"altered": false,
+"note": "Small corner replaced."
+},
+{
+"photo": "2018 Honda City Hybrid (77).jpg",
+"code": "C77",
+"status": "unchanged_ok",
+"altered": false,
+"note": "front seat rail and adjuster (type wrong: not cargo)"
+},
+{
+"photo": "2018 Honda City Hybrid (78).jpg",
+"code": "C78",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (79).jpg",
+"code": "C79",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2018 Honda City Hybrid (80).jpg",
+"code": "C80",
+"status": "unchanged_ok",
+"altered": false,
+"note": "steering-wheel audio buttons"
+},
+{
+"photo": "2018 Honda City Hybrid (81).jpg",
+"code": "C81",
+"status": "unchanged_ok",
+"altered": false,
+"note": "cruise-control buttons"
+},
+{
+"photo": "2018 Honda City Hybrid (82).jpg",
+"code": "C82",
+"status": "unchanged_ok",
+"altered": false,
+"note": "light stalk"
+},
+{
+"photo": "2018 Honda City Hybrid (83).jpg",
+"code": "C83",
+"status": "unchanged_ok",
+"altered": false,
+"note": "wiper stalk"
+},
+{
+"photo": "2018 Honda City Hybrid (84).jpg",
+"code": "C84",
+"status": "not_processed",
+"altered": false,
+"note": "headliner; mall through windshield at bottom"
+},
+{
+"photo": "2018 Honda City Hybrid (85).jpg",
+"code": "C85",
+"status": "not_processed",
+"altered": false,
+"note": "sun visor; mall and people through windshield"
+},
+{
+"photo": "2018 Honda City Hybrid (86).jpg",
+"code": "C86",
+"status": "manual",
+"altered": false,
+"note": "vanity mirror shows photographer's shirt; windshield shows mall"
+},
+{
+"photo": "2018 Honda City Hybrid (87).jpg",
+"code": "C87",
+"status": "unsuitable",
+"altered": false,
+"note": "A display kiosk stands in front of the car; it cannot be removed without inventing hidden parts."
+},
+{
+"photo": "2018 Honda City Hybrid (88).jpg",
+"code": "C88",
+"status": "unsuitable",
+"altered": false,
+"note": "Kiosk covers the front of the car; front window shows a white gap. Retake needed."
+},
+{
+"photo": "2018 Honda City Hybrid (89).jpg",
+"code": "C89",
+"status": "edited_ok",
+"altered": false,
+"note": "v5.4 fix confirmed on the rear glass; faint grey smudge under the bumper."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (1).jpg",
+"code": "I1",
+"status": "edited_ok",
+"altered": false,
+"note": "Clean edit."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (2).jpg",
+"code": "I2",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (3).jpg",
+"code": "I3",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (4).jpg",
+"code": "I4",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (5).jpg",
+"code": "I5",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (6).jpg",
+"code": "I6",
+"status": "needs_correction",
+"altered": false,
+"note": "A white object from the background (another vehicle's raised tailgate) is left attached above the roof."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (7).jpg",
+"code": "I7",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (8).jpg",
+"code": "I8",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (9).jpg",
+"code": "I9",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (10).jpg",
+"code": "I10",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (11).jpg",
+"code": "I11",
+"status": "manual",
+"altered": false,
+"note": "shot from outside through the windshield (mirror, plastic wrap); exterior through glass, complex"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (12).jpg",
+"code": "I12",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (13).jpg",
+"code": "I13",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (14).jpg",
+"code": "I14",
+"status": "edited_ok",
+"altered": false,
+"note": "Clean edit; original framing crops the front bumper at the left edge."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (15).jpg",
+"code": "I15",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (16).jpg",
+"code": "I16",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (17).jpg",
+"code": "I17",
+"status": "not_processed",
+"altered": false,
+"note": "rear door open from outside; showroom chairs behind: a mixed view (needs your confirmation as mixed)"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (18).jpg",
+"code": "I18",
+"status": "needs_correction",
+"altered": false,
+"note": "Showroom chair base and chairs through the window remain."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (19).jpg",
+"code": "I19",
+"status": "edited_ok",
+"altered": false,
+"note": "Windshield and window scenery replaced."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (20).jpg",
+"code": "I20",
+"status": "needs_correction",
+"altered": false,
+"note": "Orange showroom chairs still visible through the rear window."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (21).jpg",
+"code": "I21",
+"status": "needs_correction",
+"altered": false,
+"note": "Returned unchanged for safety: a parked car is visible through the rear glass."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (22).jpg",
+"code": "I22",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Seat close-up; nothing to replace."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (23).jpg",
+"code": "I23",
+"status": "unchanged_ok",
+"altered": false,
+"note": "seat back with protective plastic"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (24).jpg",
+"code": "I24",
+"status": "unchanged_ok",
+"altered": false,
+"note": "12 V outlet"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (25).jpg",
+"code": "I25",
+"status": "edited_ok",
+"altered": false,
+"note": "Windshield scenery replaced."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (26).jpg",
+"code": "I26",
+"status": "not_processed",
+"altered": false,
+"note": "headliner; showroom through rear windows at the bottom (small share)"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (27).jpg",
+"code": "I27",
+"status": "unchanged_ok",
+"altered": false,
+"note": "headliner vents; only plastic-wrapped seats below"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (28).jpg",
+"code": "I28",
+"status": "unchanged_ok",
+"altered": false,
+"note": "grab handle; window area at bottom is blown-out white, nothing to replace"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (29).jpg",
+"code": "I29",
+"status": "unchanged_ok",
+"altered": false,
+"note": "rear climate control"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (30).jpg",
+"code": "I30",
+"status": "unchanged_ok",
+"altered": false,
+"note": "console back with USB, plastic wrap"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (31).jpg",
+"code": "I31",
+"status": "unsuitable",
+"altered": false,
+"note": "a hand plugging a USB cable covers part of the console"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (32).jpg",
+"code": "I32",
+"status": "unchanged_ok",
+"altered": false,
+"note": "speaker grille"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (33).jpg",
+"code": "I33",
+"status": "unchanged_ok",
+"altered": false,
+"note": "exterior door/pillar detail; reflections in glass are genuine (type should be detail)"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (34).jpg",
+"code": "I34",
+"status": "not_processed",
+"altered": false,
+"note": "exterior roof and rails; showroom visible above the roof. Exterior close-up: needs your confirmation as exterior"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (35).jpg",
+"code": "I35",
+"status": "edited_ok",
+"altered": false,
+"note": "Clean edit."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (36).jpg",
+"code": "I36",
+"status": "edited_ok",
+"altered": false,
+"note": "Clean edit."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (37).jpg",
+"code": "I37",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (38).jpg",
+"code": "I38",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (39).jpg",
+"code": "I39",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (40).jpg",
+"code": "I40",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (41).jpg",
+"code": "I41",
+"status": "unchanged_ok",
+"altered": false,
+"note": "tailgate glass and badge; reflections genuine (type should be detail)"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (42).jpg",
+"code": "I42",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (43).jpg",
+"code": "I43",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (44).jpg",
+"code": "I44",
+"status": "not_processed",
+"altered": false,
+"note": "headliner looking back; showroom through side/rear windows (small share)"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (45).jpg",
+"code": "I45",
+"status": "unchanged_ok",
+"altered": false,
+"note": "cargo trim lock (blue cast from cover is genuine)"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (46).jpg",
+"code": "I46",
+"status": "unchanged_ok",
+"altered": false,
+"note": "cargo trim lock"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (47).jpg",
+"code": "I47",
+"status": "unchanged_ok",
+"altered": false,
+"note": "C-pillar trim light"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (48).jpg",
+"code": "I48",
+"status": "unchanged_ok",
+"altered": false,
+"note": "cargo sill INNOVA moulding"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (49).jpg",
+"code": "I49",
+"status": "not_processed",
+"altered": false,
+"note": "headliner and rear side windows; showroom visible"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (50).jpg",
+"code": "I50",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Trim close-up; nothing to replace."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (51).jpg",
+"code": "I51",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Trim close-up; tiny change only."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (52).jpg",
+"code": "I52",
+"status": "needs_correction",
+"altered": false,
+"note": "Tailgate-open rear view is really a mixed exterior view; returned unchanged. Needs re-routing."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (53).jpg",
+"code": "I53",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Cargo area with no outside scenery."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (54).jpg",
+"code": "I54",
+"status": "not_processed",
+"altered": false,
+"note": "third-row seat strap; showroom through quarter window (small share)"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (55).jpg",
+"code": "I55",
+"status": "edited_ok",
+"altered": false,
+"note": "Tailgate-open view edited cleanly."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (56).jpg",
+"code": "I56",
+"status": "needs_correction",
+"altered": false,
+"note": "Scenery still visible through the raised tailgate glass; tailgate cropped by the frame."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (57).jpg",
+"code": "I57",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (58).jpg",
+"code": "I58",
+"status": "needs_correction",
+"altered": false,
+"note": "White patches around the raised tailgate; tailgate cropped by the frame."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (59).jpg",
+"code": "I59",
+"status": "manual",
+"altered": false,
+"note": "dealer Blind-Spot-Monitor placard on the mirror; showroom behind (type wrong)"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (60).jpg",
+"code": "I60",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (61).jpg",
+"code": "I61",
+"status": "manual",
+"altered": false,
+"note": "glass sticker close-up; photographer reflected in the glass"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (62).jpg",
+"code": "I62",
+"status": "not_processed",
+"altered": false,
+"note": "front door open from outside; showroom and cars behind: mixed view (needs your confirmation)"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (63).jpg",
+"code": "I63",
+"status": "edited_ok",
+"altered": false,
+"note": "Window scenery (other cars) replaced."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (64).jpg",
+"code": "I64",
+"status": "needs_correction",
+"altered": true,
+"note": "Dark tinted glass replaced with light grey patches: genuine glass appearance altered. Must not be delivered."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (65).jpg",
+"code": "I65",
+"status": "edited_ok",
+"altered": false,
+"note": "Bus and street replaced; faint building outline at the top of the window."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (66).jpg",
+"code": "I66",
+"status": "edited_ok",
+"altered": false,
+"note": "Windshield scenery replaced."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (67).jpg",
+"code": "I67",
+"status": "unchanged_ok",
+"altered": false,
+"note": "seat base side"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (68).jpg",
+"code": "I68",
+"status": "unchanged_ok",
+"altered": false,
+"note": "pedals and footwell"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (69).jpg",
+"code": "I69",
+"status": "unchanged_ok",
+"altered": false,
+"note": "steering column / dash"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (70).jpg",
+"code": "I70",
+"status": "unchanged_ok",
+"altered": false,
+"note": "cup holder"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (71).jpg",
+"code": "I71",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (72).jpg",
+"code": "I72",
+"status": "unchanged_ok",
+"altered": false,
+"note": "wiper stalk"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (73).jpg",
+"code": "I73",
+"status": "unchanged_ok",
+"altered": false,
+"note": "light stalk"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (74).jpg",
+"code": "I74",
+"status": "manual",
+"altered": false,
+"note": "full steering wheel; photographer's knees and jeans across the bottom (crop needed)"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (75).jpg",
+"code": "I75",
+"status": "unchanged_ok",
+"altered": false,
+"note": "wheel buttons"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (76).jpg",
+"code": "I76",
+"status": "unchanged_ok",
+"altered": false,
+"note": "wheel buttons"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (77).jpg",
+"code": "I77",
+"status": "not_processed",
+"altered": false,
+"note": "passenger dash; showroom through side window (small share)"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (78).jpg",
+"code": "I78",
+"status": "unsuitable",
+"altered": false,
+"note": "arm and hand opening the glovebox"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (79).jpg",
+"code": "I79",
+"status": "unsuitable",
+"altered": false,
+"note": "hand on glovebox"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (80).jpg",
+"code": "I80",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (81).jpg",
+"code": "I81",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (82).jpg",
+"code": "I82",
+"status": "unchanged_ok",
+"altered": false,
+"note": "Exterior detail close-up; close-ups are not sent for background replacement."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (83).jpg",
+"code": "I83",
+"status": "unchanged_ok",
+"altered": false,
+"note": "switch panel"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (84).jpg",
+"code": "I84",
+"status": "unchanged_ok",
+"altered": false,
+"note": "lower dash socket"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (85).jpg",
+"code": "I85",
+"status": "unchanged_ok",
+"altered": false,
+"note": "console tray"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (86).jpg",
+"code": "I86",
+"status": "unchanged_ok",
+"altered": false,
+"note": "gear selector"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (87).jpg",
+"code": "I87",
+"status": "unchanged_ok",
+"altered": false,
+"note": "gear selector"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (88).jpg",
+"code": "I88",
+"status": "unchanged_ok",
+"altered": false,
+"note": "console and parking brake (small jeans corner)"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (89).jpg",
+"code": "I89",
+"status": "unchanged_ok",
+"altered": false,
+"note": "armrest with plastic"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (90).jpg",
+"code": "I90",
+"status": "unchanged_ok",
+"altered": false,
+"note": "console bin"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (91).jpg",
+"code": "I91",
+"status": "unchanged_ok",
+"altered": false,
+"note": "glovebox interior"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (92).jpg",
+"code": "I92",
+"status": "unchanged_ok",
+"altered": false,
+"note": "switch panel"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (93).jpg",
+"code": "I93",
+"status": "unchanged_ok",
+"altered": false,
+"note": "bonnet/fuel release"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (94).jpg",
+"code": "I94",
+"status": "unchanged_ok",
+"altered": false,
+"note": "overhead console"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (95).jpg",
+"code": "I95",
+"status": "not_processed",
+"altered": false,
+"note": "overhead console; showroom through tinted windshield (bottom quarter)"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (96).jpg",
+"code": "I96",
+"status": "not_processed",
+"altered": false,
+"note": "overhead console; showroom through windshield (bottom strip)"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (97).jpg",
+"code": "I97",
+"status": "not_processed",
+"altered": false,
+"note": "A-pillar airbag; buildings through windshield"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (98).jpg",
+"code": "I98",
+"status": "not_processed",
+"altered": false,
+"note": "headliner; street, buildings and cars through windshield"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (99).jpg",
+"code": "I99",
+"status": "not_processed",
+"altered": false,
+"note": "sun visor; street and parked cars through side window and windshield"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (100).jpg",
+"code": "I100",
+"status": "needs_correction",
+"altered": false,
+"note": "Part of a parked car is still visible through the rear window."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (101).jpg",
+"code": "I101",
+"status": "not_processed",
+"altered": false,
+"note": "wrapped sun visor; showroom through windshield"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (102).jpg",
+"code": "I102",
+"status": "unchanged_ok",
+"altered": false,
+"note": "sun visor; window edges are blown-out white only"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (103).jpg",
+"code": "I103",
+"status": "not_processed",
+"altered": false,
+"note": "quarter window; cars and showroom visible"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (104).jpg",
+"code": "I104",
+"status": "not_processed",
+"altered": false,
+"note": "cabin to rear; trees and showroom through windows"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (105).jpg",
+"code": "I105",
+"status": "unchanged_ok",
+"altered": false,
+"note": "tyre-pressure placard in door jamb (type should be detail)"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (106).jpg",
+"code": "I106",
+"status": "unchanged_ok",
+"altered": false,
+"note": "side-airbag label on B-pillar (exterior detail)"
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (107).jpg",
+"code": "I107",
+"status": "edited_ok",
+"altered": false,
+"note": "Clean edit."
+},
+{
+"photo": "2019 Toyota Innova 2.0 G (108).jpg",
+"code": "I108",
+"status": "unsuitable",
+"altered": false,
+"note": "dealer specification sheet in front of the car, not a vehicle photo"
+}
+]
+}

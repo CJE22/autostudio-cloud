@@ -164,3 +164,14 @@ Every one of the 197 photographs (City 89, Innova 108) was reviewed by eye, not 
 - Built: independent outline check job ($0, local, one photo at a time), outline_checks table, report card;
   processing routes (src/lib/photo/routes.ts) with per-route requirements and failure handling, shown per photo in
   the gallery manifest; Photoroom text-guided batch types retired (reflections 15/15 failed, main vehicle 20/20).
+
+## 51. AutoLearn failure library and AutoQuality metrics in the app (2026-12-21)
+- New tables: photo_evaluations (ground truth from looking at results, kept apart from the owner's approvals) and
+  failure_cases (category, route, engine, outline evidence incl. Photoroom uncertainty and the independent check,
+  correction, outcome, independent validation, regression). Loaded from fixtures/evaluations-2026-12-21.json and
+  fixtures/failure-registry.json with "Load the documented review and failure registry" on the report page.
+- /api/studio/quality-metrics: editing success rate (edited correctly / (edited correctly + needs correction);
+  unchanged photos excluded), correctly unchanged, preservation (0 changed pixels; visual alterations), false
+  approvals (least-severe automatic verdict on a defective result), false rejections (critical verdict on a good
+  result), manual intervention, outside calls per photo, cost per 1,000 at list prices, by gallery, category and
+  route. Job processing time is now recorded (jobs.started_at). Test proves unchanged photos are not counted.
