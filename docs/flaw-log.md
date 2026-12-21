@@ -137,3 +137,12 @@ Every one of the 197 photographs (City 89, Innova 108) was reviewed by eye, not 
   links; verified: a build made in one folder answers /api/health, /studio, /studio/report and /studio/galleries
   with 200 from another folder). The start check now requires a healthy answer (curl -f), so a version that
   answers 500 is rolled back instead of being reported as started.
+
+## 49. Diagnostics on the PC; duplicate HD calls stopped (2026-12-21)
+- New read-only /api/system/diagnostics. On the PC: 520 photos, every original present and byte-identical
+  (re-hashed), 371 masks and 2,718 result versions all present, no stuck jobs, 22 queued interior outlines waiting
+  for Photoroom's next free allowance (00:05 UTC). No set of ~150 render jobs exists in the queue history: every
+  job kind and count is listed; nothing is queued apart from the 22.
+- Found: 21 exterior photos had the sandbox HD full test sent twice (two approved batches, each sent it again).
+  Free sandbox calls, but they used the daily allowance. Fix: an HD result with the same shadow style already
+  stored for a photo is reused; only the local analysis runs again. Regression test fails without the fix.

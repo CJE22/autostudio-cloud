@@ -263,6 +263,18 @@ describe("sending step (simulated Photoroom)", () => {
     expect(q.map((j) => j.payload.photoId)).toContain(ID.mixed_manual);
     expect(await db.query("SELECT 1 FROM jobs WHERE kind = 'photo.interior_outline'")).toHaveLength(0);
   });
+  it("an HD full-test result already stored for a photo is reused by a later approved batch: no second call", async () => {
+    const b1 = await approve(await go(() => A.prepareSandboxTestBatch(form({ photo: [ID.ext], full_test: "on" }))));
+    await drain();
+    const first = calls.length;
+    expect(first).toBeGreaterThan(0);
+    const b2 = await approve(await go(() => A.prepareSandboxTestBatch(form({ photo: [ID.ext], full_test: "on" }))));
+    expect(b2).not.toBe(b1);
+    await drain();
+    expect(calls.length).toBe(first); // nothing sent again
+    const q = await db.query<{ payload: { batchId: string } }>("SELECT payload FROM jobs WHERE kind = 'photo.live_analysis'");
+    expect(q.map((j) => j.payload.batchId)).toContain(b2); // the local analysis still runs for the new batch
+  });
   it("an approved crowded-lot batch sends one main-vehicle outline per exterior photo (regression: never queued for exteriors)", async () => {
     await db.query("INSERT INTO photo_versions (photo_id, kind, path, provider, checks) VALUES ($1, 'composite', 'x', 'local', '{\"flags\":[{\"code\":\"second_vehicle\"}]}')", [ID.ext]);
     await approve(await go(() => A.preparePrimaryOutlineBatch()));

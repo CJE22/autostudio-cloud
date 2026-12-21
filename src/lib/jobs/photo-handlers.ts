@@ -263,8 +263,19 @@ async function runSandboxFull({ db, job, fetch: f }: Ctx) {
   const { batchId, photoId } = job.payload as { batchId: string; photoId: string };
   const p = await photo(db, photoId);
   await requireApproval(db, batchId, p, "full_test");
-  await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
   const style = await currentStyle(db);
+  // never pay twice for the same thing: an HD result with the same shadow style already stored for this photo (from any
+  // approved batch) is reused; only the local analysis runs again (found: 21 photos had been sent twice)
+  const prev = (await db.query<{ id: string }>(
+    `SELECT id FROM photo_versions WHERE photo_id = $1 AND provider = 'photoroom-sandbox-hd-shadow-padded' AND params->>'shadowStyle' = $2
+     ORDER BY created_at DESC LIMIT 1`, [photoId, style]))[0];
+  if (prev && fs.existsSync(abs((await db.query<{ path: string }>("SELECT path FROM photo_versions WHERE id = $1", [prev.id]))[0].path))) {
+    const draft = (await db.query<{ v: number | null }>("SELECT max(version)::int v FROM photo_profiles WHERE status = 'draft'"))[0]?.v;
+    await enqueue(db, "photo.live_analysis", { batchId, photoId, padId: prev.id, ...(draft ? { profileVersion: draft } : {}) },
+      { key: `live_analysis:${batchId}:${photoId}`, maxAttempts: 1 });
+    return { versionId: prev.id, reused: true };
+  }
+  await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
   let r: { png: Buffer; padding: number };
   try {
     r = await sandboxPadded(f, fs.readFileSync(abs(p.original_path)), p.original_name, { width: Number(p.width), height: Number(p.height) }, { shadowStyle: style });
