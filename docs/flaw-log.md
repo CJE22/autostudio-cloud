@@ -93,3 +93,14 @@ Status: open · fixed (kept as a regression case) · not fixable from the photo 
 - Reflection test (f7bab60b, 15 photos): Photoroom's text-guided "reflection" outline does NOT separate reflections from the scenery behind the glass. It marks whole windows (scenery included) and also dark footwells/floor mats (Raize, Levorg 13, Creta, Corolla Cross, BR-V) and a decoration on the dashboard (Carnival). Not used. Glass keeps the current behaviour: scenery replaced, no reflections recreated, every replaced window flagged for review.
 - v1.4 second guard (dark_vehicle_part): a region called "outside" that contains a very dark patch (mean RGB < 55) of >= 1% of the photo is kept (whole original returned, flagged). Found on Innova I21 (rear door card replaced by studio gray) after the first rule missed it.
 - Validation of both v1.4 guards: City (tuning set) 4 changes, all bad replacements prevented (#13 person/scenery half-replaced, #57 trunk carpet, #59 cargo board, #66 seat patch); Innova (seen when choosing the dark threshold) 1 change, I21 door card; independent 15 interiors of 7 other vehicles (never used for tuning): 1 change, Creta trunk-open (v1.3 removed the open front door) - 0 false alarms on the other 14. Small sample: keep measuring.
+
+## 46. Complete-gallery visual review (v5.4 exteriors, v1.4 interiors)
+Every one of the 197 photographs (City 89, Innova 108) was reviewed by eye, not by automated flags.
+- City: 21 successfully edited, 36 correctly unchanged, 12 not yet processed, 6 need correction, 5 manual, 9 unsuitable.
+- Innova: 11 successfully edited, 64 correctly unchanged, 16 not yet processed, 9 need correction, 4 manual, 4 unsuitable.
+- v5.4 window fix confirmed on C51, C60, C89. C88 front window still shows a white gap (obstructed original).
+- New engine faults found: I64 dark tint replaced by grey patches (alters genuine glass, blocked);
+  I6 background object left attached to the roof; I56/I58 raised tailgate leaves white patches and
+  scenery through the tailgate glass; leftover objects C17, C39, I18, I20, I100.
+- Routing: I52 (tailgate-open rear view filed as cargo) needs mixed-view confirmation.
+- These galleries were used for tuning; any correction must be validated on independent photographs.
