@@ -159,3 +159,14 @@ describe("v1.4 seamless vehicle surface (regression: trunk carpet replaced in Ho
     expect(seamlessShare(rgb, lab, 1, outside, w, h)).toBe(0);
   });
 });
+
+describe("v1.4 dark cabin trim inside an 'outside' region (regression: Innova I21 rear door card, Creta open door)", () => {
+  it("measures the largest very dark patch inside a region", async () => {
+    // @ts-expect-error plain JS module
+    const { darkBlob } = await import("../src/photo-engine/interior.mjs");
+    const w = 100, h = 100, rgb = new Uint8Array(w * h * 3).fill(200), lab = new Int32Array(w * h).fill(1);
+    for (let y = 0; y < 40; y++) for (let x = 0; x < 40; x++) rgb.fill(20, (y * w + x) * 3, (y * w + x) * 3 + 3);
+    expect(darkBlob(rgb, lab, 1, w, h, [0, 0, w - 1, h - 1])).toBeGreaterThan(0.12);
+    expect(darkBlob(new Uint8Array(w * h * 3).fill(200), lab, 1, w, h, [0, 0, w - 1, h - 1])).toBe(0);
+  });
+});

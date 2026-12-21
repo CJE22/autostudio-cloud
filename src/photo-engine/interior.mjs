@@ -145,6 +145,12 @@ export function verifyRegions(outside, w, h, shotType, opts = {}) {
       const seam = seamlessShare(opts.rgb, lab, c.id, outside, w, h, opts.seam ?? {});
       if (seam >= (opts.seamShare ?? 0.5)) { decision = "kept"; reason = `continues seamlessly from the neighbouring vehicle surface (${Math.round(seam * 100)}% of its edge): part of the vehicle, left unchanged`; flags.add("possible_vehicle_surface"); }
     }
+    // v1.4: a large, very dark patch inside a region called "outside" is cabin trim (a door card, a seat back, a
+    // lifted floor board, a dark shirt behind the glass...), not lit surroundings seen through glass: kept
+    if (decision === "replace" && opts.rgb && share >= 0.01) {
+      const dark = darkBlob(opts.rgb, lab, c.id, w, h, c.bbox, opts.darkLum ?? 55);
+      if (dark >= (opts.darkShare ?? 0.01)) { decision = "kept"; reason = `contains a large very dark patch (${(dark * 100).toFixed(1)}% of the photo), like cabin trim: part of the vehicle or an obstruction, left unchanged`; flags.add("dark_vehicle_part"); }
+    }
     const paint = decision === "replace" && opts.rgb ? paintBlob(opts.rgb, lab, c.id, w, h, c.bbox) : 0;
     if (paint >= (opts.paintShare ?? 0.004)) {
       decision = "kept"; reason = "contains a large smooth area of strong colour, like painted body work: left unchanged for review"; flags.add("possible_body_panel");
@@ -204,6 +210,23 @@ export function seamlessShare(rgb, lab, id, outside, w, h, opts = {}) {
     if (dc < (opts.colour ?? 12) && tr > 0.6 && tr < 1.6 && Math.min(a.tex, v.tex) >= (opts.minTexture ?? 0) && lum < (opts.maxLum ?? 225)) seamless++;
   }
   return edge < 8 ? 0 : seamless / edge;
+}
+
+/** Largest connected patch (share of the photo) of very dark pixels (mean of R,G,B below `maxLum`) inside region
+ *  `id`, on a 4 px grid. */
+export function darkBlob(rgb, lab, id, w, h, bbox, maxLum = 55) {
+  const st = 4, [x0, y0, x1, y1] = bbox, gw = Math.floor((x1 - x0) / st) + 1, gh = Math.floor((y1 - y0) / st) + 1, g = new Uint8Array(gw * gh);
+  for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
+    const i = (y0 + gy * st) * w + x0 + gx * st; if (lab[i] !== id) continue;
+    if ((rgb[i * 3] + rgb[i * 3 + 1] + rgb[i * 3 + 2]) / 3 < maxLum) g[gy * gw + gx] = 1;
+  }
+  const seen = new Uint8Array(gw * gh); let best = 0;
+  for (let k = 0; k < gw * gh; k++) {
+    if (!g[k] || seen[k]) continue; let a = 0; const q = [k]; seen[k] = 1;
+    while (q.length) { const j = q.pop(); a++; const x = j % gw; for (const m of [x > 0 ? j - 1 : -1, x < gw - 1 ? j + 1 : -1, j - gw, j + gw]) if (m >= 0 && m < gw * gh && g[m] && !seen[m]) { seen[m] = 1; q.push(m); } }
+    if (a > best) best = a;
+  }
+  return (best * st * st) / (w * h);
 }
 
 /** Largest connected patch (share of the photo) of strongly coloured, smooth pixels inside region `id`: painted body
@@ -290,7 +313,7 @@ export function processInterior({ rgb, w, h }, { primary, secondary }, shotType,
   // v1.3: no half-edited photos. When a sizeable region had to be kept for safety (possible body work, an opening
   // where no window should be), the other windows are not replaced either: the original photo is returned whole and
   // flagged, instead of a mix of studio and showroom in one picture.
-  const safetyKept = ver.decisions.filter((d) => d.decision === "kept" && /body work|where windows are|vehicle surface/.test(d.reason) && d.share >= 0.01);
+  const safetyKept = ver.decisions.filter((d) => d.decision === "kept" && /body work|where windows are|vehicle surface|very dark patch/.test(d.reason) && d.share >= 0.01);
   if (safetyKept.length) { ver.accepted.fill(0); flags.add("left_unchanged_for_safety"); }
   // objects completely surrounded by replaced glass (a sticker, a hanging ornament... or a piece of the old scenery
   // that an outline kept): never removed automatically, but a person must look
