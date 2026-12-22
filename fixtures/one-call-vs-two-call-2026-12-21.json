@@ -1,0 +1,570 @@
+{
+ "note": "Same 17 photos, same Photoroom full-pipeline result. two = current (segment call + full call); one = full call only (no ground vote); oneCallWithRfdetrVote = full call only, RF-DETR-Seg (local) as the ground vote. IoU/px compare each final vehicle mask with the two-call mask at 800 px wide. Visual check: one-call leaves floor strips under sills and bumpers; with the RF-DETR-Seg vote it also cuts the bottom of tyres (I6, I14, C60, C88). Not adopted.",
+ "results": [
+  {
+   "code": "C1",
+   "maskIoU": 0.9772,
+   "changedPx800": 5042,
+   "flagsTwo": [
+    "glass_review:warning",
+    "tyre_changed:critical"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "ground_check_unavailable:warning"
+   ],
+   "msTwo": 8706,
+   "msOne": 4032,
+   "oneCallWithRfdetrVote": {
+    "code": "C1",
+    "oneVsTwo": {
+     "iou": 0.9772,
+     "px": 5042
+    },
+    "oneRfVsTwo": {
+     "iou": 0.9946,
+     "px": 1165
+    },
+    "flagsOneRf": [
+     "glass_review:warning",
+     "possible_missing_part:warning"
+    ],
+    "ms": 10080
+   }
+  },
+  {
+   "code": "C5",
+   "maskIoU": 0.9917,
+   "changedPx800": 1367,
+   "flagsTwo": [
+    "glass_review:warning",
+    "tyre_changed:critical"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "ground_check_unavailable:warning"
+   ],
+   "msTwo": 9788,
+   "msOne": 3707,
+   "oneCallWithRfdetrVote": {
+    "code": "C5",
+    "oneVsTwo": {
+     "iou": 0.9917,
+     "px": 1367
+    },
+    "oneRfVsTwo": {
+     "iou": 0.9947,
+     "px": 865
+    },
+    "flagsOneRf": [
+     "glass_review:warning"
+    ],
+    "ms": 10637
+   }
+  },
+  {
+   "code": "C36",
+   "maskIoU": 0.9928,
+   "changedPx800": 725,
+   "flagsTwo": [
+    "glass_review:warning",
+    "tyre_changed:critical"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "ground_check_unavailable:warning"
+   ],
+   "msTwo": 9017,
+   "msOne": 3524,
+   "oneCallWithRfdetrVote": {
+    "code": "C36",
+    "oneVsTwo": {
+     "iou": 0.9928,
+     "px": 725
+    },
+    "oneRfVsTwo": {
+     "iou": 0.996,
+     "px": 400
+    },
+    "flagsOneRf": [
+     "glass_review:warning"
+    ],
+    "ms": 9360
+   }
+  },
+  {
+   "code": "C51",
+   "maskIoU": 0.996,
+   "changedPx800": 839,
+   "flagsTwo": [
+    "glass_review:warning",
+    "tyre_changed:critical"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "ground_check_unavailable:warning"
+   ],
+   "msTwo": 10142,
+   "msOne": 4405,
+   "oneCallWithRfdetrVote": {
+    "code": "C51",
+    "oneVsTwo": {
+     "iou": 0.996,
+     "px": 839
+    },
+    "oneRfVsTwo": {
+     "iou": 0.9983,
+     "px": 348
+    },
+    "flagsOneRf": [
+     "glass_review:warning"
+    ],
+    "ms": 5525
+   }
+  },
+  {
+   "code": "C56",
+   "skipped": true
+  },
+  {
+   "code": "C60",
+   "maskIoU": 0.9755,
+   "changedPx800": 4333,
+   "flagsTwo": [
+    "glass_review:warning",
+    "tyre_changed:critical"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "ground_check_unavailable:warning"
+   ],
+   "msTwo": 9818,
+   "msOne": 3832,
+   "oneCallWithRfdetrVote": {
+    "code": "C60",
+    "oneVsTwo": {
+     "iou": 0.9755,
+     "px": 4333
+    },
+    "oneRfVsTwo": {
+     "iou": 0.9935,
+     "px": 1125
+    },
+    "flagsOneRf": [
+     "glass_review:warning"
+    ],
+    "ms": 9162
+   }
+  },
+  {
+   "code": "C87",
+   "maskIoU": 0.9814,
+   "changedPx800": 3591,
+   "flagsTwo": [
+    "glass_review:warning",
+    "ground_object:warning",
+    "photoroom_moved_photo:warning",
+    "shadow_clipped:warning"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "ground_check_unavailable:warning",
+    "ground_object:warning",
+    "photoroom_moved_photo:warning",
+    "shadow_clipped:warning"
+   ],
+   "msTwo": 7040,
+   "msOne": 3593,
+   "oneCallWithRfdetrVote": {
+    "code": "C87",
+    "oneVsTwo": {
+     "iou": 0.9814,
+     "px": 3591
+    },
+    "oneRfVsTwo": {
+     "iou": 0.9938,
+     "px": 1185
+    },
+    "flagsOneRf": [
+     "glass_review:warning",
+     "ground_object:warning",
+     "photoroom_moved_photo:warning",
+     "shadow_clipped:warning"
+    ],
+    "ms": 10181
+   }
+  },
+  {
+   "code": "C88",
+   "maskIoU": 0.9382,
+   "changedPx800": 9444,
+   "flagsTwo": [
+    "glass_review:warning",
+    "tyre_changed:critical"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "ground_check_unavailable:warning"
+   ],
+   "msTwo": 8563,
+   "msOne": 3704,
+   "oneCallWithRfdetrVote": {
+    "code": "C88",
+    "oneVsTwo": {
+     "iou": 0.9382,
+     "px": 9444
+    },
+    "oneRfVsTwo": {
+     "iou": 0.9906,
+     "px": 1363
+    },
+    "flagsOneRf": [
+     "glass_review:warning",
+     "possible_missing_part:warning"
+    ],
+    "ms": 9663
+   }
+  },
+  {
+   "code": "C89",
+   "maskIoU": 0.9917,
+   "changedPx800": 1520,
+   "flagsTwo": [
+    "glass_review:warning",
+    "tyre_changed:critical"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "ground_check_unavailable:warning"
+   ],
+   "msTwo": 8501,
+   "msOne": 3586,
+   "oneCallWithRfdetrVote": {
+    "code": "C89",
+    "oneVsTwo": {
+     "iou": 0.9917,
+     "px": 1520
+    },
+    "oneRfVsTwo": {
+     "iou": 0.9971,
+     "px": 529
+    },
+    "flagsOneRf": [
+     "glass_review:warning"
+    ],
+    "ms": 11018
+   }
+  },
+  {
+   "code": "I1",
+   "maskIoU": 0.9996,
+   "changedPx800": 128,
+   "flagsTwo": [
+    "glass_review:warning",
+    "shadow_clipped:warning"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "ground_check_unavailable:warning",
+    "shadow_clipped:warning"
+   ],
+   "msTwo": 15072,
+   "msOne": 7063,
+   "oneCallWithRfdetrVote": {
+    "code": "I1",
+    "oneVsTwo": {
+     "iou": 0.9996,
+     "px": 128
+    },
+    "oneRfVsTwo": {
+     "iou": 0.999,
+     "px": 283
+    },
+    "flagsOneRf": [
+     "glass_review:warning",
+     "shadow_clipped:warning"
+    ],
+    "ms": 15580
+   }
+  },
+  {
+   "code": "I6",
+   "maskIoU": 0.9908,
+   "changedPx800": 1723,
+   "flagsTwo": [
+    "glass_review:warning",
+    "shadow_clipped:warning"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "ground_check_unavailable:warning",
+    "shadow_clipped:warning"
+   ],
+   "msTwo": 21546,
+   "msOne": 10354,
+   "oneCallWithRfdetrVote": {
+    "code": "I6",
+    "oneVsTwo": {
+     "iou": 0.9908,
+     "px": 1723
+    },
+    "oneRfVsTwo": {
+     "iou": 0.9987,
+     "px": 246
+    },
+    "flagsOneRf": [
+     "glass_review:warning",
+     "shadow_clipped:warning"
+    ],
+    "ms": 20694
+   }
+  },
+  {
+   "code": "I14",
+   "maskIoU": 0.9997,
+   "changedPx800": 66,
+   "flagsTwo": [
+    "glass_review:warning",
+    "photoroom_moved_photo:warning",
+    "shadow_clipped:warning"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "ground_check_unavailable:warning",
+    "photoroom_moved_photo:warning",
+    "shadow_clipped:warning"
+   ],
+   "msTwo": 22193,
+   "msOne": 9759,
+   "oneCallWithRfdetrVote": {
+    "code": "I14",
+    "oneVsTwo": {
+     "iou": 0.9997,
+     "px": 66
+    },
+    "oneRfVsTwo": {
+     "iou": 0.999,
+     "px": 182
+    },
+    "flagsOneRf": [
+     "glass_review:warning",
+     "photoroom_moved_photo:warning",
+     "possible_missing_part:warning",
+     "shadow_clipped:warning"
+    ],
+    "ms": 17787
+   }
+  },
+  {
+   "code": "I35",
+   "maskIoU": 0.9999,
+   "changedPx800": 30,
+   "flagsTwo": [
+    "glass_review:warning",
+    "shadow_clipped:warning"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "ground_check_unavailable:warning",
+    "shadow_clipped:warning"
+   ],
+   "msTwo": 17772,
+   "msOne": 8797,
+   "oneCallWithRfdetrVote": {
+    "code": "I35",
+    "oneVsTwo": {
+     "iou": 0.9999,
+     "px": 30
+    },
+    "oneRfVsTwo": {
+     "iou": 0.9998,
+     "px": 33
+    },
+    "flagsOneRf": [
+     "glass_review:warning",
+     "shadow_clipped:warning"
+    ],
+    "ms": 11917
+   }
+  },
+  {
+   "code": "I36",
+   "maskIoU": 0.9999,
+   "changedPx800": 16,
+   "flagsTwo": [
+    "glass_review:warning",
+    "shadow_clipped:warning"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "ground_check_unavailable:warning",
+    "shadow_clipped:warning"
+   ],
+   "msTwo": 18569,
+   "msOne": 8932,
+   "oneCallWithRfdetrVote": {
+    "code": "I36",
+    "oneVsTwo": {
+     "iou": 0.9999,
+     "px": 16
+    },
+    "oneRfVsTwo": {
+     "iou": 0.9994,
+     "px": 129
+    },
+    "flagsOneRf": [
+     "glass_review:warning",
+     "shadow_clipped:warning"
+    ],
+    "ms": 14028
+   }
+  },
+  {
+   "code": "I55",
+   "maskIoU": 1,
+   "changedPx800": 7,
+   "flagsTwo": [
+    "glass_review:warning",
+    "openings_protected:warning",
+    "shadow_clipped:warning"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "ground_check_unavailable:warning",
+    "openings_protected:warning",
+    "shadow_clipped:warning"
+   ],
+   "msTwo": 12126,
+   "msOne": 10219,
+   "oneCallWithRfdetrVote": {
+    "code": "I55",
+    "oneVsTwo": {
+     "iou": 1,
+     "px": 7
+    },
+    "oneRfVsTwo": {
+     "iou": 0.9994,
+     "px": 119
+    },
+    "flagsOneRf": [
+     "glass_review:warning",
+     "openings_protected:warning",
+     "possible_missing_part:warning",
+     "shadow_clipped:warning"
+    ],
+    "ms": 13188
+   }
+  },
+  {
+   "code": "I56",
+   "maskIoU": 0.9998,
+   "changedPx800": 39,
+   "flagsTwo": [
+    "glass_review:warning",
+    "openings_protected:warning",
+    "photoroom_moved_photo:warning",
+    "shadow_clipped:warning"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "ground_check_unavailable:warning",
+    "openings_protected:warning",
+    "photoroom_moved_photo:warning",
+    "shadow_clipped:warning"
+   ],
+   "msTwo": 17653,
+   "msOne": 9764,
+   "oneCallWithRfdetrVote": {
+    "code": "I56",
+    "oneVsTwo": {
+     "iou": 0.9998,
+     "px": 39
+    },
+    "oneRfVsTwo": {
+     "iou": 0.9996,
+     "px": 87
+    },
+    "flagsOneRf": [
+     "glass_review:warning",
+     "openings_protected:warning",
+     "photoroom_moved_photo:warning",
+     "possible_missing_part:warning",
+     "shadow_clipped:warning"
+    ],
+    "ms": 14230
+   }
+  },
+  {
+   "code": "I58",
+   "maskIoU": 0.9985,
+   "changedPx800": 230,
+   "flagsTwo": [
+    "glass_review:warning",
+    "photoroom_moved_photo:warning",
+    "shadow_clipped:warning",
+    "tyre_changed:critical"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "ground_check_unavailable:warning",
+    "photoroom_moved_photo:warning",
+    "shadow_clipped:warning"
+   ],
+   "msTwo": 20518,
+   "msOne": 8935,
+   "oneCallWithRfdetrVote": {
+    "code": "I58",
+    "oneVsTwo": {
+     "iou": 0.9985,
+     "px": 230
+    },
+    "oneRfVsTwo": {
+     "iou": 0.999,
+     "px": 154
+    },
+    "flagsOneRf": [
+     "glass_review:warning",
+     "photoroom_moved_photo:warning",
+     "possible_missing_part:warning",
+     "shadow_clipped:warning"
+    ],
+    "ms": 23441
+   }
+  },
+  {
+   "code": "I107",
+   "maskIoU": 0.9996,
+   "changedPx800": 73,
+   "flagsTwo": [
+    "glass_review:warning",
+    "glass_review:warning",
+    "shadow_clipped:warning"
+   ],
+   "flagsOne": [
+    "glass_review:warning",
+    "glass_review:warning",
+    "ground_check_unavailable:warning",
+    "shadow_clipped:warning"
+   ],
+   "msTwo": 21586,
+   "msOne": 9270,
+   "oneCallWithRfdetrVote": {
+    "code": "I107",
+    "oneVsTwo": {
+     "iou": 0.9996,
+     "px": 73
+    },
+    "oneRfVsTwo": {
+     "iou": 0.9994,
+     "px": 121
+    },
+    "flagsOneRf": [
+     "glass_review:warning",
+     "glass_review:warning",
+     "shadow_clipped:warning"
+    ],
+    "ms": 25246
+   }
+  }
+ ]
+}

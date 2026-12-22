@@ -1,21 +1,87 @@
 {
   "note": "Model files AutoStudio may download (free, licence checked, pinned to an exact revision; every file is verified by its published hash before it is used). Downloaded only when you press the button on the report page. Evaluation only until a model passes independent validation.",
   "models": [
-    { "id": "sam2.1-hiera-tiny", "purpose": "box-prompted segmentation (SAM 2.1, Meta)", "licence": "Apache-2.0 (facebook/sam2.1-hiera-tiny)", "repo": "onnx-community/sam2.1-hiera-tiny-ONNX", "revision": "b9034919d2d898944252ac8984061e0efa48ed21",
+    {
+      "id": "sam2.1-hiera-tiny",
+      "purpose": "box-prompted segmentation (SAM 2.1, Meta)",
+      "licence": "Apache-2.0 (facebook/sam2.1-hiera-tiny)",
+      "repo": "onnx-community/sam2.1-hiera-tiny-ONNX",
+      "revision": "b9034919d2d898944252ac8984061e0efa48ed21",
       "source": "ONNX conversion of Meta's official SAM 2.1 tiny weights published by Hugging Face's onnx-community organisation",
       "files": [
-        { "path": "onnx/vision_encoder.onnx", "size": 354238, "sha256": "4f30aacd3aaefbca81a0b7fe4c1fc96345570ea0a6f80ced599493d1b3be2e8c" },
-        { "path": "onnx/vision_encoder.onnx_data", "size": 134084864, "sha256": "e83df9866a5afe68ea7f0f721f18f65137fc3acbf0da1c74e946d363e09c69cc" },
-        { "path": "onnx/prompt_encoder_mask_decoder.onnx", "size": 213114, "sha256": "874414704c5d686db7d206a35f6e15d26563d50c8c4468fccc6739bd7e491dcf" },
-        { "path": "onnx/prompt_encoder_mask_decoder.onnx_data", "size": 20958208, "sha256": "e9874d900dd4134ed60eab1e97910327c2419e0b2954485d8fd6e7f1a1470f47" } ] },
-    { "id": "rfdetr-medium", "purpose": "vehicle detection (RF-DETR medium, Roboflow; COCO classes)", "licence": "Apache-2.0 (roboflow/rf-detr-medium)", "repo": "onnx-community/rfdetr_medium-ONNX", "revision": "8553cefdd984bbaeb9d9ca8743d6a6a1c3e29dce",
+        {
+          "path": "onnx/vision_encoder.onnx",
+          "size": 354238,
+          "sha256": "4f30aacd3aaefbca81a0b7fe4c1fc96345570ea0a6f80ced599493d1b3be2e8c"
+        },
+        {
+          "path": "onnx/vision_encoder.onnx_data",
+          "size": 134084864,
+          "sha256": "e83df9866a5afe68ea7f0f721f18f65137fc3acbf0da1c74e946d363e09c69cc"
+        },
+        {
+          "path": "onnx/prompt_encoder_mask_decoder.onnx",
+          "size": 213114,
+          "sha256": "874414704c5d686db7d206a35f6e15d26563d50c8c4468fccc6739bd7e491dcf"
+        },
+        {
+          "path": "onnx/prompt_encoder_mask_decoder.onnx_data",
+          "size": 20958208,
+          "sha256": "e9874d900dd4134ed60eab1e97910327c2419e0b2954485d8fd6e7f1a1470f47"
+        }
+      ]
+    },
+    {
+      "id": "rfdetr-medium",
+      "purpose": "vehicle detection (RF-DETR medium, Roboflow; COCO classes)",
+      "licence": "Apache-2.0 (roboflow/rf-detr-medium)",
+      "repo": "onnx-community/rfdetr_medium-ONNX",
+      "revision": "8553cefdd984bbaeb9d9ca8743d6a6a1c3e29dce",
       "source": "ONNX export of Roboflow's RF-DETR medium published by Hugging Face's onnx-community organisation",
-      "files": [ { "path": "onnx/model.onnx", "size": 121015411, "sha256": "768928acf337ac86d069c9d55a929e11e563c1e1d272a3ffc9366248d66b2654" } ] },
-    { "id": "rf-detr-seg-medium", "purpose": "instance segmentation (RF-DETR-Seg medium, Roboflow's own release)", "licence": "Apache-2.0", "repo": "roboflow/rf-detr-seg-medium", "revision": "f9bac6edd3c55fb39f765c3425464dccfde0d503",
+      "files": [
+        {
+          "path": "onnx/model.onnx",
+          "size": 121015411,
+          "sha256": "768928acf337ac86d069c9d55a929e11e563c1e1d272a3ffc9366248d66b2654"
+        }
+      ]
+    },
+    {
+      "id": "rf-detr-seg-medium",
+      "purpose": "instance segmentation (RF-DETR-Seg medium, Roboflow's own release)",
+      "licence": "Apache-2.0",
+      "repo": "roboflow/rf-detr-seg-medium",
+      "revision": "f9bac6edd3c55fb39f765c3425464dccfde0d503",
       "source": "Roboflow's official Hugging Face repository (safetensors; evaluated with the transformers library, not yet usable inside the app)",
       "files": [
-        { "path": "model.safetensors", "size": 142846748, "sha256": "0b1656792d51e2ecfaa49434248c0093bac883f9b75723e04a1ba23f45666d64" },
-        { "path": "config.json", "size": 5778, "gitSha1": "3a12097423eb76355166ac76049b0acfb43efd22" },
-        { "path": "preprocessor_config.json", "size": 442, "gitSha1": "0b6648022d7ffcc903089f0bf094e8b6d66d3d82" } ] }
+        {
+          "path": "model.safetensors",
+          "size": 142846748,
+          "sha256": "0b1656792d51e2ecfaa49434248c0093bac883f9b75723e04a1ba23f45666d64"
+        },
+        {
+          "path": "config.json",
+          "size": 5778,
+          "gitSha1": "3a12097423eb76355166ac76049b0acfb43efd22"
+        },
+        {
+          "path": "preprocessor_config.json",
+          "size": 442,
+          "gitSha1": "0b6648022d7ffcc903089f0bf094e8b6d66d3d82"
+        }
+      ]
+    }
+  ],
+  "converted": [
+    {
+      "id": "rfdetr-seg-medium-onnx",
+      "from": "roboflow/rf-detr-seg-medium@f9bac6edd3c55fb39f765c3425464dccfde0d503",
+      "licence": "Apache-2.0",
+      "how": "scripts/segbench/export.py (torch.onnx dynamo exporter, opset 18, fixed 432x432 input), merged into one file",
+      "file": "rfdetr-seg-medium-432.onnx",
+      "size": 137178679,
+      "sha256": "38bfab2d406cfcd81e55da6dc9783c2029d90eacc77ac90329690fe36a1073b7",
+      "parity": "36 benchmark photos: subject-mask IoU vs the original model >= 0.9957, 0 changed verdicts; app (JavaScript) path vs Python >= 0.988, 7/9 found, 1/27 false alarm"
+    }
   ]
 }

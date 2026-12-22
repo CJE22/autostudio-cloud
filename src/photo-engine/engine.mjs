@@ -1632,8 +1632,9 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
     const ra = removalAudit(vehV3, v, w, h, geoV.bbox, geoV.feet);
     // a PROPOSED check runs in shadow mode: measured and recorded, but it raises no flag until it is activated
     report.removalAudit = { ...ra, mode: corrections?.removalAudit === "shadow" ? "shadow" : "active" };
-    if (corrections?.removalAudit === "shadow") { /* recorded only */ } else if (ra.flags.includes("upper_body_changed")) flag("upper_body_changed", "critical", `Local corrections removed ${ra.removed.upper} px from the upper body (roof, rails, antenna, mirrors?): a person must check before approval`);
-    if (ra.flags.includes("tyre_changed")) flag("tyre_changed", "critical", `Local corrections removed ${ra.removed.tyres} px at a tyre: a person must check before approval`);
+    const active = corrections?.removalAudit !== "shadow"; // shadow mode: recorded only, no flag
+    if (active && ra.flags.includes("upper_body_changed")) flag("upper_body_changed", "critical", `Local corrections removed ${ra.removed.upper} px from the upper body (roof, rails, antenna, mirrors?): a person must check before approval`);
+    if (active && ra.flags.includes("tyre_changed")) flag("tyre_changed", "critical", `Local corrections removed ${ra.removed.tyres} px at a tyre: a person must check before approval`);
   }
   await save1(v, "vehicle-mask.png", w, h);
   await save1(vehV3, "vehicle-mask-v3.png", w, h); // before the ground-fringe fix (revert)

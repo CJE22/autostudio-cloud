@@ -19,3 +19,4 @@ data/
 .DS_Store
 Thumbs.db
 .tmp/
+.tmp-bench/

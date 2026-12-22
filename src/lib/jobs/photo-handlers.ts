@@ -54,7 +54,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   },
   async "photo.independent_check"({ db, job }) {
     const { runIndependentCheck } = await import("@/lib/photo/independent");
-    const { photoId, model } = job.payload as { photoId: string; model?: "isnet-general-use" | "birefnet-general-lite" };
+    const { photoId, model } = job.payload as { photoId: string; model?: "isnet-general-use" | "birefnet-general-lite" | "rfdetr-seg-medium" };
     return runIndependentCheck(db, photoId, model);
   },
   async "photo.classify"({ db, job }) {

@@ -1,5 +1,6 @@
 // Independent outline check (local, $0): ISNet runs on this PC and is compared with the outline Photoroom made.
 // Disagreement sends the photo to a person; the independent outline is never used to cut the vehicle.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Db } from "@/lib/db";
@@ -8,11 +9,12 @@ import { engineCall } from "@/lib/photo/pool";
 import { abs, DIRS, rel } from "@/lib/photo/storage";
 
 export const INDEPENDENT_MODEL = "isnet-general-use";
-export const INDEPENDENT_MODELS = ["isnet-general-use", "birefnet-general-lite"] as const;
+export const INDEPENDENT_MODELS = ["isnet-general-use", "birefnet-general-lite", "rfdetr-seg-medium"] as const;
 export type IndependentModel = (typeof INDEPENDENT_MODELS)[number];
 
 /** The model file: AUTOSTUDIO_ISNET_MODEL (ISNet only), data/models, or the copy the original AutoStudio downloaded (read only). */
 export function independentModelPath(model: IndependentModel = INDEPENDENT_MODEL): string | null {
+  if (model === "rfdetr-seg-medium") return localConvertedModel();
   const c = [model === "isnet-general-use" ? process.env.AUTOSTUDIO_ISNET_MODEL : undefined, path.join(dataDir(), "models", `${model}.onnx`),
     path.join(/*turbopackIgnore: true*/ process.cwd(), "..", "AutoStudio", "data", "models", "models", model, `${model}.onnx`)];
   return c.find((p) => p && fs.existsSync(p)) ?? null;
@@ -29,12 +31,32 @@ export async function runIndependentCheck(db: Db, photoId: string, name: Indepen
   const out = path.join(DIRS.masks(), photoId, `${name}.png`);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const t0 = Date.now();
-  if (!fs.existsSync(out)) await engineCall("independentOutline", { originalPath: abs(p.original_path), modelPath: model, outPath: out, model: name });
+  let rss: number | null = null;
+  if (!fs.existsSync(out)) rss = (await engineCall<{ rssMb?: number }>("independentOutline", { originalPath: abs(p.original_path), modelPath: model, outPath: out, model: name })).rssMb ?? null;
   const c = await engineCall<OutlineCheck>("crossCheck", { usedPath: abs(used.path), independentPath: out });
   const ms = Date.now() - t0;
-  await db.query(`INSERT INTO outline_checks (photo_id, model, used_mask, iou, extra_share, missing_share, flags, ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-    ON CONFLICT (photo_id, model) DO UPDATE SET used_mask = $3, iou = $4, extra_share = $5, missing_share = $6, flags = $7, ms = $8, created_at = now()`,
-    [photoId, name, rel(abs(used.path)), c.iou, c.extraShare, c.missingShare, c.flags, ms]);
+  await db.query(`INSERT INTO outline_checks (photo_id, model, used_mask, iou, extra_share, missing_share, flags, ms, rss_mb) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    ON CONFLICT (photo_id, model) DO UPDATE SET used_mask = $3, iou = $4, extra_share = $5, missing_share = $6, flags = $7, ms = $8, rss_mb = $9, created_at = now()`,
+    [photoId, name, rel(abs(used.path)), c.iou, c.extraShare, c.missingShare, c.flags, ms, rss]);
   await db.query("INSERT INTO masks (photo_id, provider, path, sandbox) VALUES ($1, $3, $2, false) ON CONFLICT (photo_id, provider) DO NOTHING", [photoId, rel(out), name === "isnet-general-use" ? "isnet-local" : `${name}-local`]);
   return { ...c, ms };
+}
+
+/** RF-DETR-Seg converted to ONNX in the work session (scripts/segbench/export.py) and copied to this PC in parts;
+ *  joined once and accepted only with the recorded SHA-256 (fixtures/models.json, "converted"). */
+let verified: string | null = null;
+export function localConvertedModel(): string | null {
+  if (verified && fs.existsSync(verified)) return verified;
+  const dir = path.join(dataDir(), "models", "rfdetr-seg-medium-onnx"), file = path.join(dir, "rfdetr-seg-medium-432.onnx");
+  const SHA = "38bfab2d406cfcd81e55da6dc9783c2029d90eacc77ac90329690fe36a1073b7", SIZE = 137178679;
+  const ok = (f: string) => fs.existsSync(f) && fs.statSync(f).size === SIZE && crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex") === SHA;
+  if (fs.existsSync(file)) return (verified = ok(file) ? file : null);
+  if (!fs.existsSync(dir)) return null;
+  const parts = fs.readdirSync(dir).filter((n) => /^rfdetr-seg-medium-432\.onnx\.part\d\d$/.test(n)).sort();
+  if (!parts.length) return null;
+  const tmp = `${file}.joining`;
+  fs.writeFileSync(tmp, Buffer.concat(parts.map((n) => fs.readFileSync(path.join(dir, n)))));
+  if (!ok(tmp)) { fs.rmSync(tmp, { force: true }); return null; }
+  fs.renameSync(tmp, file);
+  return (verified = file);
 }

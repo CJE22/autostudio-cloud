@@ -25,8 +25,56 @@ const SPECS = {
   "birefnet-general": { norm: (v, c) => (v / 255 - [0.485, 0.456, 0.406][c]) / [0.229, 0.224, 0.225][c], out: "sigmoid", pick: "last" },
 };
 
+// RF-DETR-Seg medium (Roboflow, Apache-2.0), converted to ONNX with scripts/segbench/export.py (432 x 432 input).
+// Post-processing mirrors transformers' post_process_instance_segmentation: sigmoid scores over queries x classes in
+// descending order, mask logits resized bilinearly, logit > 0, painted without overlap. The subject is the large,
+// central vehicle (car, bus, truck), chosen without looking at Photoroom's outline.
+const VEHICLE = new Set([3, 6, 8]);
+const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
+async function rfdetrSeg({ originalPath, modelPath, outPath, threshold = 0.35 }) {
+  const t0 = Date.now(), S = 432;
+  const meta = await sharp(originalPath, { failOn: "none" }).rotate().metadata();
+  const w0 = meta.autoOrient?.width ?? meta.width, h0 = meta.autoOrient?.height ?? meta.height;
+  const k = Math.min(1, 1600 / Math.max(w0, h0)), W = Math.round(w0 * k), H = Math.round(h0 * k);
+  const { data } = await sharp(originalPath, { failOn: "none" }).rotate().resize(S, S, { fit: "fill", kernel: "linear" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const x = new Float32Array(3 * S * S);
+  for (let i = 0; i < S * S; i++) for (let c = 0; c < 3; c++) x[c * S * S + i] = (data[i * 3 + c] / 255 - MEAN[c]) / STD[c];
+  const s = await session(modelPath);
+  const out = await s.run({ pixel_values: new cached.ort.Tensor("float32", x, [1, 3, S, S]) });
+  const lg = out.logits.data, mk = out.pred_masks.data, [, Q, C] = out.logits.dims, M = out.pred_masks.dims[2];
+  const cand = [];
+  for (let i = 0; i < Q * C; i++) { const p = 1 / (1 + Math.exp(-lg[i])); if (p > threshold) cand.push([i, p]); }
+  cand.sort((a, b) => b[1] - a[1]);
+  const taken = new Uint8Array(W * H), inst = [];
+  const sx = new Float32Array(W), sy = new Float32Array(H);
+  for (let X = 0; X < W; X++) sx[X] = Math.min(M - 1, Math.max(0, (X + 0.5) * M / W - 0.5));
+  for (let Y = 0; Y < H; Y++) sy[Y] = Math.min(M - 1, Math.max(0, (Y + 0.5) * M / H - 0.5));
+  for (const [idx, score] of cand) {
+    const q = Math.floor(idx / C), cls = idx % C, base = q * M * M;
+    const paint = VEHICLE.has(cls) ? new Uint8Array(W * H) : null;
+    let n = 0, x1 = W, y1 = H, x2 = -1, y2 = -1;
+    for (let Y = 0; Y < H; Y++) {
+      const fy = sy[Y], yA = Math.floor(fy), yB = Math.min(M - 1, yA + 1), wy = fy - yA;
+      for (let X = 0; X < W; X++) {
+        const j = Y * W + X; if (taken[j]) continue;
+        const fx = sx[X], xA = Math.floor(fx), xB = Math.min(M - 1, xA + 1), wx = fx - xA;
+        const v = (mk[base + yA * M + xA] * (1 - wx) + mk[base + yA * M + xB] * wx) * (1 - wy) + (mk[base + yB * M + xA] * (1 - wx) + mk[base + yB * M + xB] * wx) * wy;
+        if (v > 0) { taken[j] = 1; n++; if (paint) { paint[j] = 1; if (X < x1) x1 = X; if (X > x2) x2 = X; if (Y < y1) y1 = Y; if (Y > y2) y2 = Y; } }
+      }
+    }
+    if (paint && n) inst.push({ cls, score, paint, box: [x1, y1, x2, y2] });
+  }
+  const sc = (d) => { const [a, b, c, e] = d.box; const area = (c - a) * (e - b) / (W * H), cx = ((a + c) / 2 - W / 2) / W, cy = ((b + e) / 2 - H / 2) / H;
+    return area * (1 - 1.2 * Math.abs(cx)) * (1 - 0.8 * Math.abs(cy)) * d.score; };
+  const main = inst.sort((a, b) => sc(b) - sc(a))[0];
+  const m = Buffer.alloc(W * H); if (main) for (let i = 0; i < m.length; i++) m[i] = main.paint[i] ? 255 : 0;
+  await sharp(m, { raw: { width: W, height: H, channels: 1 } }).resize(w0, h0, { fit: "fill", kernel: "nearest" }).png().toFile(outPath);
+  return { ms: Date.now() - t0, w: w0, h: h0, vehicles: inst.length, subjectScore: main?.score ?? null, rssMb: Math.round(process.memoryUsage().rss / 1e6) };
+}
+
 /** Runs an independent salient-object model on the original and writes an 8-bit mask (white = object) at the original's size. */
 export async function independentOutline({ originalPath, modelPath, outPath, model = "isnet-general-use" }) {
+  if (model === "rfdetr-seg-medium") return rfdetrSeg({ originalPath, modelPath, outPath });
   const spec = SPECS[model] ?? SPECS["isnet-general-use"];
   // BiRefNet needs several GB of native memory (outside Node's own limit). Refuse rather than risk the app process.
   const needGb = model.startsWith("birefnet") ? (model === "birefnet-general" ? 8 : 3.5) : 1;
@@ -44,12 +92,12 @@ export async function independentOutline({ originalPath, modelPath, outPath, mod
   if (spec.out === "sigmoid") {
     const m = Buffer.alloc(SIZE * SIZE); for (let i = 0; i < m.length; i++) m[i] = Math.round(255 / (1 + Math.exp(-y[i])));
     await sharp(m, { raw: { width: SIZE, height: SIZE, channels: 1 } }).resize(w, h, { fit: "fill", kernel: "linear" }).png().toFile(outPath);
-    return { ms: Date.now() - t0, w, h };
+    return { ms: Date.now() - t0, w, h, rssMb: Math.round(process.memoryUsage().rss / 1e6) };
   }
   let mn = Infinity, mx = -Infinity; for (const v of y) { if (v < mn) mn = v; if (v > mx) mx = v; }
   const m = Buffer.alloc(SIZE * SIZE); for (let i = 0; i < m.length; i++) m[i] = Math.round(((y[i] - mn) / (mx - mn || 1)) * 255);
   await sharp(m, { raw: { width: SIZE, height: SIZE, channels: 1 } }).resize(w, h, { fit: "fill", kernel: "linear" }).png().toFile(outPath);
-  return { ms: Date.now() - t0, w, h };
+  return { ms: Date.now() - t0, w, h, rssMb: Math.round(process.memoryUsage().rss / 1e6) };
 }
 
 function components(bin, w, h) {

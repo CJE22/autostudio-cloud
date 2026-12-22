@@ -64,3 +64,24 @@ def rfseg(img):
             m=(seg==s['id']); ys,xs=np.nonzero(m)
             if len(xs): inst.append(dict(cls=s['label_id'],score=float(s['score']),mask=m,box=[xs.min(),ys.min(),xs.max(),ys.max()]))
     return inst,time.time()-t
+_rso=None
+def rfseg_onnx(img, path='/home/claude/rfseg/rfdetr-seg-medium-432.onnx', thr=0.35):
+    """Same post-processing as transformers (sigmoid top-k over queries x classes, bilinear mask resize, logit > 0,
+    painted in score order without overlap)."""
+    global _rso
+    if _rso is None: _rso=ort.InferenceSession(path,so,providers=['CPUExecutionProvider'])
+    h,w=img.shape[:2]; t=time.time()
+    lg,bx,mk=_rso.run(None,{'pixel_values':prep(img,432,432)})
+    p=1/(1+np.exp(-lg[0])); flat=p.ravel(); order=np.argsort(-flat)
+    taken=np.zeros((h,w),bool); inst=[]
+    for idx in order:
+        s=flat[idx]
+        if s<=thr: break
+        q,c=divmod(int(idx),p.shape[1])
+        m=cv2.resize(mk[0,q],(w,h),interpolation=cv2.INTER_LINEAR)>0
+        paint=m&~taken
+        if not paint.any(): continue
+        taken|=paint
+        if c in VEH:
+            ys,xs=np.nonzero(paint); inst.append(dict(cls=c,score=float(s),mask=paint,box=[xs.min(),ys.min(),xs.max(),ys.max()]))
+    return inst,time.time()-t

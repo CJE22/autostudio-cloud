@@ -760,7 +760,8 @@ export async function resumeMixedViews() {
  *  outline and no check yet. Runs one photo at a time at low priority; nothing is sent anywhere. */
 export async function runIndependentChecks(form?: FormData) {
   const d = await db();
-  const model = form?.get("model") === "birefnet-general-lite" ? "birefnet-general-lite" : "isnet-general-use";
+  const asked = String(form?.get("model") ?? "");
+  const model = (["birefnet-general-lite", "rfdetr-seg-medium"].includes(asked) ? asked : "isnet-general-use") as "isnet-general-use" | "birefnet-general-lite" | "rfdetr-seg-medium";
   const rows = await d.query<{ id: string }>(`SELECT p.id FROM photos p JOIN masks m ON m.photo_id = p.id AND m.provider = 'photoroom'
     WHERE p.shot_type IN ('exterior', 'mixed') AND NOT EXISTS (SELECT 1 FROM outline_checks c WHERE c.photo_id = p.id AND c.model = $1)`, [model]);
   const key = model === "isnet-general-use" ? "independent_check" : `independent_check:${model}`;

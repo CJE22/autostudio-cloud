@@ -35,7 +35,7 @@ export default async function Report() {
       count(*) FILTER (WHERE jsonb_array_length(COALESCE(checks->'analysis'->'removalAudit'->'flags', '[]'::jsonb)) > 0)::int flagged, count(DISTINCT photo_id)::int photos
     FROM (SELECT DISTINCT ON (photo_id) photo_id, checks FROM photo_versions WHERE provider = 'hybrid-photoroom-shadow' AND checks->'analysis'->'removalAudit' IS NOT NULL ORDER BY photo_id, created_at DESC) x`))[0];
   const fl = await d.query<{ category: string; n: number }>("SELECT category, count(*)::int n FROM failure_cases GROUP BY 1 ORDER BY 2 DESC");
-  const checks = await d.query<{ model: string; flags: string[]; ms: number }>("SELECT model, flags, ms FROM outline_checks");
+  const checks = await d.query<{ model: string; flags: string[]; ms: number; rss_mb: number | null }>("SELECT model, flags, ms, rss_mb FROM outline_checks");
   const median = (a: number[]) => { const x = [...a].sort((p, q) => p - q); return x[Math.floor(x.length / 2)] ?? 0; };
   return (
     <Page title="Photography test report" sub="Every result, its automatic findings and your review. Nothing here is production-ready until reviewed.">
@@ -50,11 +50,12 @@ export default async function Report() {
         <p className="small muted">An independent model (ISNet, on this PC) outlines each exterior and mixed view; where it and Photoroom disagree
         (another vehicle attached, an obstruction, a part left out) the photo goes to a person. It never cuts a vehicle. Photoroom's text-guided
         outlines (reflections, main vehicle only) were retired after failing 15/15 and 20/20 tests.</p>
-        {["isnet-general-use", "birefnet-general-lite"].map((m) => { const c = checks.filter((x) => x.model === m); return (
-          <p key={m} className="small"><b>{m}</b>: {c.length} checked · {c.filter((x) => x.flags.length).length} disagree{c.length ? ` · median ${median(c.map((x) => x.ms))} ms per photo` : ""}</p>); })}
+        {["rfdetr-seg-medium", "isnet-general-use", "birefnet-general-lite"].map((m) => { const c = checks.filter((x) => x.model === m); return (
+          <p key={m} className="small"><b>{m}</b>: {c.length} checked · {c.filter((x) => x.flags.length).length} disagree{c.length ? ` · median ${median(c.map((x) => x.ms))} ms per photo` : ""}{c.some((x) => x.rss_mb) ? ` · memory up to ${Math.max(...c.map((x) => x.rss_mb ?? 0))} MB` : ""}</p>); })}
         <p className="small" style={{ marginTop: 6 }}><b>Models under evaluation</b> (free, licence-checked, hash-verified; not used for production masks): {modelStatus().map((m) => `${m.id} ${m.present}/${m.files} files`).join(" · ")}</p>
         <form action={downloadModelFiles}><button>Download the listed model files (free)</button></form>
         <form action={runIndependentChecks}><button>Check every exterior and mixed view with ISNet ($0)</button></form>
+        <form action={runIndependentChecks}><input type="hidden" name="model" value="rfdetr-seg-medium" /><button>Check with RF-DETR-Seg (experimental, $0)</button></form>
         <form action={runIndependentChecks}><input type="hidden" name="model" value="birefnet-general-lite" /><button>Benchmark BiRefNet-lite on the same photos ($0, ~15 s per photo)</button></form></Card>
         <Card title="AutoLearn failure library">
         <p className="small muted">Every failure found by looking at results, with its route, engine, outline evidence, correction, outcome,
