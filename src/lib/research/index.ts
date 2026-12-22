@@ -132,10 +132,20 @@ export async function checkSite(db: Db, id: string, f: Http = fetch, opts: { mod
         const r = await s.get(invUrl);
         const vdps = vehicleLinks(r.text, r.final, s);
         const stated = statedCount(r.text);
-        if (stated) { inv = stated; invSource = `${r.final} (number stated on the dealer's inventory page; counted by AutoStudio)`; }
+        const prev = d.inventory_size;
+        if (stated && prev && /counted by AutoStudio/i.test(d.inventory_source ?? "") && (stated < prev * 0.3 || stated > prev * 3)) {
+          policy.notes.push(`Inventory page states ${stated}, far from the ${prev} counted before: kept ${prev}; check by hand.`);
+        } else if (stated) { inv = stated; invSource = `${r.final} (number stated on the dealer's inventory page; counted by AutoStudio)`; }
         else if (vdps.length >= 5) { inv = vdps.length; invSource = `${r.final} (vehicles listed on the first inventory page; counted by AutoStudio; may be more)`; }
-        for (const v of vdps.filter((u) => s.allowed(u)).slice(0, opts.maxVehicles ?? 6)) {
-          const p = await s.get(v); const photos = listingPhotos(p.text, p.final);
+        // when the inventory page lists no vehicle links (often built by script), try vehicle pages recorded earlier
+        let pages = vdps;
+        if (!pages.length) pages = (await db.query<{ listing_url: string }>(
+          "SELECT listing_url FROM dealer_listings WHERE dealership_id = $1 AND listing_url IS NOT NULL ORDER BY found_at DESC LIMIT 12", [id])).map((r) => r.listing_url).filter((u) => s.sameSite(u));
+        for (const v of pages.filter((u) => s.allowed(u)).slice(0, (opts.maxVehicles ?? 6) + 4)) {
+          if (vehicles.length >= (opts.maxVehicles ?? 6)) break;
+          const p = await s.get(v); if (p.status !== 200) continue;
+          const photos = listingPhotos(p.text, p.final);
+          if (!photos.length) continue;
           counts.push(photos.length);
           const title = p.text.match(/<title>([^<]{3,140})<\/title>/i)?.[1]?.trim() ?? null;
           listings.push({ url: p.final, title, photos: photos.slice(0, 40) });

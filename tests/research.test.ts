@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPolicy, detectBlock, extractContacts, listingPhotos, parseRobots, robotsAllow, scanTerms, Site, statedCount } from "@/lib/research/site";
+import { checkPolicy, detectBlock, extractContacts, listingPhotos, vehicleLinks, parseRobots, robotsAllow, scanTerms, Site, statedCount } from "@/lib/research/site";
 import { classify, normDomain } from "@/lib/research/osm";
 import { scoreDealer } from "@/lib/research";
 import { summarize } from "@/lib/research/measure";
@@ -50,6 +50,10 @@ describe("website checks", () => {
     const c = extractContacts('<a href="tel:+1 (802) 860-4393">call</a> <a href="mailto:sales@dealer.test">mail</a> "telephone": "802-444-8713"', "https://dealer.test/");
     expect(c.phones.map((p) => p.number)).toEqual(["8028604393", "8024448713"]); expect(c.emails[0].email).toBe("sales@dealer.test");
     expect(statedCount("<p>Showing 1-20 of 57 vehicles</p>")).toBe(57);
+    const site = new Site("https://www.dealer.test", "t", fetch, 0);
+    const html = ['/pre-owned-cars/detail/2004-Jeep-Wrangler/1594275', '/details-2008-bmw-6_series-650i-used-wbaeb53558cx61909.html', '/498699/2024-Subaru-Impreza-Base-5-Door',
+      '/2007-toyota-camry-xle-v6-%7C-milwaukee/7530445', '/inventory', '/about-us'].map((h) => `<a href="${h}">x</a>`).join("");
+    expect(vehicleLinks(html, "https://www.dealer.test/", site).length).toBe(4);
     expect(listingPhotos('<img srcset="https://cdn.x/a_640.jpg 640w, https://cdn.x/a_1920.jpg 1920w"><img src="/logo.png">', "https://dealer.test/")).toEqual(["https://cdn.x/a_1920.jpg"]);
   });
 });

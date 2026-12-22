@@ -328,7 +328,16 @@ export async function startVerificationTest(form: FormData) {
   s.website_checks = true; s.discovery = false; s.sites_per_day = 0; s.regions_per_day = 0;
   await d.query("INSERT INTO app_settings (key, value) VALUES ('research', $1) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()", [JSON.stringify(s)]);
   const batch = `verification-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`;
-  const picks = await d.query<{ id: string }>(
+  const which = String(form.get("which") ?? "prospects");
+  const picks = which === "retry"
+    // allowed websites from earlier runs whose photos could not be measured (e.g. after a fix)
+    ? await d.query<{ id: string }>(`SELECT DISTINCT ON (c.dealership_id) c.dealership_id id FROM research_checks c JOIN dealerships x ON x.id = c.dealership_id
+        WHERE c.policy = 'allowed' AND NOT x.is_test AND COALESCE(x.photo_assessment->>'clutter_method', '') <> 'rfdetr-bg-v1' ORDER BY c.dealership_id LIMIT $1`, [n])
+    : which === "clean"
+    // calibration: dealerships the original AutoStudio measured as already on clean backgrounds
+    ? await d.query<{ id: string }>(`SELECT id FROM dealerships WHERE NOT is_test AND website IS NOT NULL AND access_status = 'allowed'
+        AND (photo_assessment->>'studio_fraction')::float >= 0.6 ORDER BY score DESC NULLS LAST LIMIT $1`, [n])
+    : await d.query<{ id: string }>(
     `SELECT id FROM dealerships WHERE NOT is_test AND website IS NOT NULL AND COALESCE(access_status, '') NOT IN ('blocked_terms', 'blocked_robots')
        AND NOT EXISTS (SELECT 1 FROM research_checks c WHERE c.dealership_id = dealerships.id AND c.started_at > now() - interval '1 day')
      ORDER BY (pipeline IS NOT NULL AND pipeline NOT IN ('converted', 'not_interested')) DESC, (stage = 'qualified') DESC, score DESC NULLS LAST LIMIT $1`, [n]);

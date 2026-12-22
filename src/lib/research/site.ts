@@ -222,7 +222,7 @@ export function extractContacts(html: string, url: string) {
 }
 
 const INVENTORY_LINK = /(used|pre-?owned)?[-_ ]?(inventory|vehicles|cars-for-sale|used-cars|our-cars|search)/i;
-const VDP = /(vehicle-details|\/vdp\/|\/details\/|\/inventory\/[^?#]*\d{4,}|\/used\/[A-Za-z-]+\/\d{4}-|[A-HJ-NPR-Z0-9]{17})/;
+const VDP = /(vehicle-details|\/vdp\/|\/details?[\/-]|\/inventory\/[^?#]*\d{4,}|\/used\/[A-Za-z-]+\/\d{4}-|\/\d{5,}\/(19|20)\d{2}-|\/(19|20)\d{2}-[^/?#]+\/\d{5,}$|\b[A-HJ-NPR-Z0-9]{17}\b)/i;
 
 export function inventoryLinks(html: string, base: string, s: Site): string[] {
   return [...new Set(links(html, base).filter((a) => s.sameSite(a.href) && INVENTORY_LINK.test(`${a.href} ${a.text}`) && !VDP.test(a.href)).map((a) => a.href))].slice(0, 3);
@@ -233,7 +233,7 @@ export function vehicleLinks(html: string, base: string, s: Site): string[] {
 /** "Showing 1-20 of 57 vehicles", "57 Vehicles", "57 results" - the count the dealer's own page states. */
 export function statedCount(html: string): number | null {
   const t = htmlText(html);
-  const m = t.match(/\bof\s+(\d{1,4})\s+(vehicles|results|cars|matches|listings)\b/i) ?? t.match(/\b(\d{1,4})\s+(vehicles|cars|results)\s+(found|available|in stock|matching)/i) ?? t.match(/\b(\d{1,4})\s+(vehicles|cars)\b/i);
+  const m = t.match(/\bof\s+(\d{1,4})\s+(vehicles|results|cars|matches|listings)\b/i) ?? t.match(/\b(\d{1,4})\s+(vehicles|cars|results)\s+(found|available|in stock|matching)/i);
   const n = m ? Number(m[1]) : NaN;
   return Number.isFinite(n) && n > 0 && n < 5000 ? n : null;
 }
