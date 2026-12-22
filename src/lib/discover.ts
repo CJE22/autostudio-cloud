@@ -22,7 +22,7 @@ export const ACCESS_LABELS: Record<string, { label: string; tone: "ok" | "warn" 
 };
 export const TAG_LABELS: Record<string, string> = {
   cluttered_background: "Busy or distracting backgrounds", inconsistent_backgrounds: "Inconsistent backgrounds across vehicles",
-  low_resolution: "Small photos", low_photo_count: "Few photos per vehicle", missing_photos: "Vehicles without photos",
+  low_resolution: "Small images on the listings", low_photo_count: "Few photos per vehicle", missing_photos: "Vehicles without photos",
   poor_framing: "Poor framing", distracting_items: "Distracting items in shot",
 };
 export const PIPELINE: Array<[string, string]> = [

@@ -63,7 +63,7 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
         <Card title="Contact">
           {x.decision_maker ? <p className="small">Decision-maker: <b>{String(x.decision_maker)}</b>{x.decision_maker_title ? `, ${x.decision_maker_title}` : ""}</p> : <p className="small muted">Decision-maker not found in public sources.</p>}
           <p className="small">{x.phone ? <>{String(x.phone)} {x.phone_verified ? <Badge tone="ok">verified on dealer website</Badge> : <Badge>unverified</Badge>}</> : <span className="muted">No phone found</span>}</p>
-          {phones.length > 1 && <ul className="small plain">{phones.map((ph) => <li key={ph.number}>{/^\d{10}$/.test(ph.number) ? `(${ph.number.slice(0, 3)}) ${ph.number.slice(3, 6)}-${ph.number.slice(6)}` : ph.number}{ph.label ? ` (${ph.label})` : ""} {ph.source_url && <a className="muted" href={ph.source_url} target="_blank" rel="noreferrer noopener">source</a>}</li>)}</ul>}
+          {phones.length > 1 && <ul className="small plain">{phones.map((ph) => <li key={ph.number}>{/^\d{10}$/.test(ph.number) ? `(${ph.number.slice(0, 3)}) ${ph.number.slice(3, 6)}-${ph.number.slice(6)}` : ph.number}{ph.label && ph.label.replace(/\D/g, "") !== ph.number.replace(/\D/g, "") ? ` (${ph.label})` : ""} {ph.source_url && <a className="muted" href={ph.source_url} target="_blank" rel="noreferrer noopener">source</a>}</li>)}</ul>}
           {x.phone_note ? <p className="small muted">{String(x.phone_note)}</p> : null}
           <p className="small">{x.email ? String(x.email) : <span className="muted">No public email found</span>}</p>
         </Card>

@@ -27,8 +27,8 @@ export default async function SimplePage({ searchParams }: { searchParams: Promi
   const pending = tag ? (await d.query<{ n: number }>(`SELECT count(*)::int n FROM jobs WHERE status IN ('queued','running') AND payload->>'photoId' = ANY($1::text[])`, [rows.map((r) => r.id)]))[0]?.n ?? 0 : 0;
   const back = tag ? `/studio/simple?tag=${encodeURIComponent(tag)}` : "/studio/simple";
   return (
-    <Page title="Simple Production Mode" sub="Import a vehicle gallery, choose a background, process with Photoroom, review and download.">
-      <p className="small"><Link href="/studio">Advanced Mode (all tools) →</Link></p>
+    <Page title="Studio" sub="Import a vehicle gallery, choose a background, process with Photoroom, review and download.">
+      <p className="small"><Link href="/studio">Advanced photography tools →</Link></p>
       <div className="grid two">
         <Card title="1. Import a gallery">
           <form action="/api/studio/upload" method="post" encType="multipart/form-data">

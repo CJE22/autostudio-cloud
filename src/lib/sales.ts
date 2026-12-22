@@ -64,7 +64,7 @@ Number: ${d.phone ?? "[no number found]"}${d.phone && !d.phone_verified ? "  (no
 Ask for: ${d.decision_maker ?? "the owner or the person who handles online listings"}${d.decision_maker_title ? ` (${d.decision_maker_title})` : ""}
 
 1. Opener
-"Hi${dm ? `, is this ${dm}` : ""}? This is ${meLine}. I'll be quick. I help independent dealers in ${area} make their online inventory photos look professional."
+"${dm ? `Hi, is this ${dm}? ` : "Hi, "}${dm ? "This" : "this"} is ${meLine}. I'll be quick. I help independent dealers in ${area} make their online inventory photos look professional."
 
 2. Reason for the call
 "${prob}. I put cars like yours on a clean, consistent background. The car itself isn't changed at all, not even a scratch or a sticker. Only the background behind it is replaced."
