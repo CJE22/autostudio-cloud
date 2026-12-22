@@ -41,6 +41,10 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
           <div className="row"><span className="small muted">Not saved as a prospect yet.</span>
             <form action={decideDealership}><input type="hidden" name="id" value={id} /><input type="hidden" name="decision" value="saved" /><button className="primary">Save as prospect</button></form></div>
         )}
+        {step && !["converted", "not_interested"].includes(step) && <p className="nextstep">
+          <b>Next step:</b> {["new", "ready"].includes(step) ? (x.phone ? <>call {String(x.phone)}{x.decision_maker ? ` and ask for ${x.decision_maker}` : ""}. The <a href="#script">call script</a> and <a href="#email">email draft</a> are ready below; <a href="#log">record the call</a> afterwards.</> : <>find a phone number on their <a href={String(x.website ?? "#")} target="_blank" rel="noreferrer noopener">website</a>, or send the <a href="#email">email draft</a>.</>)
+            : step === "interested" || step === "proposal_sent" ? <>send examples from the <a href="/portfolio">portfolio</a> and a quote (<a href="#pricing">estimate below</a>), then record the response.</>
+            : <>follow up as planned and <a href="#log">record the result</a>.</>}</p>}
         {client && <p className="small"><Link href={`/clients/${client.id}`} className="btn primary">Open client workspace →</Link></p>}
         {x.next_follow_up ? <p className="small">Next follow-up: <b>{new Date(String(x.next_follow_up)).toLocaleDateString()}</b></p> : null}
       </Card>
@@ -59,7 +63,7 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
         <Card title="Contact">
           {x.decision_maker ? <p className="small">Decision-maker: <b>{String(x.decision_maker)}</b>{x.decision_maker_title ? `, ${x.decision_maker_title}` : ""}</p> : <p className="small muted">Decision-maker not found in public sources.</p>}
           <p className="small">{x.phone ? <>{String(x.phone)} {x.phone_verified ? <Badge tone="ok">verified on dealer website</Badge> : <Badge>unverified</Badge>}</> : <span className="muted">No phone found</span>}</p>
-          {phones.length > 1 && <ul className="small plain">{phones.map((ph) => <li key={ph.number}>{ph.number}{ph.label ? ` (${ph.label})` : ""} {ph.source_url && <a className="muted" href={ph.source_url} target="_blank" rel="noreferrer noopener">source</a>}</li>)}</ul>}
+          {phones.length > 1 && <ul className="small plain">{phones.map((ph) => <li key={ph.number}>{/^\d{10}$/.test(ph.number) ? `(${ph.number.slice(0, 3)}) ${ph.number.slice(3, 6)}-${ph.number.slice(6)}` : ph.number}{ph.label ? ` (${ph.label})` : ""} {ph.source_url && <a className="muted" href={ph.source_url} target="_blank" rel="noreferrer noopener">source</a>}</li>)}</ul>}
           {x.phone_note ? <p className="small muted">{String(x.phone_note)}</p> : null}
           <p className="small">{x.email ? String(x.email) : <span className="muted">No public email found</span>}</p>
         </Card>
@@ -71,18 +75,18 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
         {p.listings.length > 0 && <><h3>Example listings</h3><ul className="small plain">{p.listings.map((l) => <li key={l.id}>{l.listing_url ? <a href={l.listing_url} target="_blank" rel="noreferrer noopener">{l.title ?? l.listing_url}</a> : l.title} <span className="muted">{l.photo_count ?? "?"} photos{l.price ? ` · ${usd(Number(l.price))}` : ""}</span></li>)}</ul></>}
       </Card>
       <div className="grid">
-        <Card title="Call script">
+        <Card title="Call script" id="script">
           {pkg.warnings.map((w) => <p key={w} className="small"><Badge tone="warn">note</Badge> {w}</p>)}
           <pre className="script">{pkg.script}</pre>
         </Card>
-        <Card title="Email draft">
+        <Card title="Email draft" id="email">
           <p className="small"><b>Subject:</b> {pkg.subject}</p>
           <pre className="script">{pkg.email}</pre>
           <p className="small muted">Copy it into your own email. AutoStudio never sends messages for you.</p>
         </Card>
       </div>
       <div className="grid">
-        <Card title="Pricing estimate">
+        <Card title="Pricing estimate" id="pricing">
           <ul className="small">{pkg.quote.lines.map((l) => <li key={l}>{l}</li>)}</ul>
           <p className="small muted">Suggested starting prices from Settings → Business. Nothing is promised until you send a quote yourself.</p>
         </Card>
@@ -92,7 +96,7 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
         </Card>
       </div>
       <div className="grid">
-        <Card title="Record a call or email">
+        <Card title="Record a call or email" id="log">
           <form action={logContact} className="stack">
             <input type="hidden" name="id" value={id} />
             <div className="row"><select name="channel"><option value="call">Call</option><option value="email">Email</option><option value="visit">Visit</option><option value="text">Text</option><option value="other">Other</option></select>

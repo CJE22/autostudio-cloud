@@ -34,7 +34,7 @@ export async function homeData() {
          AND NOT EXISTS (SELECT 1 FROM photo_versions w WHERE w.photo_id = v.photo_id AND w.review IN ('approved', 'rejected') AND w.created_at >= v.created_at))::int r
      FROM photo_versions v`),
     d.query<{ s: number }>("SELECT COALESCE(sum(amount_usd), 0)::float s FROM expenses WHERE spent_on >= date_trunc('month', now())"),
-    d.query<{ n: number }>("SELECT count(*)::int n FROM jobs WHERE status = 'failed' AND COALESCE(finished_at, created_at) > now() - interval '7 days'"),
+    d.query<{ n: number }>("SELECT count(*)::int n FROM jobs WHERE status = 'failed' AND COALESCE(finished_at, created_at) > now() - interval '2 days' AND kind IN ('legacy.import', 'research.discover', 'research.check_site', 'photo.sandbox_full', 'photo.native_compose', 'photo.segment')"),
   ]);
   const pipeline = Object.fromEntries(pipe.map((r) => [r.pipeline, num(r.n)])) as Record<string, number>;
   return {

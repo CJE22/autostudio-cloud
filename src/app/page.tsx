@@ -9,7 +9,7 @@ export default async function Home() {
   const processing = (h.photos.queued ?? 0) + (h.photos.processing ?? 0);
   const now = Date.now();
   const problems = [
-    ...(h.failedJobs ? [{ text: `${h.failedJobs} background job${h.failedJobs === 1 ? "" : "s"} failed this week`, href: "/settings" }] : []),
+    ...(h.failedJobs ? [{ text: `${h.failedJobs} task${h.failedJobs === 1 ? "" : "s"} failed in the last 2 days (photography or research)`, href: "/settings?tab=advanced" }] : []),
     ...h.followUps.filter((f) => new Date(f.next_follow_up).getTime() < now).map((f) => ({ text: `Overdue follow-up: ${f.name}`, href: `/prospects/${f.id}` })),
     ...h.notifications.filter((n) => n.level === "problem").map((n) => ({ text: n.title, href: "/settings" })),
   ];
