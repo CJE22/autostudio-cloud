@@ -13,7 +13,7 @@ export default async function Business() {
        COALESCE(sum(amount_usd) FILTER (WHERE paid_at >= date_trunc('month', now())), 0)::float paid_month,
        COALESCE(sum(amount_usd) FILTER (WHERE paid_at IS NULL AND status <> 'void'), 0)::float outstanding,
        COALESCE(sum(amount_usd) FILTER (WHERE paid_at IS NULL AND status <> 'void' AND due_at < now()), 0)::float overdue FROM invoices WHERE NOT livemode`),
-    d.query<{ month: number; all: number }>("SELECT COALESCE(sum(amount_usd) FILTER (WHERE spent_on >= date_trunc('month', now())), 0)::float month, COALESCE(sum(amount_usd), 0)::float all FROM expenses"),
+    d.query<{ month: number; total: number }>("SELECT COALESCE(sum(amount_usd) FILTER (WHERE spent_on >= date_trunc('month', now())), 0)::float AS month, COALESCE(sum(amount_usd), 0)::float total FROM expenses"),
     d.query<{ provider: string; calls: number; free: number; cost: number }>(`SELECT provider, count(*)::int calls, count(*) FILTER (WHERE sandbox)::int free, COALESCE(sum(cost_usd), 0)::float cost
        FROM usage_events WHERE created_at >= date_trunc('month', now()) GROUP BY provider ORDER BY provider`),
     d.query<{ s: number; n: number }>("SELECT COALESCE(sum(price_usd), 0)::float s, count(*)::int n FROM service_agreements a JOIN clients c ON c.id = a.client_id WHERE a.interval = 'month' AND c.status IN ('active', 'onboarding') AND (a.ends_on IS NULL OR a.ends_on >= current_date)"),
