@@ -10,7 +10,8 @@ export async function simpleGallery(d: Db, tag: string): Promise<SimpleRow[]> {
   return d.query<SimpleRow>(`
     SELECT p.id, p.original_name name, p.original_path, p.shot_type, p.width, p.height, v.id version_id, v.path, v.provider, v.sandbox, v.checks,
       (SELECT r.verdict FROM version_reviews r WHERE r.version_id = v.id ORDER BY r.created_at DESC LIMIT 1) verdict,
-      (SELECT m.uncertainty::text FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom') uncertainty,
+      COALESCE((SELECT m.uncertainty::text FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom'),
+        (SELECT pv.params->>'uncertainty' FROM photo_versions pv WHERE pv.photo_id = p.id AND pv.provider LIKE 'photoroom-%-hd-shadow-padded' AND pv.params ? 'uncertainty' ORDER BY pv.created_at DESC LIMIT 1)) uncertainty,
       (SELECT c.flags FROM outline_checks c WHERE c.photo_id = p.id AND c.model = 'rfdetr-seg-medium') rf_flags
     FROM photos p LEFT JOIN LATERAL (SELECT id, path, provider, sandbox, checks FROM photo_versions
       WHERE photo_id = p.id AND provider IN ('photoroom-native', 'hybrid-photoroom-shadow', 'original-unchanged') ORDER BY created_at DESC LIMIT 1) v ON true

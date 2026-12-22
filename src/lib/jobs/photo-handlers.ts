@@ -36,7 +36,7 @@ function wrapPhotoroom(e: unknown): never {
 const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.live_trial": (ctx) => runLiveTrial(ctx),
   "photo.native_compose": async ({ db, job }) => { const { batchId, photoId, padId } = job.payload as { batchId: string; photoId: string; padId: string };
-    return runNativeCompose(db, photoId, padId, (await nativeBackground(db, batchId)) ?? "light_gray"); },
+    return runNativeCompose(db, photoId, padId, (batchId ? await nativeBackground(db, batchId) : null) ?? "light_gray"); },
   "photo.live_analysis": async (ctx) => {
     const r = await runLiveAnalysis(ctx);
     // the primary independent inspector (RF-DETR-Seg, local, about 2 s) checks every new exterior studio result;
@@ -326,7 +326,7 @@ async function runSandboxFull({ db, job, fetch: f }: Ctx) {
     return { versionId: prev.id, reused: true };
   }
   await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
-  let r: { png: Buffer; padding: number };
+  let r: { png: Buffer; padding: number; uncertainty?: number | null };
   try {
     r = await sandboxPadded(f, fs.readFileSync(abs(p.original_path)), p.original_name, { width: Number(p.width), height: Number(p.height) }, { shadowStyle: style });
     await recordUsage(db, { provider: "photoroom", operation: "sandbox.full_test", ok: true, sandbox: true, jobId: job.id });
@@ -340,9 +340,12 @@ async function runSandboxFull({ db, job, fetch: f }: Ctx) {
   fs.writeFileSync(file, r!.png);
   await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
     VALUES ($1, $2, 'cutout', $3, 'photoroom-sandbox-hd-shadow-padded', true, $4, $5, 'flagged')`,
-    [versionId, photoId, rel(file), JSON.stringify({ batchId, shadowStyle: style, fields: { padding: r!.padding.toFixed(3) } }),
+    [versionId, photoId, rel(file), JSON.stringify({ batchId, shadowStyle: style, fields: { padding: r!.padding.toFixed(3) }, uncertainty: r!.uncertainty ?? null }),
       JSON.stringify({ flags: [{ code: "sandbox_watermark", severity: "critical", label: "Photoroom sandbox output (watermarked): test only" }], verdict: "flagged" })]);
   if (await nativeBackground(db, batchId) !== null) { await enqueue(db, "photo.native_compose", { batchId, photoId, padId: versionId }, { key: `native_compose:${batchId}:${photoId}`, maxAttempts: 2 }); return { versionId }; }
+  // the Photoroom-only result is also made from the same response ($0, local) so every test gives a direct
+  // native-vs-AutoStudio pair on identical photos
+  await enqueue(db, "photo.native_compose", { batchId, photoId, padId: versionId }, { key: `native_compose:${batchId}:${photoId}`, maxAttempts: 2, priority: 2 });
   // sandbox tests are rendered with the newest draft (what is being tested), not the version in use
   const draft = (await db.query<{ v: number | null }>("SELECT max(version)::int v FROM photo_profiles WHERE status = 'draft'"))[0]?.v;
   await enqueue(db, "photo.live_analysis", { batchId, photoId, padId: versionId, ...(draft ? { profileVersion: draft } : {}) },
@@ -362,7 +365,7 @@ async function runEnvironment({ db, job, fetch: f }: Ctx) {
   if (!mask) throw new PermanentPhotoError("No outline for this photo yet.");
   const style = await currentStyle(db);
   const t0 = Date.now();
-  let r: { png: Buffer; padding: number };
+  let r: { png: Buffer; padding: number; uncertainty?: number | null };
   try {
     r = await sandboxPadded(f, fs.readFileSync(abs(p.original_path)), p.original_name, { width: Number(p.width), height: Number(p.height) }, { shadowStyle: style, environment });
     await recordUsage(db, { provider: "photoroom", operation: `sandbox.environment.${environment}`, ok: true, sandbox: true, jobId: job.id });
@@ -404,7 +407,7 @@ async function runStyleTest({ db, job, fetch: f }: Ctx) {
   const p = await photo(db, photoId);
   await requireApproval(db, batchId, p, `style_test:${style}`);
   await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
-  let r: { png: Buffer; padding: number };
+  let r: { png: Buffer; padding: number; uncertainty?: number | null };
   try {
     r = await sandboxPadded(f, fs.readFileSync(abs(p.original_path)), p.original_name, { width: Number(p.width), height: Number(p.height) }, { shadowStyle: style });
     await recordUsage(db, { provider: "photoroom", operation: `sandbox.style_test.${style}`, ok: true, sandbox: true, jobId: job.id });
@@ -418,7 +421,7 @@ async function runStyleTest({ db, job, fetch: f }: Ctx) {
   fs.writeFileSync(file, r!.png);
   await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
     VALUES ($1, $2, 'cutout', $3, 'photoroom-sandbox-hd-shadow-padded', true, $4, $5, 'flagged')`,
-    [versionId, photoId, rel(file), JSON.stringify({ batchId, shadowStyle: style, fields: { padding: r!.padding.toFixed(3) } }),
+    [versionId, photoId, rel(file), JSON.stringify({ batchId, shadowStyle: style, fields: { padding: r!.padding.toFixed(3) }, uncertainty: r!.uncertainty ?? null }),
       JSON.stringify({ flags: [{ code: "sandbox_watermark", severity: "critical", label: "Photoroom sandbox output (watermarked): test only" }], verdict: "flagged" })]);
   const draft = (await db.query<{ version: number }>("SELECT max(version)::int version FROM photo_profiles WHERE status = 'draft'"))[0]?.version;
   const run = Object.keys(SHADOW_STYLES).indexOf(style) + 1;

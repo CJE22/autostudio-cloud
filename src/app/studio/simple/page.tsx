@@ -11,7 +11,9 @@ export const dynamic = "force-dynamic";
 
 const BASIS_TEXT: Record<string, string> = { own_photos: "My own photos", dealer_written_permission: "Dealer gave written permission",
   dealer_provided_folder: "Dealer provided the folder", test_image: "Licensed test image" };
-const UNSURE = 0.3; // Photoroom's own guidance: 0-0.3 confident, 0.6-1 unsure
+// Photoroom: 0-0.3 confident, 0.6-1 unsure. On our 31 reviewed exteriors 0.15 separated real outline problems best
+// (5 of 9 found, 1 of 22 false); provisional until confirmed on the independent validation batches.
+const UNSURE = 0.15;
 
 /** Simple Production Mode: import a gallery, choose a background, process with Photoroom, review, download. */
 export default async function SimplePage({ searchParams }: { searchParams: Promise<{ tag?: string }> }) {
@@ -66,7 +68,7 @@ export default async function SimplePage({ searchParams }: { searchParams: Promi
             const unc = r.uncertainty !== null ? Number(r.uncertainty) : null;
             const warn = [
               ...(r.sandbox ? ["test result (watermarked): judge it, it can never be delivered"] : []),
-              ...(unc !== null && unc > UNSURE ? [`Photoroom was unsure of the outline (${unc.toFixed(2)})`] : []),
+              ...(unc !== null && unc >= 0 && unc > UNSURE ? [`Photoroom was unsure of the outline (${unc.toFixed(2)})`] : []),
               ...((r.rf_flags ?? []).length ? ["the independent outline check disagrees with Photoroom"] : []),
               ...((r.checks?.flags ?? []).filter((f) => f.severity === "critical" && f.code !== "sandbox_watermark").map((f) => f.label ?? f.code)),
             ];

@@ -857,3 +857,14 @@ export async function simpleUseOriginal(form: FormData) {
   await audit("simple.use_original", photoId, {});
   revalidatePath("/studio/simple"); if (/^gallery:[a-z0-9-]+$/.test(tag)) redirect(`/studio/simple?tag=${encodeURIComponent(tag)}`);
 }
+
+/** Comparison ($0, local): the Photoroom-only result for every exterior that already has a stored Photoroom response. */
+export async function makeNativeForAll() {
+  const d = await db();
+  const rows = await d.query<{ photo_id: string; id: string; batch: string | null }>(`SELECT DISTINCT ON (v.photo_id) v.photo_id, v.id, v.params->>'batchId' batch FROM photo_versions v
+    JOIN photos p ON p.id = v.photo_id WHERE v.provider LIKE 'photoroom-%-hd-shadow-padded' AND p.shot_type IN ('exterior', 'mixed')
+      AND NOT EXISTS (SELECT 1 FROM photo_versions n WHERE n.photo_id = v.photo_id AND n.provider = 'photoroom-native') ORDER BY v.photo_id, v.created_at DESC`);
+  for (const r of rows) await enqueue(d, "photo.native_compose", { batchId: r.batch, photoId: r.photo_id, padId: r.id }, { key: `native_compose:all:${r.photo_id}`, maxAttempts: 2, priority: 2 });
+  await audit("native.compose_all", "all", { photos: rows.length });
+  redirect("/studio/report");
+}

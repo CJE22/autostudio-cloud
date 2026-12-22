@@ -1920,14 +1920,30 @@ export async function composeOnProvided({ originalPath, maskPath, providedPath, 
   return { file, W, H, frame, flags, verdict: "flagged", preservation: { vehiclePixels: geo.solidPixels, inFrame, preserved, changed: 0 }, ms: Date.now() - t0 };
 }
 
-/** Photoroom-native result (Simple Production Mode): Photoroom's HD cutout and AI shadow exactly as returned, placed
- *  over a plain colour or a background image (cover), the way Photoroom's own background option composites it.
- *  No AutoStudio correction, vehicle pixels are Photoroom's. Returns the frame of the original inside the result. */
-export async function compositeNative({ paddedPath, originalPath, padding, outFile, color = "#eeeeee", imagePath = null }) {
-  const pm = await sharp(paddedPath).metadata(), om = await sharp(originalPath).rotate().metadata();
-  const W = pm.width, H = pm.height;
-  const base = imagePath && fs.existsSync(imagePath) ? sharp(imagePath).rotate().resize(W, H, { fit: "cover" }) : sharp({ create: { width: W, height: H, channels: 3, background: color } });
-  await base.composite([{ input: paddedPath }]).flatten({ background: color }).jpeg({ quality: 92, chromaSubsampling: "4:4:4" }).toFile(outFile);
-  const pl = paddedPlacement(om.width, om.height, W, H, Number(padding) || 0);
-  return { frame: { ox: -pl.ox / pl.scale, oy: -pl.oy / pl.scale, W: W / pl.scale, H: H / pl.scale }, size: { W, H } };
+/** Photoroom-native result (Simple Production Mode): Photoroom's HD cutout and AI shadow exactly as returned,
+ *  positioned the way Photoroom's own options do it (subject box centred, 10% padding, 4:3, no upscaling) over a
+ *  plain colour, as Photoroom's background.color option composites it. No AutoStudio correction: the vehicle pixels
+ *  are Photoroom's (only resized). Returns where the original sits inside the result (for the before/after slider). */
+export async function compositeNative({ paddedPath, originalPath, padding, outFile, color = "#eeeeee", pad = 0.1, aspect = 4 / 3 }) {
+  const om = await sharp(originalPath).rotate().metadata();
+  const { data, info } = await sharp(paddedPath).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const W = info.width, H = info.height;
+  // subject box = solid cutout pixels (Photoroom's subjectBox ignores the faint shadow)
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (data[(y * W + x) * 4 + 3] >= 200) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) { x0 = 0; y0 = 0; x1 = W - 1; y1 = H - 1; }
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+  const outW = Math.min(om.width, 2400), outH = Math.round(outW / aspect);
+  const s = Math.min((outW * (1 - 2 * pad)) / bw, (outH * (1 - 2 * pad)) / bh, outW / W * 4); // never more than the source allows
+  const sw = Math.round(W * s), sh = Math.round(H * s);
+  const left = Math.round(outW / 2 - (x0 + bw / 2) * s), top = Math.round(outH / 2 - (y0 + bh / 2) * s);
+  const scaled = await sharp(paddedPath).resize(sw, sh).png().toBuffer();
+  // place the scaled canvas, cropping whatever falls outside the output
+  const cl = Math.max(0, -left), ct = Math.max(0, -top), cw = Math.min(sw - cl, outW - Math.max(0, left)), ch = Math.min(sh - ct, outH - Math.max(0, top));
+  const piece = await sharp(scaled).extract({ left: cl, top: ct, width: cw, height: ch }).png().toBuffer();
+  await sharp({ create: { width: outW, height: outH, channels: 3, background: color } })
+    .composite([{ input: piece, left: Math.max(0, left), top: Math.max(0, top) }]).jpeg({ quality: 92, chromaSubsampling: "4:4:4" }).toFile(outFile);
+  // original inside the padded canvas (1:1 request), then inside the output
+  const pl = paddedPlacement(om.width, om.height, W, H, Number(padding) || 0), k = s * pl.scale;
+  return { frame: { ox: -(left + pl.ox * s) / k, oy: -(top + pl.oy * s) / k, W: outW / k, H: outH / k }, size: { W: outW, H: outH } };
 }

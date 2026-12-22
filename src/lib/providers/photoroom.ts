@@ -158,7 +158,7 @@ export const ENVIRONMENTS: Record<string, { label: string; prompt: string; seed:
 /** SANDBOX padded request: HD background removal + Photoroom AI shadow (chosen style), photo at 1:1 on a larger canvas.
  *  background: none (transparent PNG), a flat colour, or an AI environment preset. Watermarked, free, test only. */
 export async function sandboxPadded(f: typeof fetch, image: Buffer, filename: string, dims: { width: number; height: number },
-  o: { shadowStyle: string; color?: string; environment?: string }): Promise<{ png: Buffer; padding: number }> {
+  o: { shadowStyle: string; color?: string; environment?: string }): Promise<{ png: Buffer; padding: number; uncertainty: number | null }> {
   const g = paddedGeometry(dims.width, dims.height), p = g.padding;
   const form = new FormData();
   form.append("imageFile", new Blob([new Uint8Array(await forPadded(image, dims))]), filename);
@@ -178,7 +178,9 @@ export async function sandboxPadded(f: typeof fetch, image: Buffer, filename: st
   }
   for (const [k, v] of Object.entries(fields)) form.append(k, v);
   const res = await post(f, editUrl(), form, headers);
-  return { png: Buffer.from(await res.arrayBuffer()), padding: p };
+  // Photoroom's own cutout confidence (0 confident ... 1 unsure, -1 unavailable), when the edit endpoint sends it
+  const u = res.headers.get("x-uncertainty-score");
+  return { png: Buffer.from(await res.arrayBuffer()), padding: p, uncertainty: u === null || u === "" ? null : Number(u) };
 }
 
 // ------------------------------------------------------------------------------------------- interiors

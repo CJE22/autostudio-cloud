@@ -2,7 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { FLAWS } from "@/lib/photo/flaws";
 import { Badge, Card, Empty, Page } from "../../ui";
-import { resumeMixedViews, resumeThrottled, rebuildAllExteriors, runIndependentChecks, importAutoLearn, changeRuleStatus, downloadModelFiles, rebuildEnvironments, resumeUnreachable } from "../actions";
+import { resumeMixedViews, resumeThrottled, rebuildAllExteriors, runIndependentChecks, importAutoLearn, changeRuleStatus, downloadModelFiles, makeNativeForAll, rebuildEnvironments, resumeUnreachable } from "../actions";
 
 export default async function Report() {
   const d = await db();
@@ -46,6 +46,7 @@ export default async function Report() {
         <Card title="Review">
         <p className="small">{queue.length} result(s) waiting for your decision, ordered so likely genuine problems come first ({queue.filter((q) => q.rank >= 3).length} where the independent outline check disagrees).
           {queue[0] && <> <a href={`/studio/photos/${queue[0].photo_id}?queue=1`}><b>Start reviewing</b></a> (each decision opens the next photo).</>}</p>
+        <form action={makeNativeForAll} style={{ marginTop: 6 }}><button>Make Photoroom-only results for comparison ($0, from stored responses)</button></form>
         <p className="small muted">Measured review time: {rt.reviews ? `${rt.reviews} decisions · median ${rt.medianSecondsNormal ?? "-"} s without findings, ${rt.medianSecondsFlagged ?? "-"} s with findings, ${rt.medianSecondsWhenCorrectionNeeded ?? "-"} s when a correction was needed` + (rt.projectedHours ? ` · at this pace 1,000 photos take ${rt.projectedHours[1000]} h` : "") : "no timed decisions yet"}.</p>
       </Card>
       <Card title="Results"><div className="stat">{rows.length}</div><p className="small muted">{ours.length} AutoStudio studio · {rows.length - ours.length} Photoroom comparison</p></Card>
