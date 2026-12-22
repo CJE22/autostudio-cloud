@@ -12,6 +12,8 @@ export const DEFAULT_RESEARCH = {
   discovery: false,            // ongoing nationwide discovery in the background
   regions_per_day: 3, sites_per_day: 25, refresh_days: 60, per_region: 15,
   states: [] as string[],      // empty = nationwide
+  generation: 0,               // authorization generation (see control.ts)
+  verify_plan: false,          // work through existing dealerships: Strong, Potential, then Awaiting verification
 };
 export type ResearchSettings = typeof DEFAULT_RESEARCH;
 
@@ -206,26 +208,24 @@ async function dailyCount(db: Db, kind: string): Promise<number> {
 }
 
 /** Called every few minutes by the business worker. Does nothing unless research is switched on in Settings. */
-export async function researchTick(db: Db) {
+export async function researchTick(db: Db, holder = "default") {
+  const { holdLease, nextToVerify, queueCheck } = await import("./control");
+  const out = { regions: 0, sites: 0, lease: false };
+  if (!(await holdLease(db, holder))) return out;   // another scheduler is active
+  out.lease = true;
   const s = await researchSettings(db);
   const { enqueue } = await import("@/lib/jobs/queue");
-  const out = { regions: 0, sites: 0 };
   if (s.discovery) {
     const left = s.regions_per_day - await dailyCount(db, "research.discover");
     if (left > 0) for (const region of await nextRegions(db, Math.min(left, 3), s.states)) {
-      await enqueue(db, "research.discover", { region, limit: s.per_region }, { key: `discover:${region}:${new Date().toISOString().slice(0, 10)}`, maxAttempts: 1, priority: 1 }); out.regions++;
+      await enqueue(db, "research.discover", { region, limit: s.per_region, gen: s.generation ?? 0 }, { key: `discover:${region}:${new Date().toISOString().slice(0, 10)}:g${s.generation ?? 0}`, maxAttempts: 1, priority: 1 }); out.regions++;
     }
   }
-  if (s.website_checks) {
+  if (s.website_checks && s.verify_plan) {
     const left = s.sites_per_day - await dailyCount(db, "research.check_site");
-    if (left > 0) {
-      // saved prospects first, then dealerships never checked (newly discovered), then the oldest information
-      const due = await db.query<{ id: string }>(
-        `SELECT id FROM dealerships WHERE website IS NOT NULL AND NOT is_test AND stage NOT IN ('rejected', 'lost')
-           AND (researched_at IS NULL OR researched_at < now() - make_interval(days => $1) OR (access_status IS NULL AND stage = 'discovered'))
-           AND COALESCE(access_status, '') NOT IN ('blocked_terms', 'blocked_robots')
-         ORDER BY (pipeline IS NOT NULL) DESC, (access_status IS NULL) DESC, researched_at NULLS FIRST LIMIT $2`, [s.refresh_days, Math.min(left, 5)]);
-      for (const r of due) { await enqueue(db, "research.check_site", { id: r.id }, { key: `check:${r.id}:${new Date().toISOString().slice(0, 10)}`, maxAttempts: 1, priority: 1 }); out.sites++; }
+    const queued = Number((await db.query<{ n: number }>("SELECT count(*)::int n FROM jobs WHERE kind = 'research.check_site' AND status IN ('queued', 'running')"))[0].n);
+    if (left > 0 && queued < 3) for (const id of await nextToVerify(db, Math.min(left, 5))) {
+      if ((await queueCheck(db, id, { batch: `plan-${new Date().toISOString().slice(0, 10)}` })) === "queued") out.sites++;
     }
   }
   return out;

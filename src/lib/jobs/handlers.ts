@@ -58,16 +58,18 @@ export const HANDLERS: Record<string, Handler> = {
 
   /** One region of nationwide discovery (OpenStreetMap, free). Only queued when ongoing discovery is switched on. */
   async "research.discover"({ db, job, fetch: f }) {
-    const { discoverRegion, researchSettings } = await import("@/lib/research");
-    if (!(await researchSettings(db)).discovery && !job.payload.manual) return { skipped: "discovery is switched off" };
+    const { discoverRegion } = await import("@/lib/research");
+    const { jobAuthorized } = await import("@/lib/research/control");
+    const why = await jobAuthorized(db, "research.discover", job.payload); if (why) return { skipped: why };
     const r = await discoverRegion(db, String(job.payload.region), f, Number(job.payload.limit ?? 15));
     return { ...r, added: r.added.length };
   },
 
   /** Website check of one dealership (robots.txt and terms first). Only runs when website checks are switched on. */
   async "research.check_site"({ db, job, fetch: f }) {
-    const { verifyDealer, researchSettings } = await import("@/lib/research");
-    if (!(await researchSettings(db)).website_checks) return { skipped: "website checks are switched off" };
+    const { verifyDealer } = await import("@/lib/research");
+    const { jobAuthorized } = await import("@/lib/research/control");
+    const why = await jobAuthorized(db, "research.check_site", job.payload); if (why) return { skipped: why };
     const { localConvertedModel } = await import("@/lib/photo/independent");
     return verifyDealer(db, String(job.payload.id), f, { modelPath: localConvertedModel(), batch: job.payload.batch ? String(job.payload.batch) : undefined });
   },

@@ -288,28 +288,24 @@ async function prepareProspect(d: Awaited<ReturnType<typeof db>>, id: string) {
   const open = await d.query("SELECT 1 FROM tasks WHERE dealership_id = $1 AND done_at IS NULL", [id]);
   if (!open.length) await d.query("INSERT INTO tasks (dealership_id, title, due_at) VALUES ($1, $2, now())", [id, x.phone ? `Call ${x.name} (script on the prospect page)` : `Find a phone number for ${x.name}`]);
   if (x.phone && x.pipeline === "new") await d.query("UPDATE dealerships SET pipeline = 'ready' WHERE id = $1", [id]);
-  const { researchSettings } = await import("@/lib/research");
-  const s = await researchSettings(d);
-  if (s.website_checks && x.website && !x.is_test && (!x.researched_at || Date.now() - new Date(x.researched_at).getTime() > s.refresh_days * 86400_000))
-    await enqueue(d, "research.check_site", { id }, { key: `check:${id}:${new Date().toISOString().slice(0, 10)}`, maxAttempts: 1, priority: 5 });
+  if (x.website && !x.is_test) { const { queueCheck } = await import("@/lib/research/control"); await queueCheck(d, id, { priority: 5 }); }
 }
 
 /** Research preferences: website checks and ongoing discovery are both off until you switch them on. */
 export async function saveResearchPrefs(form: FormData) {
   const { researchSettings } = await import("@/lib/research");
+  const { setResearch } = await import("@/lib/research/control");
   const { STATES } = await import("@/lib/research/regions");
   const d = await db();
-  const s = await researchSettings(d);
-  s.website_checks = form.get("website_checks") === "on";
-  s.discovery = form.get("discovery") === "on";
-  const num = (k: string, lo: number, hi: number, cur: number) => { const v = Number(form.get(k)); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : cur; };
-  s.regions_per_day = num("regions_per_day", 0, 20, s.regions_per_day);
-  s.sites_per_day = num("sites_per_day", 0, 200, s.sites_per_day);
-  s.refresh_days = num("refresh_days", 7, 365, s.refresh_days);
-  s.per_region = num("per_region", 1, 50, s.per_region);
-  s.states = String(form.get("states") ?? "").toUpperCase().split(/[\s,]+/).filter((x) => STATES[x]);
-  await d.query("INSERT INTO app_settings (key, value) VALUES ('research', $1) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()", [JSON.stringify(s)]);
-  await audit("settings.research", "research", { website_checks: s.website_checks, discovery: s.discovery });
+  const cur = await researchSettings(d);
+  const num = (k: string, lo: number, hi: number, v: number) => { const x = Number(form.get(k)); return Number.isFinite(x) && form.has(k) ? Math.max(lo, Math.min(hi, Math.round(x))) : v; };
+  const s = await setResearch(d, {
+    website_checks: form.get("website_checks") === "on", discovery: form.get("discovery") === "on", verify_plan: form.get("verify_plan") === "on",
+    regions_per_day: num("regions_per_day", 0, 20, cur.regions_per_day), sites_per_day: num("sites_per_day", 0, 200, cur.sites_per_day),
+    refresh_days: num("refresh_days", 7, 365, cur.refresh_days), per_region: num("per_region", 1, 50, cur.per_region),
+    states: String(form.get("states") ?? "").toUpperCase().split(/[\s,]+/).filter((x) => STATES[x]),
+  });
+  await audit("settings.research", "research", { website_checks: s.website_checks, discovery: s.discovery, verify_plan: s.verify_plan, generation: s.generation });
   revalidatePath("/settings"); revalidatePath("/discover");
 }
 
@@ -317,38 +313,32 @@ export async function saveResearchPrefs(form: FormData) {
 export async function refreshDealer(form: FormData) {
   const id = String(form.get("id"));
   const d = await db();
-  const { researchSettings } = await import("@/lib/research");
-  if (!(await researchSettings(d)).website_checks) throw new Error("Website checks are switched off. Switch them on in Settings → Research first.");
-  await enqueue(d, "research.check_site", { id }, { key: `check:${id}:${Date.now()}`, maxAttempts: 1, priority: 6 });
+  const { queueCheck } = await import("@/lib/research/control");
+  const r = await queueCheck(d, id, { priority: 6, force: true, batch: `manual-${Date.now()}` });
+  if (r === "off") throw new Error("Website checks are switched off. Switch them on in Settings → Research first.");
   revalidatePath(`/prospects/${id}`);
 }
 
-/** Controlled website verification of existing dealerships (saved prospects first). Turns on website checks for
- *  the queued dealerships only: automatic daily checks stay at 0 and nationwide discovery stays off. */
-export async function startVerificationTest(form: FormData) {
-  const n = Math.max(1, Math.min(50, Number(form.get("n") ?? 20) || 20));
+/** Verifies existing dealerships in controlled daily batches: Strong, then Potential, then the most promising Awaiting
+ *  verification. Uses only existing records (nationwide discovery stays off); reuses anything verified in the last 30
+ *  days; one site at a time with the daily cap you set. Explicit: the form must say which plan it starts. */
+export async function startVerificationPlan(form: FormData) {
+  if (form.get("plan") !== "existing-dealerships") throw new Error("Unknown verification plan.");
+  const cap = Math.max(1, Math.min(150, Number(form.get("cap")) || 60));
   const d = await db();
-  const { researchSettings } = await import("@/lib/research");
-  const s = await researchSettings(d);
-  s.website_checks = true; s.discovery = false; s.sites_per_day = 0; s.regions_per_day = 0;
-  await d.query("INSERT INTO app_settings (key, value) VALUES ('research', $1) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()", [JSON.stringify(s)]);
-  const batch = `verification-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`;
-  const which = String(form.get("which") ?? "prospects");
-  const picks = which === "retry"
-    // allowed websites from earlier runs whose photos could not be measured (e.g. after a fix)
-    ? await d.query<{ id: string }>(`SELECT DISTINCT ON (c.dealership_id) c.dealership_id id FROM research_checks c JOIN dealerships x ON x.id = c.dealership_id
-        WHERE c.policy = 'allowed' AND NOT x.is_test AND COALESCE(x.photo_assessment->>'clutter_method', '') <> 'rfdetr-bg-v1' ORDER BY c.dealership_id LIMIT $1`, [n])
-    : which === "clean"
-    // calibration: dealerships the original AutoStudio measured as already on clean backgrounds
-    ? await d.query<{ id: string }>(`SELECT id FROM dealerships WHERE NOT is_test AND website IS NOT NULL AND access_status = 'allowed'
-        AND (photo_assessment->>'cluttered_fraction')::float <= 0.15 ORDER BY score DESC NULLS LAST LIMIT $1`, [n])
-    : await d.query<{ id: string }>(
-    `SELECT id FROM dealerships WHERE NOT is_test AND website IS NOT NULL AND COALESCE(access_status, '') NOT IN ('blocked_terms', 'blocked_robots')
-       AND NOT EXISTS (SELECT 1 FROM research_checks c WHERE c.dealership_id = dealerships.id AND c.started_at > now() - interval '1 day')
-     ORDER BY (pipeline IS NOT NULL AND pipeline NOT IN ('converted', 'not_interested')) DESC, (stage = 'qualified') DESC, score DESC NULLS LAST LIMIT $1`, [n]);
-  for (const p of picks) await enqueue(d, "research.check_site", { id: p.id, batch }, { key: `check:${p.id}:${batch}`, maxAttempts: 1, priority: 5 });
-  await audit("research.verification_test", batch, { dealerships: picks.length });
-  redirect(`/discover/verification?batch=${batch}`);
+  const { setResearch } = await import("@/lib/research/control");
+  const s = await setResearch(d, { website_checks: true, verify_plan: true, discovery: false, sites_per_day: cap });
+  await audit("research.verification_plan", "existing-dealerships", { cap, generation: s.generation });
+  redirect("/discover/verification");
+}
+
+/** Stops all website research at once: queued checks are cancelled and nothing new is requested. */
+export async function stopResearch() {
+  const d = await db();
+  const { setResearch } = await import("@/lib/research/control");
+  const s = await setResearch(d, { website_checks: false, verify_plan: false, discovery: false });
+  await audit("research.stop", "all", { generation: s.generation });
+  revalidatePath("/discover"); revalidatePath("/discover/verification"); revalidatePath("/settings");
 }
 
 /** Adds a dealership found anywhere (Google Maps, a dealer association list, a drive-by): duplicates are refused. */
@@ -422,4 +412,45 @@ export async function setVisualAssessment(form: FormData) {
   await d.query("INSERT INTO dealer_feedback (dealership_id, action, features, note) VALUES ($1, 'visual_check', $2, $3)", [id, JSON.stringify([`bg:${v}`]), v]);
   await audit("dealership.visual_check", id, { verdict: v });
   revalidatePath(`/prospects/${id}`); revalidatePath("/discover");
+}
+
+/** Visual Review decision: your photography judgement and save / maybe / pass, then straight to the next dealership. */
+export async function recordVisualReview(form: FormData) {
+  const id = String(form.get("id")); const decision = String(form.get("decision")); const cls = String(form.get("photo_class") ?? "");
+  if (!["save", "maybe", "pass"].includes(decision)) throw new Error("Choose save, maybe or pass.");
+  const photoClass = ["busy", "mixed", "professional", "unsuitable"].includes(cls) ? cls : null;
+  const opened = Number(form.get("opened_at")); const ms = Number.isFinite(opened) && opened > 0 ? Math.min(Date.now() - opened, 15 * 60_000) : null;
+  const shown = Number(form.get("photos_shown")) || 0;
+  const d = await db();
+  const [x] = await d.query<{ inventory_size: number | null; state: string | null; best: number | null; tags: string[] | null }>(
+    "SELECT inventory_size, state, (photo_assessment->'photo_source'->>'best_width')::int best, ARRAY(SELECT jsonb_array_elements_text(COALESCE(photo_assessment->'measured_tags', '[]'))) tags FROM dealerships WHERE id = $1", [id]);
+  if (!x) throw new Error("Dealership not found");
+  await d.tx(async (t) => {
+    await t.query("INSERT INTO visual_reviews (dealership_id, decision, photo_class, photos_shown, ms) VALUES ($1, $2, $3, $4, $5)", [id, decision, photoClass, shown, ms]);
+    if (photoClass) {
+      const frac = { busy: 1, mixed: 0.5, professional: 0, unsuitable: null }[photoClass];
+      await t.query(`UPDATE dealerships SET research = CASE WHEN photo_assessment IS NOT NULL AND NOT (research ? 'previous_assessment') THEN research || jsonb_build_object('previous_assessment', photo_assessment) ELSE research END,
+          photo_assessment = COALESCE(photo_assessment, '{}'::jsonb) || jsonb_build_object('clutter_method', 'visual', 'visual_class', $2::text, 'cluttered_fraction', $3::float,
+            'studio_fraction', CASE WHEN $2 = 'professional' THEN 1 ELSE 0 END, 'vehicles_analyzed', $4::int, 'visual_checked_at', now()::text,
+            'evidence', jsonb_build_array('Your visual review: ' || $5::text),
+            'measured_tags', CASE WHEN $2 IN ('busy', 'mixed') THEN '["cluttered_background"]'::jsonb ELSE '[]'::jsonb END), updated_at = now() WHERE id = $1`,
+        [id, photoClass, frac, shown, { busy: "busy or distracting backgrounds", mixed: "mixed photography", professional: "already professional", unsuitable: "unsuitable original photos" }[photoClass]]);
+    }
+    const inv = x.inventory_size == null ? null : x.inventory_size < 20 ? "<20" : x.inventory_size < 40 ? "20-39" : x.inventory_size <= 100 ? "40-100" : x.inventory_size <= 150 ? "101-150" : ">150";
+    const features = [inv && `inv:${inv}`, photoClass && `bg:${photoClass}`, x.best && `res:${x.best >= 1000 ? "large" : x.best >= 700 ? "standard" : "small"}`, x.state && `state:${x.state}`, ...(x.tags ?? []).map((g) => `tag:${g}`)].filter(Boolean);
+    await t.query("INSERT INTO dealer_feedback (dealership_id, action, features, note) VALUES ($1, $2, $3, 'visual review')", [id, `review_${decision}`, JSON.stringify(features)]);
+    if (decision === "pass") {
+      await t.query("UPDATE dealerships SET stage = 'rejected', updated_at = now() WHERE id = $1 AND stage IN ('discovered', 'qualified')", [id]);
+      await t.query("INSERT INTO dealership_decisions (dealership_id, decision, reason) VALUES ($1, 'rejected', $2)", [id, `visual review${photoClass ? `: ${photoClass}` : ""}`]);
+    }
+    if (decision === "save") {
+      await t.query("UPDATE dealerships SET stage = 'saved', pipeline = COALESCE(pipeline, 'new'), updated_at = now() WHERE id = $1", [id]);
+      await t.query("INSERT INTO dealership_decisions (dealership_id, decision, reason) VALUES ($1, 'saved', $2)", [id, `visual review${photoClass ? `: ${photoClass}` : ""}`]);
+    }
+  });
+  if (decision === "save") await prepareProspect(d, id);
+  await audit("dealership.visual_review", id, { decision, photoClass, ms });
+  const tier = String(form.get("tier") ?? ""); const maybe = form.get("maybe") === "1";
+  revalidatePath("/discover"); revalidatePath("/prospects");
+  redirect(`/discover/review?${new URLSearchParams({ ...(tier ? { tier } : {}), ...(maybe ? { maybe: "1" } : {}) })}`);
 }

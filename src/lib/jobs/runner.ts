@@ -96,7 +96,7 @@ export function startRunner(db: Db, opts: { idleMs?: number } = {}): { stop: () 
       try { worked = await runOnce(db, `${worker}:business`, fetch, BUSINESS_KINDS); } catch (e) { console.error("[jobs:business]", e instanceof Error ? e.message : e); }
       if (Date.now() - lastTick > 5 * 60_000) {
         lastTick = Date.now();
-        try { const { researchTick } = await import("@/lib/research"); await researchTick(db); } catch (e) { console.error("[research]", e instanceof Error ? e.message : e); }
+        try { const { researchTick } = await import("@/lib/research"); await researchTick(db, `${worker}:${process.pid}`); } catch (e) { console.error("[research]", e instanceof Error ? e.message : e); }
       }
       await new Promise((r) => setTimeout(r, worked ? 50 : opts.idleMs ?? 1500));
     }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { ACCESS_LABELS, discoverList, inventoryKind, TAG_LABELS, TIERS, tierWhy, type DiscoverFilters, type DiscoverRow } from "@/lib/discover";
-import { addDealershipManually, decideDealership, startVerificationTest } from "../actions";
+import { addDealershipManually, decideDealership, startVerificationPlan, stopResearch } from "../actions";
 import { researchSettings } from "@/lib/research";
 import { Badge, Card, Empty, Page } from "../ui";
 
@@ -23,6 +23,11 @@ export default async function Discover({ searchParams }: { searchParams: Promise
   const d = await db();
   const { rows, tierCounts, total, page, pages, states, liked } = await discoverList(d, f);
   const rs = await researchSettings(d);
+  const stages = Object.fromEntries((await d.query<{ k: string; n: number }>(
+    `SELECT CASE WHEN stage IN ('discovered', 'qualified') THEN 'open' WHEN stage = 'rejected' THEN 'passed' WHEN stage IN ('lost') THEN 'not_interested'
+       WHEN stage = 'client' THEN 'client' ELSE 'saved' END k, count(*)::int n FROM dealerships WHERE NOT is_test GROUP BY 1`)).map((r) => [r.k, Number(r.n)])) as Record<string, number>;
+  const { reviewQueue } = await import("@/lib/visual-review");
+  const rq = await reviewQueue(d, {});
   const tierLabel = Object.fromEntries(TIERS.map(([k, l]) => [k, l]));
   const qs = (extra: Record<string, string>) => "?" + new URLSearchParams(Object.entries({ ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)), ...extra }).filter(([, v]) => v) as [string, string][]).toString();
   return (
@@ -32,6 +37,11 @@ export default async function Discover({ searchParams }: { searchParams: Promise
         {TIERS.map(([k, l, help]) => <Link key={k} href={qs({ tier: k, page: "" })} className={f.tier === k ? "active" : ""} title={help}>{l} ({tierCounts[k] ?? 0})</Link>)}
       </div>
       {f.tier && <p className="small muted">{TIERS.find(([k]) => k === f.tier)?.[2]}</p>}
+      <Card>
+        <div className="spread"><div><b>Visual review</b> <span className="small muted">{rq.remaining} dealerships ready (best researched first) · {rq.waiting} waiting for website verification</span></div>
+          <Link className="btn primary" href="/discover/review">Start visual review</Link></div>
+        <p className="small muted">All {Object.values(stages).reduce((a, b) => a + b, 0)} dealerships: {stages.open ?? 0} not yet decided (the tabs above) · {stages.saved ?? 0} saved as prospects · {stages.not_interested ?? 0} not interested · {stages.passed ?? 0} passed · {stages.client ?? 0} clients.</p>
+      </Card>
       <Card>
         <form className="filters" method="get">
           {f.tier && <input type="hidden" name="tier" value={f.tier} />}
@@ -86,11 +96,13 @@ export default async function Discover({ searchParams }: { searchParams: Promise
         {pages > 1 && <p className="row small" style={{ marginTop: 12 }}>{page > 1 && <Link href={qs({ page: String(page - 1) })}>← Previous</Link>} {page < pages && <Link href={qs({ page: String(page + 1) })}>Next →</Link>}</p>}
       </Card>
       <div className="grid two" style={{ marginTop: 14 }}>
-        <Card title="Verify dealership websites">
-          <p className="small">Checks each dealership&apos;s own website for current contact details, inventory and listing photos. Respects robots.txt and terms of use; never bypasses a block. Photos are measured on this PC only. $0.</p>
-          <form action={startVerificationTest} className="row"><select name="n" defaultValue="20"><option value="10">10 dealerships</option><option value="20">20 dealerships</option><option value="50">50 dealerships</option></select>
-            <button className="primary">Verify (saved prospects first)</button> <Link href="/discover/verification" className="small">Results →</Link></form>
-          <p className="small muted">Website checks: {rs.website_checks ? "on" : "off"} · automatic nationwide discovery: {rs.discovery ? "on" : "off"}.</p>
+        <Card title="Website verification">
+          <p className="small">Checks existing dealerships&apos; own websites for current contact details, inventory and listing photos, so the visual review has what it needs. Strong first, then Potential, then the most promising Awaiting verification. Anything verified in the last 30 days is reused. Respects robots.txt and terms; never bypasses a block. $0.</p>
+          {rs.website_checks && rs.verify_plan
+            ? <div className="row"><Badge tone="info">running · up to {rs.sites_per_day} sites a day</Badge><form action={stopResearch}><button>Stop all website research</button></form><Link href="/discover/verification" className="small">Results →</Link></div>
+            : <form action={startVerificationPlan} className="row"><input type="hidden" name="plan" value="existing-dealerships" /><select name="cap" defaultValue="60"><option value="30">30 a day</option><option value="60">60 a day</option><option value="100">100 a day</option></select>
+                <button className="primary">Verify existing dealerships</button> <Link href="/discover/verification" className="small">Results →</Link></form>}
+          <p className="small muted">Automatic nationwide discovery: {rs.discovery ? "on" : "off"}.</p>
         </Card>
         <Card title="Add a dealership you found">
           <form action={addDealershipManually} className="stack">
