@@ -10,8 +10,9 @@ import { Badge, Card, Empty, Page, usd } from "../../ui";
 type X = Record<string, unknown>;
 const SCOPES: Record<string, string> = { photos: "Use their photos", automated_access: "Automated website access", external_ai: "Send photos to Photoroom", branding: "Use their branding", ongoing: "Ongoing inventory", publishing: "Publish results" };
 
-export default async function Prospect({ params }: { params: Promise<{ id: string }> }) {
+export default async function Prospect({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ duplicate?: string }> }) {
   const { id } = await params;
+  const { duplicate } = await searchParams;
   const d = await db();
   const p = await prospectProfile(d, id);
   if (!p) notFound();
@@ -32,6 +33,8 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
   return (
     <Page title={x.name} sub={[x.city, x.state].filter(Boolean).join(", ") || "Location unknown"}>
       <p className="small"><Link href="/prospects">← Prospects</Link> · <Link href="/discover">Discover</Link></p>
+      {x.is_test ? <p className="small"><Badge tone="warn">TEST RECORD</Badge> Simulated data for checking the workflow. Kept out of your real lists and figures.</p> : null}
+      {duplicate && <p className="small"><Badge tone="info">already here</Badge> This dealership was already in AutoStudio, so no duplicate was added.</p>}
       <Card title="Sales pipeline">
         {step ? (
           <div className="row">{PIPELINE.map(([k, l]) => (

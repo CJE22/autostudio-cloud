@@ -14,6 +14,6 @@ export async function simpleGallery(d: Db, tag: string): Promise<SimpleRow[]> {
         (SELECT pv.params->>'uncertainty' FROM photo_versions pv WHERE pv.photo_id = p.id AND pv.provider LIKE 'photoroom-%-hd-shadow-padded' AND pv.params ? 'uncertainty' ORDER BY pv.created_at DESC LIMIT 1)) uncertainty,
       (SELECT c.flags FROM outline_checks c WHERE c.photo_id = p.id AND c.model = 'rfdetr-seg-medium') rf_flags
     FROM photos p LEFT JOIN LATERAL (SELECT id, path, provider, sandbox, checks FROM photo_versions
-      WHERE photo_id = p.id AND provider IN ('photoroom-native', 'hybrid-photoroom-shadow', 'original-unchanged') ORDER BY created_at DESC LIMIT 1) v ON true
+      WHERE photo_id = p.id AND provider IN ('photoroom-native', 'hybrid-photoroom-shadow', 'original-unchanged', 'simulated') ORDER BY created_at DESC LIMIT 1) v ON true
     WHERE $1 = ANY(p.tags) ORDER BY p.original_name`, [tag]);
 }

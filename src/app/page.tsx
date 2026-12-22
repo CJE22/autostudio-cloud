@@ -16,20 +16,20 @@ export default async function Home() {
   return (
     <Page title="Home" sub="What needs your attention today.">
       <div className="row" style={{ marginBottom: 14 }}>
-        <Link className="btn primary" href="/discover?status=qualified">Find dealerships</Link>
+        <Link className="btn primary" href="/discover?tier=strong">Find dealerships</Link>
         <Link className="btn" href="/prospects?step=new">Contact prospects</Link>
         <Link className="btn" href="/studio/simple">Import a gallery</Link>
         <Link className="btn" href="/studio/simple#review">Review photographs</Link>
       </div>
       {problems.length > 0 && <Card title="Needs attention"><ul className="plain">{problems.slice(0, 6).map((p) => <li key={p.text}><Badge tone="bad">!</Badge> <Link href={p.href}>{p.text}</Link></li>)}</ul></Card>}
       <div className="grid">
-        <Card title="New qualified dealerships" right={<Link href="/discover?status=qualified">Discover →</Link>}>
+        <Card title="Strong opportunities to review" right={<Link href="/discover?tier=strong">Discover →</Link>}>
           <div className="stat">{h.qualifiedCount}</div>
           {h.opportunities.length ? (
             <ul className="plain">{h.opportunities.map((o) => (
               <li key={o.id} className="spread"><Link href={`/prospects/${o.id}`}>{o.name}<span className="muted small"> · {[o.city, o.state].filter(Boolean).join(", ")}</span></Link>
                 {o.score !== null && <Badge tone="info">{o.score}</Badge>}</li>))}</ul>
-          ) : <Empty>No qualified dealerships yet. Import your research from the original AutoStudio in Settings.</Empty>}
+          ) : <Empty>No strong opportunities waiting. Verify more dealerships' websites in Discover.</Empty>}
         </Card>
 
         <Card title="Prospects" right={<Link href="/prospects">Prospects →</Link>}>

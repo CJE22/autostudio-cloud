@@ -88,10 +88,35 @@ export async function discoverRegion(db: Db, region: string, f: Http = fetch, li
 }
 
 // ------------------------------------------------------------------ website check of one dealership
+const SNAP = `SELECT name, website, phone, phone_verified, email, inventory_size, inventory_source, access_status, score, stage,
+  (photo_assessment->>'cluttered_fraction')::float cluttered, (photo_assessment->>'studio_fraction')::float studio, (photo_assessment->>'vehicles_analyzed')::int analyzed,
+  (photo_assessment->'photo_source'->>'best_width')::int best_width, photo_assessment->'measured_tags' tags, photo_assessment->>'clutter_method' method
+  FROM dealerships WHERE id = $1`;
+
+/** Website check with a verification record: what was known before, what the website shows now, what changed, time taken. */
+export async function verifyDealer(db: Db, id: string, f: Http = fetch, opts: { modelPath?: string | null; maxVehicles?: number; batch?: string } = {}) {
+  const before = (await db.query<Record<string, unknown>>(SNAP, [id]))[0] ?? null;
+  const t = Date.now();
+  try {
+    const r = await checkSite(db, id, f, opts);
+    const after = (await db.query<Record<string, unknown>>(SNAP, [id]))[0] ?? null;
+    const changes: Record<string, { before: unknown; after: unknown }> = {};
+    for (const k of Object.keys(after ?? {})) if (JSON.stringify(before?.[k] ?? null) !== JSON.stringify(after?.[k] ?? null)) changes[k] = { before: before?.[k] ?? null, after: after?.[k] ?? null };
+    const notes = ((await db.query<{ n: unknown }>("SELECT access_evidence->'notes' n FROM dealerships WHERE id = $1", [id]))[0]?.n) ?? [];
+    await db.query("INSERT INTO research_checks (dealership_id, batch, ms, requests, policy, before, after, changes, notes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+      [id, opts.batch ?? null, Date.now() - t, "requests" in r ? r.requests : 0, "policy" in r ? r.policy : null, JSON.stringify(before), JSON.stringify(after), JSON.stringify(changes), JSON.stringify(notes)]);
+    return { ...r, ms: Date.now() - t, changed: Object.keys(changes) };
+  } catch (e) {
+    await db.query("INSERT INTO research_checks (dealership_id, batch, ms, before, error) VALUES ($1, $2, $3, $4, $5)", [id, opts.batch ?? null, Date.now() - t, JSON.stringify(before), String(e).slice(0, 500)]);
+    throw e;
+  }
+}
+
 export async function checkSite(db: Db, id: string, f: Http = fetch, opts: { modelPath?: string | null; maxVehicles?: number } = {}) {
   const [d] = await db.query<{ id: string; website: string | null; phone: string | null; email: string | null; phones: Array<{ number: string; label: string | null; source_url: string | null }>;
-    emails: Array<{ email: string }>; sources: string[]; inventory_size: number | null; inventory_source: string | null }>("SELECT * FROM dealerships WHERE id = $1", [id]);
+    emails: Array<{ email: string }>; sources: string[]; inventory_size: number | null; inventory_source: string | null; is_test: boolean }>("SELECT * FROM dealerships WHERE id = $1", [id]);
   if (!d?.website) return { skipped: "no website" };
+  if (d.is_test) return { skipped: "test record: no website is contacted" };
   const s = new Site(d.website, await ua(db), f as typeof fetch);
   const { policy, home } = await checkPolicy(s);
   const contacts = { phones: [] as Array<{ number: string; label: string; source_url: string }>, emails: [] as Array<{ email: string; source_url: string }> };
@@ -138,6 +163,8 @@ export async function checkSite(db: Db, id: string, f: Http = fetch, opts: { mod
     await t.query(
       `UPDATE dealerships SET access_status = $2, access_evidence = $3, platform = COALESCE($4, platform), phones = $5, phone = COALESCE($6, phone), phone_verified = $7,
          email = $8, emails = CASE WHEN $9::jsonb = '[]'::jsonb THEN emails ELSE $9::jsonb END, inventory_size = COALESCE($10, inventory_size), inventory_source = COALESCE($11, inventory_source),
+         research = CASE WHEN $12::jsonb IS NOT NULL AND photo_assessment IS NOT NULL AND COALESCE(photo_assessment->>'clutter_method', '') <> 'rfdetr-bg-v1'
+           THEN research || jsonb_build_object('previous_assessment', photo_assessment) ELSE research END,
          photo_assessment = COALESCE($12::jsonb, photo_assessment), sources = $13, researched_at = now(), updated_at = now(),
          score = CASE WHEN $12::jsonb IS NULL AND photo_assessment IS NOT NULL THEN score ELSE $14 END,
          recommendation = CASE WHEN $12::jsonb IS NULL AND photo_assessment IS NOT NULL THEN recommendation ELSE $15::jsonb END,
@@ -176,7 +203,7 @@ export async function researchTick(db: Db) {
     if (left > 0) {
       // saved prospects first, then dealerships never checked (newly discovered), then the oldest information
       const due = await db.query<{ id: string }>(
-        `SELECT id FROM dealerships WHERE website IS NOT NULL AND stage NOT IN ('rejected', 'lost')
+        `SELECT id FROM dealerships WHERE website IS NOT NULL AND NOT is_test AND stage NOT IN ('rejected', 'lost')
            AND (researched_at IS NULL OR researched_at < now() - make_interval(days => $1) OR (access_status IS NULL AND stage = 'discovered'))
            AND COALESCE(access_status, '') NOT IN ('blocked_terms', 'blocked_robots')
          ORDER BY (pipeline IS NOT NULL) DESC, (access_status IS NULL) DESC, researched_at NULLS FIRST LIMIT $2`, [s.refresh_days, Math.min(left, 5)]);

@@ -66,10 +66,10 @@ export const HANDLERS: Record<string, Handler> = {
 
   /** Website check of one dealership (robots.txt and terms first). Only runs when website checks are switched on. */
   async "research.check_site"({ db, job, fetch: f }) {
-    const { checkSite, researchSettings } = await import("@/lib/research");
+    const { verifyDealer, researchSettings } = await import("@/lib/research");
     if (!(await researchSettings(db)).website_checks) return { skipped: "website checks are switched off" };
     const { localConvertedModel } = await import("@/lib/photo/independent");
-    return checkSite(db, String(job.payload.id), f, { modelPath: localConvertedModel() });
+    return verifyDealer(db, String(job.payload.id), f, { modelPath: localConvertedModel(), batch: job.payload.batch ? String(job.payload.batch) : undefined });
   },
 
   ...PHOTO_HANDLERS,

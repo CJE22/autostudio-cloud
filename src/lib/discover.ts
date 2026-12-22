@@ -4,8 +4,42 @@ import type { Db } from "@/lib/db";
 
 export const PAGE = 50;
 
+const NOT_CAR = "x.name ~* '(motorcycle|powersport|harley|camper|\\mrv\\M|marine|boat|trailer|golf cart)'";
+/** Factual opportunity tier from measured evidence only (never from personal preference). */
+export const TIER_SQL = `(CASE
+  WHEN ${NOT_CAR} OR x.access_status = 'inactive_website' OR (x.inventory_size IS NOT NULL AND x.inventory_size < 8)
+    OR ((x.photo_assessment->>'cluttered_fraction') IS NOT NULL AND ((x.photo_assessment->>'studio_fraction')::float >= 0.8 OR (x.photo_assessment->>'cluttered_fraction')::float < 0.25)) THEN 'low'
+  WHEN (x.photo_assessment->>'cluttered_fraction') IS NULL THEN 'awaiting'
+  WHEN ((x.photo_assessment->>'cluttered_fraction')::float >= 0.5 OR COALESCE(x.photo_assessment->'measured_tags', '[]') ? 'inconsistent_backgrounds')
+    AND (x.photo_assessment->'photo_source'->>'best_width')::int >= 1000 AND COALESCE(x.inventory_size, 0) >= 15 THEN 'strong'
+  ELSE 'potential' END)`;
+export const TIERS: Array<[string, string, string]> = [
+  ["strong", "Strong opportunity", "Measured busy or inconsistent backgrounds, large original photos (1000 px+) and at least 15 vehicles."],
+  ["potential", "Potential opportunity", "Measured problems, but photo size or inventory is unconfirmed or borderline."],
+  ["awaiting", "Awaiting verification", "Listing photos not measured yet. Nothing is assumed."],
+  ["low", "Low priority", "Already clean backgrounds, very small inventory, inactive website or not a car dealer."],
+];
+
+/** Plain explanation of a dealership's tier from its measured values. */
+export function tierWhy(r: { tier: string; cluttered: number | null; best_width: number | null; inventory_size: number | null; not_car: boolean; access_status: string | null; studio?: number | null }): string {
+  const bits: string[] = [];
+  if (r.tier === "low") {
+    if (r.not_car) bits.push("name suggests it may not sell cars");
+    if (r.access_status === "inactive_website") bits.push("website looks inactive");
+    if (r.inventory_size != null && r.inventory_size < 8) bits.push(`only ${r.inventory_size} vehicles`);
+    if (r.cluttered != null && r.cluttered < 0.25) bits.push("most backgrounds already clean");
+    if ((r.studio ?? 0) >= 0.8) bits.push("already on plain backgrounds");
+    return `Low priority: ${bits.join(", ") || "little to improve"}.`;
+  }
+  if (r.tier === "awaiting") return "Awaiting verification: listing photos haven't been measured, so the opportunity is unknown.";
+  bits.push(`${Math.round((r.cluttered ?? 0) * 100)}% of checked vehicles on busy backgrounds`);
+  bits.push(r.best_width ? `originals ${r.best_width} px${r.best_width >= 1000 ? " (strong before/after)" : " (smaller)"}` : "original size unknown");
+  bits.push(r.inventory_size != null ? `${r.inventory_size} vehicles` : "inventory unknown");
+  return `${r.tier === "strong" ? "Strong" : "Potential"}: ${bits.join(" · ")}.`;
+}
+
 export interface DiscoverFilters {
-  q?: string; state?: string; inv?: string; photo?: string; res?: string; access?: string; status?: string; sort?: string; page?: string;
+  q?: string; tier?: string; test?: string; state?: string; inv?: string; photo?: string; res?: string; access?: string; status?: string; sort?: string; page?: string;
 }
 
 export const INVENTORY_BUCKETS: Record<string, [number, number]> = {
@@ -65,6 +99,7 @@ function matchSql(w: Map<string, number>, params: unknown[]): string {
 export async function discoverList(db: Db, f: DiscoverFilters) {
   const params: unknown[] = []; const where: string[] = [];
   const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
+  where.push(f.test === "1" ? "x.is_test" : "NOT x.is_test");
   const status = f.status || "open";
   if (status === "open") where.push("x.stage IN ('discovered', 'qualified')");
   else if (status === "qualified") where.push("x.stage = 'qualified'");
@@ -85,11 +120,14 @@ export async function discoverList(db: Db, f: DiscoverFilters) {
   if (f.access === "allowed") where.push("x.access_status = 'allowed'");
   else if (f.access === "manual") where.push("x.access_status IN ('access_restricted', 'unknown') OR x.access_status IS NULL");
   else if (f.access === "blocked") where.push("x.access_status IN ('blocked_terms', 'blocked_robots', 'inactive_website', 'unreachable')");
+  const tierCounts = Object.fromEntries((await db.query<{ tier: string; n: number }>(
+    `SELECT ${TIER_SQL} tier, count(*)::int n FROM dealerships x ${where.length ? `WHERE ${where.join(" AND ")}` : ""} GROUP BY 1`, [...params])).map((r) => [r.tier, Number(r.n)])) as Record<string, number>;
+  if (f.tier && ["strong", "potential", "awaiting", "low"].includes(f.tier)) where.push(`${TIER_SQL} = ${p(f.tier)}`);
   const weights = await preferenceWeights(db);
   const filterParams = [...params];
   const match = matchSql(weights, params);
   const notCar = "(CASE WHEN x.name ~* '(motorcycle|powersport|harley|camper|\\mrv\\M|marine|boat|trailer|golf cart)' THEN 1 ELSE 0 END)";
-  const order = f.sort === "match" ? `${notCar}, (${match}) * 8 + COALESCE(x.score, 0) DESC, x.score DESC NULLS LAST` : f.sort === "newest" ? "x.created_at DESC" : f.sort === "inventory" ? "x.inventory_size DESC NULLS LAST" : "x.score DESC NULLS LAST, x.updated_at DESC";
+  const order = f.sort === "match" ? `${notCar}, (${match}) * 8 + COALESCE(x.score, 0) DESC, x.score DESC NULLS LAST` : f.sort === "newest" ? "x.created_at DESC" : f.sort === "inventory" ? "x.inventory_size DESC NULLS LAST" : `CASE ${TIER_SQL} WHEN 'strong' THEN 0 WHEN 'potential' THEN 1 WHEN 'awaiting' THEN 2 ELSE 3 END, x.score DESC NULLS LAST, x.updated_at DESC`;
   const page = Math.max(1, Number(f.page) || 1);
   const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const [rows, total, states] = await Promise.all([
@@ -98,20 +136,21 @@ export async function discoverList(db: Db, f: DiscoverFilters) {
          x.recommendation, x.access_status, x.researched_at, x.created_at, jsonb_array_length(x.sources) n_sources,
          x.photo_assessment->'measured_tags' tags, (x.photo_assessment->>'cluttered_fraction')::float cluttered,
          (x.photo_assessment->>'vehicles_analyzed')::int analyzed, ${width} best_width,
-         x.research->'photo_problem_tags' research_tags, ${match} match, x.name ~* '(motorcycle|powersport|harley|camper|\\mrv\\M|marine|boat|trailer|golf cart)' not_car
+         x.research->'photo_problem_tags' research_tags, ${match} match, ${NOT_CAR} not_car, ${TIER_SQL} tier,
+         (x.photo_assessment->>'studio_fraction')::float studio, x.is_test
        FROM dealerships x ${w} ORDER BY ${order} LIMIT ${PAGE} OFFSET ${(page - 1) * PAGE}`, params),
     db.query<{ n: number }>(`SELECT count(*)::int n FROM dealerships x ${w}`, filterParams),
     db.query<{ state: string; n: number }>("SELECT upper(state) state, count(*)::int n FROM dealerships WHERE state IS NOT NULL GROUP BY 1 ORDER BY 1"),
   ]);
   const liked = [...weights].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k]) => k);
-  return { rows, total: Number(total[0]?.n ?? 0), page, pages: Math.max(1, Math.ceil(Number(total[0]?.n ?? 0) / PAGE)), states, liked };
+  return { rows, tierCounts, total: Number(total[0]?.n ?? 0), page, pages: Math.max(1, Math.ceil(Number(total[0]?.n ?? 0) / PAGE)), states, liked };
 }
 
 export interface DiscoverRow {
   id: string; name: string; website: string | null; city: string | null; state: string | null; phone: string | null; phone_verified: boolean;
   email: string | null; inventory_size: number | null; inventory_source: string | null; score: number | null; stage: string;
   recommendation: { reasons?: string[] }; access_status: string | null; researched_at: string | null; created_at: string; n_sources: number;
-  tags: string[] | null; cluttered: number | null; analyzed: number | null; best_width: number | null; research_tags: string[] | null; match: number; not_car: boolean;
+  tags: string[] | null; cluttered: number | null; analyzed: number | null; best_width: number | null; research_tags: string[] | null; match: number; not_car: boolean; tier: string; studio: number | null; is_test: boolean;
 }
 
 /** "counted" when AutoStudio counted the listings itself, "estimate" when it came from research, null when unknown. */
@@ -142,12 +181,12 @@ export async function prospectProfile(db: Db, id: string) {
 
 export async function pipelineCounts(db: Db) {
   const r = await db.query<{ pipeline: string; n: number }>(
-    "SELECT pipeline, count(*)::int n FROM dealerships WHERE pipeline IS NOT NULL GROUP BY 1");
+    "SELECT pipeline, count(*)::int n FROM dealerships WHERE pipeline IS NOT NULL AND NOT is_test GROUP BY 1");
   return Object.fromEntries(r.map((x) => [x.pipeline, Number(x.n)])) as Record<string, number>;
 }
 
-export async function prospectList(db: Db, step?: string, q?: string) {
-  const params: unknown[] = []; const where = ["x.pipeline IS NOT NULL"];
+export async function prospectList(db: Db, step?: string, q?: string, test = false) {
+  const params: unknown[] = []; const where = ["x.pipeline IS NOT NULL", test ? "x.is_test" : "NOT x.is_test"];
   if (step) { params.push(step); where.push(`x.pipeline = $${params.length}`); }
   else where.push("x.pipeline NOT IN ('converted', 'not_interested')");
   if (q) { params.push(`%${q}%`); where.push(`(x.name ILIKE $${params.length} OR x.city ILIKE $${params.length})`); }

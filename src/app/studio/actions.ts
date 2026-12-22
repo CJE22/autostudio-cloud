@@ -877,13 +877,21 @@ export async function makeNativeForAll() {
  *  background. Prepares ONE batch; nothing is sent until you approve it on the batch page. */
 export async function processClientNew(form: FormData) {
   const clientId = String(form.get("client")); const d = await db();
-  const pref = (await d.query<{ preferences: { background?: string } }>("SELECT preferences FROM clients WHERE id = $1", [clientId]))[0]?.preferences ?? {};
-  const background = pref.background ?? "light_gray";
+  const cl = (await d.query<{ preferences: { background?: string }; is_test: boolean }>("SELECT c.preferences, x.is_test FROM clients c JOIN dealerships x ON x.id = c.dealership_id WHERE c.id = $1", [clientId]))[0];
+  const background = cl?.preferences?.background ?? "light_gray";
   const photos = await d.query<PhotoRow>(`SELECT * FROM photos p WHERE client_id = $1 AND shot_type = 'exterior'
       AND NOT EXISTS (SELECT 1 FROM photo_versions v WHERE v.photo_id = p.id AND (v.provider = 'photoroom-native' OR v.provider LIKE 'photoroom-%-padded' OR v.provider = 'original-unchanged'))
     ORDER BY created_at`, [clientId]);
   const ok: PhotoRow[] = []; for (const p of photos) if ((await eligible(d, "exterior", p)).ok) ok.push(p);
   if (!ok.length) throw new Error("No new exterior photos are waiting for this client (or their photo types still need confirming).");
+  if (cl?.is_test) {
+    // test client: simulated results only (no API call, stamped SIMULATED TEST)
+    const { simulateResult } = await import("@/lib/photo/simulate");
+    const { SIMPLE_BACKGROUNDS } = await import("@/lib/jobs/photo-handlers");
+    for (const p of ok) await simulateResult(d, p.id, (SIMPLE_BACKGROUNDS[background] ?? SIMPLE_BACKGROUNDS.light_gray).color, background);
+    await audit("client.simulated_processing", clientId, { photos: ok.length });
+    redirect(`/clients/${clientId}?simulated=${ok.length}`);
+  }
   const r = await d.query<{ id: string }>("INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id",
     [ok.map((p) => p.id), ["full_test", `native:${background}`], ok.length, photoroomIsSandbox()]);
   await audit("batch.prepared", clientId, { kind: "client_new", background, photos: ok.length });

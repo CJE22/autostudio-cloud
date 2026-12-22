@@ -277,15 +277,15 @@ export async function importFromOriginal() {
 /** Prepares a newly saved prospect: first call task, "Ready to contact" when a phone number is known, and a fresh
  *  website check when website checks are switched on and the information is missing or out of date. */
 async function prepareProspect(d: Awaited<ReturnType<typeof db>>, id: string) {
-  const [x] = await d.query<{ name: string; phone: string | null; pipeline: string | null; researched_at: string | null; website: string | null }>(
-    "SELECT name, phone, pipeline, researched_at, website FROM dealerships WHERE id = $1", [id]);
+  const [x] = await d.query<{ name: string; phone: string | null; pipeline: string | null; researched_at: string | null; website: string | null; is_test: boolean }>(
+    "SELECT name, phone, pipeline, researched_at, website, is_test FROM dealerships WHERE id = $1", [id]);
   if (!x) return;
   const open = await d.query("SELECT 1 FROM tasks WHERE dealership_id = $1 AND done_at IS NULL", [id]);
   if (!open.length) await d.query("INSERT INTO tasks (dealership_id, title, due_at) VALUES ($1, $2, now())", [id, x.phone ? `Call ${x.name} (script on the prospect page)` : `Find a phone number for ${x.name}`]);
   if (x.phone && x.pipeline === "new") await d.query("UPDATE dealerships SET pipeline = 'ready' WHERE id = $1", [id]);
   const { researchSettings } = await import("@/lib/research");
   const s = await researchSettings(d);
-  if (s.website_checks && x.website && (!x.researched_at || Date.now() - new Date(x.researched_at).getTime() > s.refresh_days * 86400_000))
+  if (s.website_checks && x.website && !x.is_test && (!x.researched_at || Date.now() - new Date(x.researched_at).getTime() > s.refresh_days * 86400_000))
     await enqueue(d, "research.check_site", { id }, { key: `check:${id}:${new Date().toISOString().slice(0, 10)}`, maxAttempts: 1, priority: 5 });
 }
 
@@ -316,4 +316,63 @@ export async function refreshDealer(form: FormData) {
   if (!(await researchSettings(d)).website_checks) throw new Error("Website checks are switched off. Switch them on in Settings → Research first.");
   await enqueue(d, "research.check_site", { id }, { key: `check:${id}:${Date.now()}`, maxAttempts: 1, priority: 6 });
   revalidatePath(`/prospects/${id}`);
+}
+
+/** Controlled website verification of existing dealerships (saved prospects first). Turns on website checks for
+ *  the queued dealerships only: automatic daily checks stay at 0 and nationwide discovery stays off. */
+export async function startVerificationTest(form: FormData) {
+  const n = Math.max(1, Math.min(50, Number(form.get("n") ?? 20) || 20));
+  const d = await db();
+  const { researchSettings } = await import("@/lib/research");
+  const s = await researchSettings(d);
+  s.website_checks = true; s.discovery = false; s.sites_per_day = 0; s.regions_per_day = 0;
+  await d.query("INSERT INTO app_settings (key, value) VALUES ('research', $1) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()", [JSON.stringify(s)]);
+  const batch = `verification-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`;
+  const picks = await d.query<{ id: string }>(
+    `SELECT id FROM dealerships WHERE NOT is_test AND website IS NOT NULL AND COALESCE(access_status, '') NOT IN ('blocked_terms', 'blocked_robots')
+       AND NOT EXISTS (SELECT 1 FROM research_checks c WHERE c.dealership_id = dealerships.id AND c.started_at > now() - interval '1 day')
+     ORDER BY (pipeline IS NOT NULL AND pipeline NOT IN ('converted', 'not_interested')) DESC, (stage = 'qualified') DESC, score DESC NULLS LAST LIMIT $1`, [n]);
+  for (const p of picks) await enqueue(d, "research.check_site", { id: p.id, batch }, { key: `check:${p.id}:${batch}`, maxAttempts: 1, priority: 5 });
+  await audit("research.verification_test", batch, { dealerships: picks.length });
+  redirect(`/discover/verification?batch=${batch}`);
+}
+
+/** Adds a dealership found anywhere (Google Maps, a dealer association list, a drive-by): duplicates are refused. */
+export async function addDealershipManually(form: FormData) {
+  const name = String(form.get("name") ?? "").trim().slice(0, 200);
+  const website = String(form.get("website") ?? "").trim().slice(0, 300);
+  if (!name || !website) throw new Error("Enter the dealership's name and website.");
+  const { normDomain } = await import("@/lib/research/osm");
+  const domain = normDomain(website);
+  if (!domain) throw new Error("That website address doesn't look right.");
+  const d = await db();
+  const city = String(form.get("city") ?? "").trim().slice(0, 100) || null, state = String(form.get("state") ?? "").trim().toUpperCase().slice(0, 2) || null;
+  const dup = await d.query<{ id: string }>("SELECT id FROM dealerships WHERE lower(domain) = $1 OR (lower(name) = lower($2) AND lower(COALESCE(city, '')) = lower(COALESCE($3, '')))", [domain, name, city]);
+  if (dup.length) redirect(`/prospects/${dup[0].id}?duplicate=1`);
+  const source = String(form.get("source") ?? "").trim().slice(0, 300);
+  const r = await d.query<{ id: string }>(
+    `INSERT INTO dealerships (name, website, domain, city, state, stage, sources, recommendation, added_by, notes)
+     VALUES ($1, $2, $3, $4, $5, 'discovered', $6, $7, 'manual', $8) RETURNING id`,
+    [name, /^https?:\/\//i.test(website) ? website : `https://${website}`, domain, city, state, JSON.stringify(source ? [source] : []),
+     JSON.stringify({ reasons: ["Added by you (not yet verified)"] }), source ? `Found via: ${source}` : null]);
+  await audit("dealership.add_manual", r[0].id, { domain });
+  redirect(`/prospects/${r[0].id}`);
+}
+
+/** Workflow test: a clearly marked TEST dealership with SIMULATED research (no website is contacted). It is kept out
+ *  of Discover, Prospects, Clients, Home and Business unless you choose to show test records. */
+export async function createTestDealership() {
+  const d = await db();
+  const n = Number((await d.query<{ n: number }>("SELECT count(*)::int n FROM dealerships WHERE is_test"))[0].n) + 1;
+  const r = await d.query<{ id: string }>(
+    `INSERT INTO dealerships (name, website, domain, city, state, phone, phone_verified, email, inventory_size, inventory_source, stage, score, is_test, added_by,
+       photo_assessment, recommendation, sources, access_status, researched_at, notes)
+     VALUES ($1, 'https://example.com', $2, 'Testville', 'NJ', '(555) 010-0100', false, 'test@example.com', 42, 'SIMULATED: no website was contacted', 'discovered', 80, true, 'test',
+       $3, $4, '[]', 'allowed', now(), 'TEST RECORD for checking the workflow. Simulated research; not a real dealership.') RETURNING id`,
+    [`TEST ${n} – Demo Motors`, `test-${n}.example.com`,
+     JSON.stringify({ vehicles_analyzed: 6, cluttered_fraction: 0.83, studio_fraction: 0, measured_tags: ["cluttered_background"], evidence: ["SIMULATED: 5 of 6 vehicles on busy backgrounds"],
+       photo_source: { best_width: 1600 }, clutter_method: "simulated" }),
+     JSON.stringify({ reasons: ["SIMULATED test record"] })]);
+  await audit("test.dealership", r[0].id);
+  redirect(`/prospects/${r[0].id}`);
 }

@@ -3,10 +3,11 @@ import { db } from "@/lib/db";
 import { clientList } from "@/lib/clients";
 import { Badge, Card, Empty, Page, usd } from "../ui";
 
-export default async function Clients() {
-  const list = await clientList(await db());
+export default async function Clients({ searchParams }: { searchParams: Promise<{ test?: string }> }) {
+  const { test } = await searchParams;
+  const list = await clientList(await db(), test === "1");
   return (
-    <Page title="Clients" sub="One workspace per customer: inventory, photography jobs, deliveries and payments.">
+    <Page title={test === "1" ? "Clients (TEST records)" : "Clients"} sub="One workspace per customer: inventory, photography jobs, deliveries and payments.">
       <Card>
         {list.length ? (
           <table className="list">

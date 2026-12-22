@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   if (!/^gallery:[a-z0-9-]+$/.test(tag)) return NextResponse.json({ error: "Choose a gallery." }, { status: 400 });
   const rows = (await simpleGallery(await db(), tag)).filter((r) => r.path && (which === "latest" || r.verdict === "acceptable") && (which === "latest" || !r.sandbox));
   if (!rows.length) return NextResponse.json({ error: which === "approved" ? "No approved (deliverable) result in this gallery yet." : "No result yet." }, { status: 404 });
-  const files = rows.map((r) => ({ name: `${r.sandbox ? "TEST-" : ""}${path.parse(r.name).name}.jpg`, data: fs.readFileSync(abs(r.path!)) }));
+  const files = rows.map((r) => ({ name: `${r.sandbox || r.provider === "simulated" ? "TEST-" : ""}${path.parse(r.name).name}.jpg`, data: fs.readFileSync(abs(r.path!)) }));
   const body = zip(files);
   return new NextResponse(new Uint8Array(body), { headers: { "content-type": "application/zip",
     "content-disposition": `attachment; filename="${tag.slice(8)}-${which}.zip"` } });

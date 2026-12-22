@@ -3,14 +3,14 @@ import { db } from "@/lib/db";
 import { PIPELINE, pipelineCounts, prospectList } from "@/lib/discover";
 import { Badge, Card, Empty, Page } from "../ui";
 
-export default async function Prospects({ searchParams }: { searchParams: Promise<{ step?: string; q?: string }> }) {
-  const { step, q } = await searchParams;
+export default async function Prospects({ searchParams }: { searchParams: Promise<{ step?: string; q?: string; test?: string }> }) {
+  const { step, q, test } = await searchParams;
   const d = await db();
-  const [counts, list] = await Promise.all([pipelineCounts(d), prospectList(d, step, q)]);
+  const [counts, list] = await Promise.all([pipelineCounts(d), prospectList(d, step, q, test === "1")]);
   const label = Object.fromEntries(PIPELINE);
   const now = Date.now();
   return (
-    <Page title="Prospects" sub="Dealerships you saved, from first call to client.">
+    <Page title={test === "1" ? "Prospects (TEST records)" : "Prospects"} sub="Dealerships you saved, from first call to client.">
       <Card>
         <div className="tabs">
           <Link href="/prospects" className={!step ? "active" : ""}>Open ({PIPELINE.filter(([k]) => !["converted", "not_interested"].includes(k)).reduce((a, [k]) => a + (counts[k] ?? 0), 0)})</Link>

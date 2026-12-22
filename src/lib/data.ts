@@ -1,3 +1,4 @@
+import { TIER_SQL } from "@/lib/discover";
 // Read models for the pages. Every number shown in the interface comes from these queries - nothing is simulated.
 import fs from "node:fs";
 import path from "node:path";
@@ -12,23 +13,23 @@ export async function homeData() {
   const d = await db();
   const [opps, tasks, clients, photos, rev, ai, notes, jobs] = await Promise.all([
     d.query<{ id: string; name: string; city: string; state: string; score: number }>(
-      "SELECT id, name, city, state, score FROM dealerships WHERE stage = 'qualified' ORDER BY score DESC NULLS LAST, created_at DESC LIMIT 5"),
+      `SELECT x.id, x.name, x.city, x.state, x.score FROM dealerships x WHERE ${TIER_SQL} = 'strong' AND x.stage IN ('discovered', 'qualified') AND NOT x.is_test ORDER BY x.score DESC NULLS LAST LIMIT 5`),
     d.query<{ id: string; title: string; due_at: string | null; dealer: string | null }>(
       `SELECT t.id, t.title, t.due_at, x.name dealer FROM tasks t LEFT JOIN dealerships x ON x.id = t.dealership_id
-       WHERE t.done_at IS NULL ORDER BY t.due_at NULLS LAST LIMIT 6`),
-    d.query<{ n: number }>("SELECT count(*)::int n FROM clients WHERE status IN ('onboarding', 'active')"),
+       WHERE t.done_at IS NULL AND NOT COALESCE(x.is_test, false) ORDER BY t.due_at NULLS LAST LIMIT 6`),
+    d.query<{ n: number }>("SELECT count(*)::int n FROM clients c JOIN dealerships x ON x.id = c.dealership_id WHERE c.status IN ('onboarding', 'active') AND NOT x.is_test"),
     d.query<{ status: string; n: number }>("SELECT status, count(*)::int n FROM photos GROUP BY status"),
-    d.query<{ s: number }>("SELECT COALESCE(sum(amount_usd), 0)::float s FROM invoices WHERE paid_at >= date_trunc('month', now()) AND NOT livemode"),
+    d.query<{ s: number }>("SELECT COALESCE(sum(i.amount_usd), 0)::float s FROM invoices i LEFT JOIN clients c ON c.id = i.client_id LEFT JOIN dealerships x ON x.id = c.dealership_id WHERE i.paid_at >= date_trunc('month', now()) AND NOT i.livemode AND NOT COALESCE(x.is_test, false)"),
     d.query<{ s: number }>("SELECT COALESCE(sum(cost_usd), 0)::float s FROM usage_events WHERE created_at >= date_trunc('month', now())"),
     d.query<{ id: number; level: string; title: string; body: string | null; created_at: string }>(
       "SELECT id, level, title, body, created_at FROM notifications WHERE read_at IS NULL ORDER BY created_at DESC LIMIT 5"),
     stats(d),
   ]);
-  const qualifiedCount = num((await d.query<{ n: number }>("SELECT count(*)::int n FROM dealerships WHERE stage = 'qualified'"))[0]?.n);
+  const qualifiedCount = num((await d.query<{ n: number }>(`SELECT count(*)::int n FROM dealerships x WHERE ${TIER_SQL} = 'strong' AND x.stage IN ('discovered', 'qualified') AND NOT x.is_test`))[0]?.n);
   const [pipe, follow, approvedReady, expenses, failed] = await Promise.all([
-    d.query<{ pipeline: string; n: number }>("SELECT pipeline, count(*)::int n FROM dealerships WHERE pipeline IS NOT NULL GROUP BY 1"),
+    d.query<{ pipeline: string; n: number }>("SELECT pipeline, count(*)::int n FROM dealerships WHERE pipeline IS NOT NULL AND NOT is_test GROUP BY 1"),
     d.query<{ id: string; name: string; next_follow_up: string }>(
-      "SELECT id, name, next_follow_up FROM dealerships WHERE next_follow_up IS NOT NULL AND next_follow_up < now() + interval '7 days' AND pipeline NOT IN ('converted', 'not_interested') ORDER BY next_follow_up LIMIT 6"),
+      "SELECT id, name, next_follow_up FROM dealerships WHERE next_follow_up IS NOT NULL AND next_follow_up < now() + interval '7 days' AND pipeline NOT IN ('converted', 'not_interested') AND NOT is_test ORDER BY next_follow_up LIMIT 6"),
     d.query<{ n: number; r: number }>(`SELECT count(DISTINCT photo_id) FILTER (WHERE review = 'approved' AND NOT sandbox)::int n,
        count(DISTINCT photo_id) FILTER (WHERE review IN ('pending', 'flagged') AND provider = 'photoroom-native'
          AND NOT EXISTS (SELECT 1 FROM photo_versions w WHERE w.photo_id = v.photo_id AND w.review IN ('approved', 'rejected') AND w.created_at >= v.created_at))::int r

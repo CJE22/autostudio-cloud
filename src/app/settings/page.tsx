@@ -7,7 +7,7 @@ import { Badge, Card, Empty, Page } from "../ui";
 import { AUTOMATIONS, BUILT_PHASE } from "@/lib/automation";
 import { lastImportReport } from "@/lib/legacy/import";
 import { researchSettings, type ResearchSettings } from "@/lib/research";
-import { saveResearchPrefs } from "../actions";
+import { createTestDealership, saveResearchPrefs } from "../actions";
 import { DEFAULT_BUSINESS, DEFAULT_PRICING, getSetting } from "@/lib/sales";
 
 const STATE: Record<string, { tone: "" | "ok" | "warn" | "bad" | "info"; label: string }> = {
@@ -176,7 +176,12 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <p className="muted small">Every external call is checked against these limits first. At $0 nothing billable can run. Dealership research uses only free sources and costs $0.</p>
         </Card>}
 
-        {tab === "advanced" && <><Card title="Automation" id="automation">
+        {tab === "advanced" && <><Card title="Workflow test records">
+          <p className="small">Creates a clearly marked TEST dealership with simulated research, to walk through the whole workflow (prospect → client → gallery → simulated processing → review → download → delivery → invoice). Test records are kept out of Discover, Prospects, Clients, Home and Business.</p>
+          <div className="row"><form action={createTestDealership}><button>Create a test dealership</button></form>
+            <a href="/prospects?test=1">Test prospects</a> · <a href="/clients?test=1">Test clients</a></div>
+        </Card>
+        <Card title="Automation" id="automation">
           <form action={updateAutomation}>
             {AUTOMATION.map(([k, label, phase]) => (
               <label key={k} className="row" style={{ padding: "5px 0" }}>

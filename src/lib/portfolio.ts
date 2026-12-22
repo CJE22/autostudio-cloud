@@ -4,7 +4,7 @@ import type { Db } from "@/lib/db";
 
 export const VEHICLE_TYPES = ["sedan", "suv", "truck", "coupe", "van", "other"] as const;
 export const VIEWS = ["exterior", "interior", "detail"] as const;
-const BLOCKED_PROVIDERS = ["original-unchanged"];
+const BLOCKED_PROVIDERS = ["original-unchanged", "simulated"];
 
 export interface Candidate { version_id: string; photo_id: string; name: string; before: string; after: string; provider: string; basis: string; attribution: string | null;
   gallery: string | null; shot_type: string | null; client: string | null; publishable: boolean; why: string }

@@ -10,8 +10,9 @@ import { Badge, Card, Empty, Page, usd } from "../../ui";
 
 const BASIS_TEXT: Record<string, string> = { own_photos: "My own photos", dealer_written_permission: "Dealer gave written permission", dealer_provided_folder: "Dealer provided the folder", test_image: "Licensed test image" };
 
-export default async function ClientPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ simulated?: string }> }) {
   const { id } = await params;
+  const { simulated } = await searchParams;
   const w = await clientWorkspace(await db(), id);
   if (!w) notFound();
   const { c, galleries, deliveries, agreements, invoices, perms } = w;
@@ -20,8 +21,10 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
   const externalOk = perms.find((p) => p.scope === "external_ai")?.granted;
   return (
     <Page title={c.name} sub={[c.city, c.state].filter(Boolean).join(", ") + ` · client (${c.status})`}>
+      {c.is_test && <p className="small"><Badge tone="warn">TEST CLIENT</Badge> Photos are given SIMULATED results (stamped, nothing sent anywhere). Kept out of your real figures.</p>}
+      {simulated && <p className="small"><Badge tone="info">done</Badge> {simulated} simulated result{simulated === "1" ? "" : "s"} created. Review them in the gallery.</p>}
       <p className="small"><Link href="/clients">← Clients</Link> · <Link href={`/prospects/${c.dealership_id}`}>Dealership profile, contacts and permissions</Link></p>
-      <Card title="Photography" right={waiting ? <form action={processClientNew}><input type="hidden" name="client" value={id} /><button className="primary">Process {waiting} new photo{waiting === 1 ? "" : "s"} ({SIMPLE_BACKGROUNDS[bg as keyof typeof SIMPLE_BACKGROUNDS]?.name ?? bg})</button></form> : null}>
+      <Card title="Photography" right={waiting ? <form action={processClientNew}><input type="hidden" name="client" value={id} /><button className="primary">{c.is_test ? "Simulate" : "Process"} {waiting} new photo{waiting === 1 ? "" : "s"} ({SIMPLE_BACKGROUNDS[bg as keyof typeof SIMPLE_BACKGROUNDS]?.name ?? bg})</button></form> : null}>
         {!externalOk && <p className="small"><Badge tone="warn">permission</Badge> No recorded permission to send this client&apos;s photos to Photoroom yet. Record it on the dealership profile.</p>}
         <form action="/api/studio/upload" method="post" encType="multipart/form-data" className="row">
           <input type="hidden" name="client_id" value={id} />
