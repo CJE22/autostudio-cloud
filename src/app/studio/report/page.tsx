@@ -30,7 +30,7 @@ export default async function Report() {
   const { rules } = await import("@/lib/photo/rules");
   const recs = await routeRecommendations(d), engineRules = await rules(d);
   const fl = await d.query<{ category: string; n: number }>("SELECT category, count(*)::int n FROM failure_cases GROUP BY 1 ORDER BY 2 DESC");
-  const checks = await d.query<{ flags: string[]; ms: number }>("SELECT flags, ms FROM outline_checks");
+  const checks = await d.query<{ model: string; flags: string[]; ms: number }>("SELECT model, flags, ms FROM outline_checks");
   const median = (a: number[]) => { const x = [...a].sort((p, q) => p - q); return x[Math.floor(x.length / 2)] ?? 0; };
   return (
     <Page title="Photography test report" sub="Every result, its automatic findings and your review. Nothing here is production-ready until reviewed.">
@@ -45,8 +45,10 @@ export default async function Report() {
         <p className="small muted">An independent model (ISNet, on this PC) outlines each exterior and mixed view; where it and Photoroom disagree
         (another vehicle attached, an obstruction, a part left out) the photo goes to a person. It never cuts a vehicle. Photoroom's text-guided
         outlines (reflections, main vehicle only) were retired after failing 15/15 and 20/20 tests.</p>
-        <p className="small">{checks.length} checked · {checks.filter((c) => c.flags.length).length} disagree{checks.length ? ` · median ${median(checks.map((c) => c.ms))} ms per photo` : ""}</p>
-        <form action={runIndependentChecks}><button>Check every exterior and mixed view ($0)</button></form></Card>
+        {["isnet-general-use", "birefnet-general-lite"].map((m) => { const c = checks.filter((x) => x.model === m); return (
+          <p key={m} className="small"><b>{m}</b>: {c.length} checked · {c.filter((x) => x.flags.length).length} disagree{c.length ? ` · median ${median(c.map((x) => x.ms))} ms per photo` : ""}</p>); })}
+        <form action={runIndependentChecks}><button>Check every exterior and mixed view with ISNet ($0)</button></form>
+        <form action={runIndependentChecks}><input type="hidden" name="model" value="birefnet-general-lite" /><button>Benchmark BiRefNet-lite on the same photos ($0, ~15 s per photo)</button></form></Card>
         <Card title="AutoLearn failure library">
         <p className="small muted">Every failure found by looking at results, with its route, engine, outline evidence, correction, outcome,
         independent validation and regression result. Quality figures by category and route: <a href="/api/studio/quality-metrics">quality metrics</a>.</p>

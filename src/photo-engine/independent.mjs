@@ -3,6 +3,7 @@
 // places where Photoroom's outline and an independent model disagree (another vehicle attached, an obstruction, a
 // part left out), which sends the photo to a person. See docs/flaw-log.md (50).
 import fs from "node:fs";
+import os from "node:os";
 import sharp from "sharp";
 
 const SIZE = 1024;
@@ -16,18 +17,35 @@ async function session(modelPath) {
   return s;
 }
 
-/** Runs ISNet on the original and writes an 8-bit mask (white = salient object) at the original's size. */
-export async function independentOutline({ originalPath, modelPath, outPath }) {
+// Per-model input/output conventions. ISNet: x/255-0.5, min-max output. BiRefNet: ImageNet mean/std, sigmoid of the
+// last output (logits).
+const SPECS = {
+  "isnet-general-use": { norm: (v, c) => v / 255 - 0.5, out: "minmax", pick: "first" },
+  "birefnet-general-lite": { norm: (v, c) => (v / 255 - [0.485, 0.456, 0.406][c]) / [0.229, 0.224, 0.225][c], out: "sigmoid", pick: "last" },
+  "birefnet-general": { norm: (v, c) => (v / 255 - [0.485, 0.456, 0.406][c]) / [0.229, 0.224, 0.225][c], out: "sigmoid", pick: "last" },
+};
+
+/** Runs an independent salient-object model on the original and writes an 8-bit mask (white = object) at the original's size. */
+export async function independentOutline({ originalPath, modelPath, outPath, model = "isnet-general-use" }) {
+  const spec = SPECS[model] ?? SPECS["isnet-general-use"];
+  // BiRefNet needs several GB of native memory (outside Node's own limit). Refuse rather than risk the app process.
+  const needGb = model.startsWith("birefnet") ? (model === "birefnet-general" ? 8 : 3.5) : 1;
+  if (cached?.path !== modelPath && os.freemem() / 1e9 < needGb) throw new Error(`Not enough free memory for ${model} (${(os.freemem() / 1e9).toFixed(1)} GB free, ${needGb} GB needed): nothing was checked.`);
   const t0 = Date.now();
   if (!fs.existsSync(modelPath)) throw new Error(`Independent outline model not found: ${modelPath}`);
   const meta = await sharp(originalPath, { failOn: "none" }).rotate().metadata();
   const w = meta.autoOrient?.width ?? meta.width, h = meta.autoOrient?.height ?? meta.height;
   const { data } = await sharp(originalPath, { failOn: "none" }).rotate().resize(SIZE, SIZE, { fit: "fill" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const x = new Float32Array(3 * SIZE * SIZE);
-  for (let i = 0; i < SIZE * SIZE; i++) for (let c = 0; c < 3; c++) x[c * SIZE * SIZE + i] = data[i * 3 + c] / 255 - 0.5;
+  for (let i = 0; i < SIZE * SIZE; i++) for (let c = 0; c < 3; c++) x[c * SIZE * SIZE + i] = spec.norm(data[i * 3 + c], c);
   const s = await session(modelPath);
   const out = await s.run({ [s.inputNames[0]]: new cached.ort.Tensor("float32", x, [1, 3, SIZE, SIZE]) });
-  const y = out[s.outputNames[0]].data;
+  const y = out[spec.pick === "last" ? s.outputNames[s.outputNames.length - 1] : s.outputNames[0]].data;
+  if (spec.out === "sigmoid") {
+    const m = Buffer.alloc(SIZE * SIZE); for (let i = 0; i < m.length; i++) m[i] = Math.round(255 / (1 + Math.exp(-y[i])));
+    await sharp(m, { raw: { width: SIZE, height: SIZE, channels: 1 } }).resize(w, h, { fit: "fill", kernel: "linear" }).png().toFile(outPath);
+    return { ms: Date.now() - t0, w, h };
+  }
   let mn = Infinity, mx = -Infinity; for (const v of y) { if (v < mn) mn = v; if (v > mx) mx = v; }
   const m = Buffer.alloc(SIZE * SIZE); for (let i = 0; i < m.length; i++) m[i] = Math.round(((y[i] - mn) / (mx - mn || 1)) * 255);
   await sharp(m, { raw: { width: SIZE, height: SIZE, channels: 1 } }).resize(w, h, { fit: "fill", kernel: "linear" }).png().toFile(outPath);

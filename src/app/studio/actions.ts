@@ -724,12 +724,14 @@ export async function resumeMixedViews() {
 
 /** $0, local: independent outline check (ISNet on this PC) for every exterior and mixed view that has a Photoroom
  *  outline and no check yet. Runs one photo at a time at low priority; nothing is sent anywhere. */
-export async function runIndependentChecks() {
+export async function runIndependentChecks(form?: FormData) {
   const d = await db();
+  const model = form?.get("model") === "birefnet-general-lite" ? "birefnet-general-lite" : "isnet-general-use";
   const rows = await d.query<{ id: string }>(`SELECT p.id FROM photos p JOIN masks m ON m.photo_id = p.id AND m.provider = 'photoroom'
-    WHERE p.shot_type IN ('exterior', 'mixed') AND NOT EXISTS (SELECT 1 FROM outline_checks c WHERE c.photo_id = p.id)`);
-  for (const r of rows) await enqueue(d, "photo.independent_check", { photoId: r.id }, { key: `independent_check:${r.id}`, maxAttempts: 1, priority: 6 });
-  await audit("outline.independent_check", "all", { photos: rows.length });
+    WHERE p.shot_type IN ('exterior', 'mixed') AND NOT EXISTS (SELECT 1 FROM outline_checks c WHERE c.photo_id = p.id AND c.model = $1)`, [model]);
+  const key = model === "isnet-general-use" ? "independent_check" : `independent_check:${model}`;
+  for (const r of rows) await enqueue(d, "photo.independent_check", { photoId: r.id, model }, { key: `${key}:${r.id}`, maxAttempts: 1, priority: 5 });
+  await audit("outline.independent_check", "all", { photos: rows.length, model });
   redirect("/studio/report");
 }
 
