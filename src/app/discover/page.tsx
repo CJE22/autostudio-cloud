@@ -58,7 +58,7 @@ export default async function Discover({ searchParams }: { searchParams: Promise
                 <div className="dhead">
                   <div>
                     <Link href={`/prospects/${r.id}`} className="dname">{r.name}</Link> <Badge tone={r.tier === "strong" ? "ok" : r.tier === "potential" ? "info" : r.tier === "low" ? "" : "warn"}>{tierLabel[r.tier]}</Badge>
-                    {r.match > 0 && <> <Badge tone="info">fits your preferences</Badge></>}{r.match < 0 && <> <Badge>unlike what you usually save</Badge></>}
+                    {r.match >= 3 && <> <Badge tone="info">fits your preferences</Badge></>}{r.match <= -2 && <> <Badge>unlike what you usually save</Badge></>}
                     <div className="small muted">{[r.city, r.state].filter(Boolean).join(", ") || "Location unknown"}
                       {r.website && <> · <a href={r.website} target="_blank" rel="noreferrer noopener">{r.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}</a></>}
                       {r.phone && <> · {r.phone} {r.phone_verified ? <Badge tone="ok">verified</Badge> : <Badge>unverified</Badge>}</>}</div>

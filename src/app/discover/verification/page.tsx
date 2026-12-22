@@ -30,7 +30,7 @@ export default async function Verification({ searchParams }: { searchParams: Pro
         <Card title="Photos measured"><div className="stat">{measured}</div><p className="small muted">dealerships with listing photos measured on this PC (images deleted after).</p></Card>
         <Card title="Time per dealership"><div className="stat">{ms.length ? `${Math.round(ms[Math.floor(ms.length / 2)] / 1000)} s` : "—"}</div><p className="small muted">median{ms.length ? `, longest ${Math.round(ms[ms.length - 1] / 1000)} s` : ""}</p></Card>
       </div>
-      {comparable.length > 0 && <p className="small">Accuracy check: the new background measurement agrees with the original AutoStudio&apos;s on {agree} of {comparable.length} dealerships measured by both (busy backgrounds on at least half the vehicles, yes or no).</p>}
+      {comparable.length > 0 && <p className="small">Background check: the automatic reading agreed with the original AutoStudio on {agree} of {comparable.length} dealerships. A calibration run on dealerships known to be clean showed it calls almost everything busy, so it was withdrawn: backgrounds now come from the original measurement or your own visual check.</p>}
       <Card>
         {rows.length ? (
           <table className="list"><thead><tr><th>Dealership</th><th>Website access</th><th>Phone</th><th>Inventory</th><th>Photos</th><th>Time</th></tr></thead>
@@ -43,7 +43,8 @@ export default async function Verification({ searchParams }: { searchParams: Pro
                   <td className="small"><Badge tone={acc.tone}>{acc.label}</Badge>{(r.notes ?? []).slice(0, 1).map((n) => <div key={n} className="muted">{n}</div>)}</td>
                   <td className="small">{a.phone ?? "—"} {a.phone_verified ? <Badge tone="ok">on their site</Badge> : <Badge>not confirmed</Badge>}{p.phone && p.phone !== a.phone && <div className="muted">was {p.phone}</div>}</td>
                   <td className="small">{a.inventory_size ?? "—"}{p.inventory_size != null && p.inventory_size !== a.inventory_size && <div className="muted">was {p.inventory_size}</div>}</td>
-                  <td className="small">{a.method === "rfdetr-bg-v1" ? <>{a.analyzed} vehicles · {pct(a.cluttered)} busy · {a.best_width ?? "?"} px</> : <span className="muted">not measured now</span>}
+                  <td className="small">{a.method === "rfdetr-bg-v1" ? <>{a.analyzed} vehicles · {a.best_width ?? "?"} px <span className="muted">(automatic background reading withdrawn: unreliable)</span></>
+                    : a.best_width && (r.changes as Record<string, unknown> | null)?.best_width ? <>photo size {a.best_width} px</> : <span className="muted">photos not measured</span>}
                     {p.cluttered != null && p.method !== "rfdetr-bg-v1" && <div className="muted">original: {pct(p.cluttered)} busy, {p.best_width ?? "?"} px</div>}</td>
                   <td className="small">{r.ms != null ? `${Math.round(r.ms / 1000)} s` : "—"}{r.requests ? <div className="muted">{r.requests} requests</div> : null}</td>
                 </tr>);
