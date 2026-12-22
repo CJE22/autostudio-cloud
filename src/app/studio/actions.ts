@@ -823,9 +823,13 @@ export async function prepareSimpleBatch(form: FormData) {
   const tag = String(form.get("tag")), background = String(form.get("background") ?? "light_gray"), mode = String(form.get("mode") ?? "native");
   if (!/^gallery:[a-z0-9-]+$/.test(tag)) throw new Error("Choose a gallery.");
   const d = await db();
-  const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE $1 = ANY(tags) AND shot_type = 'exterior' ORDER BY original_name", [tag]);
+  // photos already processed (or delivered unchanged) are skipped, so a gallery is never processed twice by accident
+  const again = form.get("again") === "1";
+  const photos = await d.query<PhotoRow>(`SELECT * FROM photos p WHERE $1 = ANY(tags) AND shot_type = 'exterior'
+      AND ($2 OR NOT EXISTS (SELECT 1 FROM photo_versions v WHERE v.photo_id = p.id AND (v.provider = 'photoroom-native' OR v.provider LIKE 'photoroom-%-padded' OR v.provider = 'original-unchanged')))
+    ORDER BY original_name`, [tag, again]);
   const ok: PhotoRow[] = []; for (const p of photos) if ((await eligible(d, "exterior", p)).ok) ok.push(p);
-  if (!ok.length) throw new Error("No exterior photo of this gallery is ready (confirm the photo types first).");
+  if (!ok.length) throw new Error("Every exterior photo of this gallery is already processed, or none is ready yet (confirm the photo types first).");
   const ops = mode === "advanced" ? ["segment", "full_test"] : ["full_test", `native:${background}`];
   const r = await d.query<{ id: string }>("INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id",
     [ok.map((p) => p.id), ops, ok.length * (mode === "advanced" ? 2 : 1), photoroomIsSandbox()]);
@@ -867,4 +871,21 @@ export async function makeNativeForAll() {
   for (const r of rows) await enqueue(d, "photo.native_compose", { batchId: r.batch, photoId: r.photo_id, padId: r.id }, { key: `native_compose:all:${r.photo_id}`, maxAttempts: 2, priority: 2 });
   await audit("native.compose_all", "all", { photos: rows.length });
   redirect("/studio/report");
+}
+
+/** Clients: process every vehicle photo of this client that has not been processed yet, with the client's saved
+ *  background. Prepares ONE batch; nothing is sent until you approve it on the batch page. */
+export async function processClientNew(form: FormData) {
+  const clientId = String(form.get("client")); const d = await db();
+  const pref = (await d.query<{ preferences: { background?: string } }>("SELECT preferences FROM clients WHERE id = $1", [clientId]))[0]?.preferences ?? {};
+  const background = pref.background ?? "light_gray";
+  const photos = await d.query<PhotoRow>(`SELECT * FROM photos p WHERE client_id = $1 AND shot_type = 'exterior'
+      AND NOT EXISTS (SELECT 1 FROM photo_versions v WHERE v.photo_id = p.id AND (v.provider = 'photoroom-native' OR v.provider LIKE 'photoroom-%-padded' OR v.provider = 'original-unchanged'))
+    ORDER BY created_at`, [clientId]);
+  const ok: PhotoRow[] = []; for (const p of photos) if ((await eligible(d, "exterior", p)).ok) ok.push(p);
+  if (!ok.length) throw new Error("No new exterior photos are waiting for this client (or their photo types still need confirming).");
+  const r = await d.query<{ id: string }>("INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id",
+    [ok.map((p) => p.id), ["full_test", `native:${background}`], ok.length, photoroomIsSandbox()]);
+  await audit("batch.prepared", clientId, { kind: "client_new", background, photos: ok.length });
+  redirect(`/studio/batches/${r[0].id}`);
 }

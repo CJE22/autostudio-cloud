@@ -47,7 +47,7 @@ export default async function Discover({ searchParams }: { searchParams: Promise
               const acc = ACCESS_LABELS[r.access_status ?? "unknown"] ?? ACCESS_LABELS.unknown;
               return (
                 <tr key={r.id}>
-                  <td><Link href={`/prospects/${r.id}`}><b>{r.name}</b></Link>
+                  <td><Link href={`/prospects/${r.id}`}><b>{r.name}</b></Link>{r.not_car && <> <Badge tone="warn">may not sell cars</Badge></>}
                     <div className="small muted">{[r.city, r.state].filter(Boolean).join(", ") || "Location unknown"}</div>
                     {r.website && <div className="small"><a href={r.website} target="_blank" rel="noreferrer noopener">{r.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}</a></div>}
                     <div className="small">{r.phone ? <>{r.phone} {r.phone_verified ? <Badge tone="ok">verified</Badge> : <Badge>unverified</Badge>}</> : <span className="muted">No phone found</span>}</div>

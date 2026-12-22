@@ -1,26 +1,28 @@
-import { clientsData } from "@/lib/data";
-import { Badge, Card, Empty, NotYet, Page } from "../ui";
-
-const SCOPE_LABEL: Record<string, string> = {
-  automated_access: "Retrieve photos", photos: "Edit photos", branding: "Branding", ongoing: "Ongoing work",
-  external_ai: "External AI", publishing: "Publishing",
-};
+import Link from "next/link";
+import { db } from "@/lib/db";
+import { clientList } from "@/lib/clients";
+import { Badge, Card, Empty, Page, usd } from "../ui";
 
 export default async function Clients() {
-  const list = await clientsData();
+  const list = await clientList(await db());
   return (
-    <Page title="Clients" sub="Customer profiles, agreements, photo permissions and service history.">
+    <Page title="Clients" sub="One workspace per customer: inventory, photography jobs, deliveries and payments.">
       <Card>
         {list.length ? (
-          <table>
-            <thead><tr><th>Client</th><th>Status</th><th>Recorded permissions</th></tr></thead>
+          <table className="list">
+            <thead><tr><th>Client</th><th>Status</th><th>Photos</th><th>Waiting to process</th><th>Last delivery</th><th>Recurring</th><th>Outstanding</th></tr></thead>
             <tbody>{list.map((c) => (
-              <tr key={c.id}><td>{c.name}</td><td><Badge>{c.status}</Badge></td>
-                <td>{c.permissions.length ? c.permissions.map((p) => <Badge key={p} tone="ok">{SCOPE_LABEL[p] ?? p}</Badge>) : <span className="muted small">None recorded</span>}</td></tr>))}</tbody>
+              <tr key={c.id}>
+                <td><Link href={`/clients/${c.id}`}><b>{c.name}</b></Link><div className="muted small">{[c.city, c.state].filter(Boolean).join(", ")}</div></td>
+                <td><Badge tone={c.status === "active" ? "ok" : c.status === "ended" ? "" : "info"}>{c.status}</Badge></td>
+                <td>{c.photos}</td>
+                <td>{c.waiting ? <Badge tone="warn">{c.waiting} new</Badge> : <span className="muted small">none</span>}</td>
+                <td className="small">{c.last_delivery ? new Date(c.last_delivery).toLocaleDateString() : <span className="muted">never</span>}</td>
+                <td className="small">{c.monthly ? `${usd(c.monthly)}/month` : <span className="muted">—</span>}</td>
+                <td className="small">{c.outstanding ? <Badge tone="warn">{usd(c.outstanding)}</Badge> : <span className="muted">—</span>}</td>
+              </tr>))}</tbody>
           </table>
-        ) : <Empty>No clients yet.</Empty>}
-        <p className="small muted">A photo can only be sent to an outside AI service when the client&apos;s &quot;External AI&quot; permission is recorded with evidence.</p>
-        <NotYet phase={6}>onboarding, agreements, inventory import, branding preferences, delivery history and recurring service</NotYet>
+        ) : <Empty>No clients yet. When a prospect agrees, choose &ldquo;Converted to client&rdquo; on its page and its workspace appears here.</Empty>}
       </Card>
     </Page>
   );

@@ -271,7 +271,7 @@ export async function importFromOriginal() {
     redirect(`/settings?tab=storage&import_error=${encodeURIComponent(msg)}#migration`);
   }
   await audit("legacy.import", "original-autostudio", { dealerships: r.dealerships, verified: r.verification.countsMatch });
-  redirect("/settings#migration");
+  redirect("/settings?tab=storage#migration");
 }
 
 /** Prepares a newly saved prospect: first call task, "Ready to contact" when a phone number is known, and a fresh

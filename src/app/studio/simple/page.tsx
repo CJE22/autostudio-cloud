@@ -19,6 +19,7 @@ const UNSURE = 0.15;
 export default async function SimplePage({ searchParams }: { searchParams: Promise<{ tag?: string }> }) {
   const tag = (await searchParams).tag ?? "";
   const d = await db();
+  const clients = await d.query<{ id: string; name: string }>("SELECT c.id, x.name FROM clients c JOIN dealerships x ON x.id = c.dealership_id WHERE c.status <> 'ended' ORDER BY x.name");
   const tags = await d.query<{ t: string; n: number }>("SELECT t, count(*)::int n FROM (SELECT unnest(tags) t FROM photos) x WHERE t LIKE 'gallery:%' GROUP BY t ORDER BY t");
   const rows = /^gallery:[a-z0-9-]+$/.test(tag) ? await simpleGallery(d, tag) : [];
   const ext = rows.filter((r) => r.shot_type === "exterior"), other = rows.filter((r) => r.shot_type !== "exterior");
@@ -32,6 +33,7 @@ export default async function SimplePage({ searchParams }: { searchParams: Promi
         <Card title="1. Import a gallery">
           <form action="/api/studio/upload" method="post" encType="multipart/form-data">
             <input type="hidden" name="return" value="/studio/simple" />
+            <p className="small">Dealership: <select name="client_id" defaultValue=""><option value="">None (my own or test photos)</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></p>
             <p className="small">Vehicle (gallery name), e.g. 2019 Honda Accord silver</p>
             <input type="text" name="gallery_name" required placeholder="Gallery name" style={{ width: "100%" }} />
             <p className="small" style={{ marginTop: 6 }}>Photos (JPEG/PNG, several at once, or a ZIP file):</p>

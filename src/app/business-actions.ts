@@ -1,0 +1,90 @@
+"use server";
+// Portfolio, Clients and Business actions. Payments are recorded by hand; no payment integration is live.
+import { revalidatePath } from "next/cache";
+import { db } from "@/lib/db";
+import { addToPortfolio } from "@/lib/portfolio";
+import { SIMPLE_BACKGROUNDS } from "@/lib/jobs/photo-handlers";
+
+async function audit(action: string, target: string, details: Record<string, unknown> = {}) {
+  await (await db()).query("INSERT INTO audit_log (actor, action, target, details) VALUES ('casey', $1, $2, $3)", [action, target, JSON.stringify(details)]);
+}
+const money = (v: FormDataEntryValue | null) => { const n = Number(String(v ?? "").replace(/[$,]/g, "")); if (!Number.isFinite(n) || n < 0 || n > 1e6) throw new Error("Enter an amount in dollars."); return Math.round(n * 100) / 100; };
+
+export async function addPortfolioItem(form: FormData) {
+  const d = await db();
+  await addToPortfolio(d, String(form.get("version")), { vehicle_type: String(form.get("vehicle_type") ?? "other"), view: String(form.get("view") ?? "exterior"), caption: String(form.get("caption") ?? "").slice(0, 200) || null });
+  await audit("portfolio.add", String(form.get("version")));
+  revalidatePath("/portfolio");
+}
+export async function removePortfolioItem(form: FormData) {
+  await (await db()).query("DELETE FROM portfolio_items WHERE id = $1", [String(form.get("id"))]);   // removes the listing only; photos and results stay
+  await audit("portfolio.remove", String(form.get("id")));
+  revalidatePath("/portfolio");
+}
+
+export async function saveClientPrefs(form: FormData) {
+  const id = String(form.get("client")); const d = await db();
+  const bg = String(form.get("background") ?? "");
+  const prefs = { background: bg in SIMPLE_BACKGROUNDS ? bg : "light_gray", turnaround: String(form.get("turnaround") ?? "").slice(0, 60), notes: String(form.get("notes") ?? "").slice(0, 2000),
+    interiors: form.get("interiors") === "process" ? "process" : "unchanged" };
+  const branding = { text: String(form.get("brand_text") ?? "").slice(0, 120), colour: String(form.get("brand_colour") ?? "").slice(0, 20), placement: String(form.get("brand_placement") ?? "none").slice(0, 20) };
+  const status = String(form.get("status") ?? "");
+  await d.query("UPDATE clients SET preferences = $2, branding = $3, status = CASE WHEN $4 IN ('onboarding', 'active', 'paused', 'ended') THEN $4 ELSE status END WHERE id = $1",
+    [id, JSON.stringify(prefs), JSON.stringify(branding), status]);
+  await audit("client.preferences", id);
+  revalidatePath(`/clients/${id}`);
+}
+
+export async function addAgreement(form: FormData) {
+  const id = String(form.get("client")); const interval = String(form.get("interval"));
+  if (!["one_time", "month", "year"].includes(interval)) throw new Error("Choose how often.");
+  await (await db()).query("INSERT INTO service_agreements (client_id, plan, price_usd, interval, starts_on) VALUES ($1, $2, $3, $4, COALESCE(NULLIF($5, '')::date, current_date))",
+    [id, String(form.get("plan") ?? "").slice(0, 120) || "Photography service", money(form.get("price")), interval, String(form.get("starts") ?? "")]);
+  await audit("client.agreement", id);
+  revalidatePath(`/clients/${id}`); revalidatePath("/business");
+}
+
+export async function addInvoice(form: FormData) {
+  const id = String(form.get("client")); const paid = form.get("paid") === "yes";
+  await (await db()).query(`INSERT INTO invoices (client_id, amount_usd, status, description, issued_at, paid_at, due_at, livemode, source)
+     VALUES ($1, $2, $3, $4, now(), CASE WHEN $5 THEN now() END, NULLIF($6, '')::timestamptz, false, 'manual')`,
+    [id, money(form.get("amount")), paid ? "paid" : "issued", String(form.get("description") ?? "").slice(0, 200) || null, paid, String(form.get("due") ?? "")]);
+  await audit("invoice.record", id, { paid });
+  revalidatePath(`/clients/${id}`); revalidatePath("/business"); revalidatePath("/");
+}
+export async function markInvoicePaid(form: FormData) {
+  const r = await (await db()).query<{ client_id: string }>("UPDATE invoices SET status = 'paid', paid_at = now() WHERE id = $1 AND paid_at IS NULL RETURNING client_id", [String(form.get("id"))]);
+  if (r[0]) revalidatePath(`/clients/${r[0].client_id}`);
+  revalidatePath("/business"); revalidatePath("/");
+}
+
+export async function recordDelivery(form: FormData) {
+  const id = String(form.get("client")), tag = String(form.get("tag"));
+  if (!/^gallery:[a-z0-9-]+$/.test(tag)) throw new Error("Unknown gallery");
+  const d = await db();
+  const n = Number((await d.query<{ n: number }>(`SELECT count(DISTINCT p.id)::int n FROM photos p JOIN photo_versions v ON v.photo_id = p.id
+     WHERE p.client_id = $1 AND $2 = ANY(p.tags) AND v.review = 'approved' AND NOT v.sandbox`, [id, tag]))[0]?.n ?? 0);
+  if (!n) throw new Error("No approved (non-test) photos in this gallery yet. Review and approve them first.");
+  await d.query("INSERT INTO deliveries (client_id, gallery_tag, photos, note) VALUES ($1, $2, $3, $4)", [id, tag, n, String(form.get("note") ?? "").slice(0, 300) || null]);
+  await audit("client.delivery", id, { tag, photos: n });
+  revalidatePath(`/clients/${id}`); revalidatePath("/");
+}
+
+export async function addExpense(form: FormData) {
+  const cat = String(form.get("category") ?? "other").slice(0, 60);
+  await (await db()).query("INSERT INTO expenses (category, description, amount_usd, spent_on) VALUES ($1, $2, $3, COALESCE(NULLIF($4, '')::date, current_date))",
+    [cat, String(form.get("description") ?? "").slice(0, 200) || null, money(form.get("amount")), String(form.get("date") ?? "")]);
+  await audit("expense.record", cat);
+  revalidatePath("/business"); revalidatePath("/");
+}
+
+/** Makes a client workspace for a prospect directly (same as choosing "Converted to client"). */
+export async function makeClient(form: FormData) {
+  const id = String(form.get("dealership")); const d = await db();
+  await d.tx(async (t) => {
+    await t.query("UPDATE dealerships SET pipeline = 'converted', stage = 'client', updated_at = now() WHERE id = $1", [id]);
+    await t.query("INSERT INTO clients (dealership_id, status) VALUES ($1, 'onboarding') ON CONFLICT (dealership_id) DO NOTHING", [id]);
+  });
+  await audit("client.create", id);
+  revalidatePath("/clients"); revalidatePath("/prospects");
+}

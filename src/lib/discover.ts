@@ -88,7 +88,8 @@ export async function discoverList(db: Db, f: DiscoverFilters) {
   const weights = await preferenceWeights(db);
   const filterParams = [...params];
   const match = matchSql(weights, params);
-  const order = f.sort === "match" ? `${match} DESC, x.score DESC NULLS LAST` : f.sort === "newest" ? "x.created_at DESC" : f.sort === "inventory" ? "x.inventory_size DESC NULLS LAST" : "x.score DESC NULLS LAST, x.updated_at DESC";
+  const notCar = "(CASE WHEN x.name ~* '(motorcycle|powersport|harley|camper|\\mrv\\M|marine|boat|trailer|golf cart)' THEN 1 ELSE 0 END)";
+  const order = f.sort === "match" ? `${notCar}, (${match}) * 8 + COALESCE(x.score, 0) DESC, x.score DESC NULLS LAST` : f.sort === "newest" ? "x.created_at DESC" : f.sort === "inventory" ? "x.inventory_size DESC NULLS LAST" : "x.score DESC NULLS LAST, x.updated_at DESC";
   const page = Math.max(1, Number(f.page) || 1);
   const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const [rows, total, states] = await Promise.all([
@@ -97,7 +98,7 @@ export async function discoverList(db: Db, f: DiscoverFilters) {
          x.recommendation, x.access_status, x.researched_at, x.created_at, jsonb_array_length(x.sources) n_sources,
          x.photo_assessment->'measured_tags' tags, (x.photo_assessment->>'cluttered_fraction')::float cluttered,
          (x.photo_assessment->>'vehicles_analyzed')::int analyzed, ${width} best_width,
-         x.research->'photo_problem_tags' research_tags, ${match} match
+         x.research->'photo_problem_tags' research_tags, ${match} match, x.name ~* '(motorcycle|powersport|harley|camper|\\mrv\\M|marine|boat|trailer|golf cart)' not_car
        FROM dealerships x ${w} ORDER BY ${order} LIMIT ${PAGE} OFFSET ${(page - 1) * PAGE}`, params),
     db.query<{ n: number }>(`SELECT count(*)::int n FROM dealerships x ${w}`, filterParams),
     db.query<{ state: string; n: number }>("SELECT upper(state) state, count(*)::int n FROM dealerships WHERE state IS NOT NULL GROUP BY 1 ORDER BY 1"),
@@ -110,7 +111,7 @@ export interface DiscoverRow {
   id: string; name: string; website: string | null; city: string | null; state: string | null; phone: string | null; phone_verified: boolean;
   email: string | null; inventory_size: number | null; inventory_source: string | null; score: number | null; stage: string;
   recommendation: { reasons?: string[] }; access_status: string | null; researched_at: string | null; created_at: string; n_sources: number;
-  tags: string[] | null; cluttered: number | null; analyzed: number | null; best_width: number | null; research_tags: string[] | null; match: number;
+  tags: string[] | null; cluttered: number | null; analyzed: number | null; best_width: number | null; research_tags: string[] | null; match: number; not_car: boolean;
 }
 
 /** "counted" when AutoStudio counted the listings itself, "estimate" when it came from research, null when unknown. */

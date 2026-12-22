@@ -11,6 +11,16 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const verify = new URL(req.url).searchParams.get("verify") === "1";
   const d = await db();
+  if (new URL(req.url).searchParams.get("legacy") === "1") {
+    const [r] = await d.query(`SELECT (SELECT count(*)::int FROM dealerships WHERE legacy_id IS NOT NULL) dealerships,
+      (SELECT count(DISTINCT legacy_id)::int FROM dealerships WHERE legacy_id IS NOT NULL) distinct_ids,
+      (SELECT count(*)::int FROM dealer_listings WHERE legacy_id IS NOT NULL) listings,
+      (SELECT count(*)::int FROM dealer_feedback WHERE legacy_id IS NOT NULL) feedback,
+      (SELECT count(*)::int FROM research_runs WHERE legacy_id IS NOT NULL) searches,
+      (SELECT count(*)::int FROM (SELECT lower(domain) FROM dealerships WHERE domain IS NOT NULL GROUP BY 1 HAVING count(*) > 1) x) duplicate_domains,
+      (SELECT count(*)::int FROM dealerships WHERE pipeline IS NOT NULL) prospects`);
+    return Response.json(r);
+  }
   const jobs = await d.query<{ kind: string; status: string; n: number }>("SELECT kind, status, count(*)::int n FROM jobs GROUP BY kind, status ORDER BY kind, status");
   const waiting = await d.query<{ kind: string; n: number; next_run: string }>(
     "SELECT kind, count(*)::int n, min(run_after)::text next_run FROM jobs WHERE status = 'queued' GROUP BY kind");

@@ -20,6 +20,7 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
   const dealer = x as unknown as Parameters<typeof salesPackage>[0];
   const pkg = salesPackage(dealer, biz, pricing, p.portfolioCount > 0);
   const checks = (await researchSettings(d)).website_checks;
+  const client = (await d.query<{ id: string }>("SELECT id FROM clients WHERE dealership_id = $1", [id]))[0];
   const cautions = (x.recommendation as { cautions?: string[] })?.cautions ?? [];
   const facts = problemFacts(dealer);
   const phones = ((x.phones as Array<{ number: string; label: string | null; source_url: string | null }>) ?? []).filter((v, i, a) => a.findIndex((w) => w.number === v.number) === i);
@@ -40,6 +41,7 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
           <div className="row"><span className="small muted">Not saved as a prospect yet.</span>
             <form action={decideDealership}><input type="hidden" name="id" value={id} /><input type="hidden" name="decision" value="saved" /><button className="primary">Save as prospect</button></form></div>
         )}
+        {client && <p className="small"><Link href={`/clients/${client.id}`} className="btn primary">Open client workspace →</Link></p>}
         {x.next_follow_up ? <p className="small">Next follow-up: <b>{new Date(String(x.next_follow_up)).toLocaleDateString()}</b></p> : null}
       </Card>
       <div className="grid">

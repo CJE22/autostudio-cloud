@@ -12,7 +12,8 @@ export async function POST(req: Request) {
   const tags = String(form.get("tags") ?? "").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean).slice(0, 10);
   // Simple Production Mode: a gallery name becomes the gallery tag, and you return to that gallery
   const gslug = String(form.get("gallery_name") ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
-  if (gslug) { tags.push(`gallery:${gslug}`); form.set("return", `/studio/simple?tag=gallery%3A${gslug}`); }
+  if (gslug) { tags.push(`gallery:${gslug}`); if (!/^\/clients\//.test(String(form.get("return") ?? ""))) form.set("return", `/studio/simple?tag=gallery%3A${gslug}`); }
+  const clientId = String(form.get("client_id") ?? "");
   const attribution = String(form.get("attribution") ?? "").slice(0, 500) || null;
   const d = await db();
   let added = 0, existing = 0;
@@ -27,7 +28,7 @@ export async function POST(req: Request) {
   }
   for (const it of items) {
     try {
-      const r = await addPhoto(d, { buf: it.buf, name: it.name, basis, tags, attribution });
+      const r = await addPhoto(d, { buf: it.buf, name: it.name, basis, tags, attribution, clientId: /^[0-9a-f-]{36}$/.test(clientId) ? clientId : null });
       if (r.created) added++; else existing++;
     } catch (e) { errors.push(e instanceof Error ? e.message : String(e)); }
   }
@@ -36,5 +37,5 @@ export async function POST(req: Request) {
   if (errors.length) await d.query("INSERT INTO notifications (level, title, body, link) VALUES ('attention', $1, $2, '/studio')",
     [`${errors.length} file(s) were not added`, errors.slice(0, 5).join("; ")]);
   const back = String(form.get("return") ?? "");
-  return NextResponse.redirect(new URL(/^\/studio(\/[a-z]+)?(\?[a-z0-9=:%&-]*)?$/i.test(back) ? back : "/studio", req.url), 303);
+  return NextResponse.redirect(new URL((/^\/studio(\/[a-z]+)?(\?[a-z0-9=:%&-]*)?$/i.test(back) || /^\/clients\/[0-9a-f-]{36}$/.test(back)) ? back : "/studio", req.url), 303);
 }
