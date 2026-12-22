@@ -81,3 +81,7 @@ button.link { border: 0; background: none; padding: 0; color: var(--muted); text
 .score { display: inline-block; min-width: 34px; text-align: center; padding: 4px 6px; border-radius: 8px; background: #f1f3f5; font-weight: 700; font-size: 14px; }
 .score.hi { background: #e3f4e6; color: #1e6b33; }
 .nextstep { background: #eef2ff; border-radius: 8px; padding: 10px 12px; margin: 10px 0 0; font-size: 14px; }
+.proposal { max-width: 760px; margin: 0 auto; background: #fff; padding: 32px; border-radius: 10px; }
+.proposal header h1 { margin: 0; font-size: 22px; }
+.proposal h2 { margin-top: 24px; }
+@media print { nav, aside, .sidebar, .noprint { display: none !important; } .proposal { padding: 0; } body { background: #fff; } }

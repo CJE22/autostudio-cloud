@@ -97,7 +97,12 @@ export async function logContact(form: FormData) {
   const d = await db();
   await d.tx(async (t) => {
     await t.query("INSERT INTO contact_log (dealership_id, channel, outcome, notes) VALUES ($1, $2, $3, $4)", [id, channel, outcome, notes]);
-    await t.query("UPDATE dealerships SET pipeline = CASE WHEN pipeline IN ('new', 'ready') THEN 'contacted' ELSE pipeline END, updated_at = now() WHERE id = $1", [id]);
+    // the outcome moves the pipeline on, and logging a call completes the open "Call …" task
+    const step = outcome === "Interested" ? "interested" : outcome === "Not interested" ? "not_interested" : null;
+    await t.query(`UPDATE dealerships SET pipeline = CASE WHEN $2::text IS NOT NULL AND pipeline NOT IN ('converted') THEN $2
+        WHEN pipeline IN ('new', 'ready') THEN 'contacted' ELSE pipeline END,
+        stage = CASE WHEN $2 = 'interested' THEN 'interested' WHEN $2 = 'not_interested' THEN 'lost' WHEN stage = 'saved' THEN 'contacted' ELSE stage END, updated_at = now() WHERE id = $1`, [id, step]);
+    if (channel === "call" || channel === "email") await t.query("UPDATE tasks SET done_at = now() WHERE dealership_id = $1 AND done_at IS NULL AND (title LIKE 'Call %' OR title LIKE 'Find a phone number%')", [id]);
     if (next || due) {
       const at = due ? new Date(`${due}T09:00:00`).toISOString() : null;
       await t.query("INSERT INTO tasks (dealership_id, title, due_at) VALUES ($1, $2, $3)", [id, next || "Follow up", at]);
@@ -146,7 +151,7 @@ export async function saveBusinessPrefs(form: FormData) {
 
 export async function completeTask(form: FormData) {
   await (await db()).query("UPDATE tasks SET done_at = now() WHERE id = $1 AND done_at IS NULL", [String(form.get("id"))]);
-  revalidatePath("/");
+  revalidatePath("/"); revalidatePath("/prospects", "layout");
 }
 
 export async function backupNow() {
@@ -384,4 +389,19 @@ export async function createTestDealership() {
      JSON.stringify({ reasons: ["SIMULATED test record"] })]);
   await audit("test.dealership", r[0].id);
   redirect(`/prospects/${r[0].id}`);
+}
+
+/** Records that you sent the proposal (you send it yourself): saves the quoted amount and moves the pipeline on. */
+export async function markProposalSent(form: FormData) {
+  const id = String(form.get("id")); const amount = Number(form.get("amount"));
+  const d = await db();
+  await d.tx(async (t) => {
+    await t.query("UPDATE dealerships SET pipeline = 'proposal_sent', quoted_price = $2, updated_at = now() WHERE id = $1", [id, Number.isFinite(amount) ? amount : null]);
+    await t.query("INSERT INTO contact_log (dealership_id, channel, outcome, notes) VALUES ($1, 'email', 'Proposal sent', $2)", [id, `Proposal for $${amount}`]);
+    await t.query("UPDATE tasks SET done_at = now() WHERE dealership_id = $1 AND done_at IS NULL AND title ILIKE '%proposal%'", [id]);
+    await t.query("INSERT INTO tasks (dealership_id, title, due_at) VALUES ($1, 'Follow up on the proposal', now() + interval '3 days')", [id]);
+    await t.query("UPDATE dealerships SET next_follow_up = now() + interval '3 days' WHERE id = $1", [id]);
+  });
+  await audit("prospect.proposal_sent", id, { amount });
+  redirect(`/prospects/${id}`);
 }

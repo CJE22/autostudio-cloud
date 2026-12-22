@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { ACCESS_LABELS, inventoryKind, PIPELINE, prospectProfile } from "@/lib/discover";
 import { DEFAULT_BUSINESS, DEFAULT_PRICING, getSetting, problemFacts, salesPackage } from "@/lib/sales";
-import { decideDealership, logContact, recordPermission, refreshDealer, saveDealerNotes, setPipeline } from "../../actions";
+import { completeTask, decideDealership, logContact, recordPermission, refreshDealer, saveDealerNotes, setPipeline } from "../../actions";
 import { researchSettings } from "@/lib/research";
 import { Badge, Card, Empty, Page, usd } from "../../ui";
 
@@ -46,7 +46,8 @@ export default async function Prospect({ params, searchParams }: { params: Promi
         )}
         {step && !["converted", "not_interested"].includes(step) && <p className="nextstep">
           <b>Next step:</b> {["new", "ready"].includes(step) ? (x.phone ? <>call {String(x.phone)}{x.decision_maker ? ` and ask for ${x.decision_maker}` : ""}. The <a href="#script">call script</a> and <a href="#email">email draft</a> are ready below; <a href="#log">record the call</a> afterwards.</> : <>find a phone number on their <a href={String(x.website ?? "#")} target="_blank" rel="noreferrer noopener">website</a>, or send the <a href="#email">email draft</a>.</>)
-            : step === "interested" || step === "proposal_sent" ? <>send examples from the <a href="/portfolio">portfolio</a> and a quote (<a href="#pricing">estimate below</a>), then record the response.</>
+            : step === "interested" ? <><a href={`/prospects/${id}/proposal`}>create the proposal</a>, send it with examples from the <a href="/portfolio">portfolio</a>, then mark it sent.</>
+            : step === "proposal_sent" ? <>follow up on the proposal; when they agree, choose &ldquo;Converted to client&rdquo;.</>
             : <>follow up as planned and <a href="#log">record the result</a>.</>}</p>}
         {client && <p className="small"><Link href={`/clients/${client.id}`} className="btn primary">Open client workspace →</Link></p>}
         {x.next_follow_up ? <p className="small">Next follow-up: <b>{new Date(String(x.next_follow_up)).toLocaleDateString()}</b></p> : null}
@@ -60,7 +61,7 @@ export default async function Prospect({ params, searchParams }: { params: Promi
           <p className="small">Original photo size: {pa?.photo_source?.best_width ? `${pa.photo_source.best_width} px (measured)` : <span className="muted">unknown</span>}</p>
           <p className="small"><Badge tone={acc.tone}>{acc.label}</Badge></p>
           <p className="small muted">Information from {x.researched_at ? new Date(String(x.researched_at)).toLocaleDateString() : "an unknown date"} · evidence score {x.score != null ? String(x.score) : "none"}</p>
-          {checks && x.website ? <form action={refreshDealer}><input type="hidden" name="id" value={id} /><button>Check the website again</button></form>
+          {checks && x.website && !x.is_test ? <form action={refreshDealer}><input type="hidden" name="id" value={id} /><button>Check the website again</button></form>
             : <p className="small muted">Website checks are off (Settings → Research).</p>}
         </Card>
         <Card title="Contact">
@@ -92,6 +93,7 @@ export default async function Prospect({ params, searchParams }: { params: Promi
         <Card title="Pricing estimate" id="pricing">
           <ul className="small">{pkg.quote.lines.map((l) => <li key={l}>{l}</li>)}</ul>
           <p className="small muted">Suggested starting prices from Settings → Business. Nothing is promised until you send a quote yourself.</p>
+          <Link className="btn primary" href={`/prospects/${id}/proposal`}>Create proposal</Link>
         </Card>
         <Card title="Follow-up plan">
           <ul className="small plain">{pkg.followUp.map((f) => <li key={f.date + f.action}><b>{f.date}</b> {f.action}</li>)}</ul>
@@ -109,7 +111,8 @@ export default async function Prospect({ params, searchParams }: { params: Promi
             <button className="primary">Save</button>
           </form>
           {p.log.length ? <ul className="small plain">{p.log.map((l) => <li key={l.id}><b>{new Date(l.created_at).toLocaleDateString()}</b> {l.channel}{l.outcome ? ` · ${l.outcome}` : ""}{l.notes ? <div className="muted">{l.notes}</div> : null}</li>)}</ul> : <p className="small muted">No contact recorded yet.</p>}
-          {p.tasks.length > 0 && <><h3>Next steps</h3><ul className="small plain">{p.tasks.map((t) => <li key={t.id}>{t.done_at ? "✓ " : ""}{t.title}{t.due_at ? ` · ${new Date(t.due_at).toLocaleDateString()}` : ""}</li>)}</ul></>}
+          {p.tasks.length > 0 && <><h3>Next steps</h3><ul className="small plain">{p.tasks.map((t) => <li key={t.id} className="spread"><span>{t.done_at ? "✓ " : ""}{t.title}{t.due_at ? ` · ${new Date(t.due_at).toLocaleDateString()}` : ""}</span>
+            {!t.done_at && <form action={completeTask}><input type="hidden" name="id" value={t.id} /><button className="link">done</button></form>}</li>)}</ul></>}
         </Card>
         <Card title="Permissions">
           {Object.entries(SCOPES).map(([k, l]) => { const g = p.perms.find((q) => q.scope === k); return <p key={k} className="small">{l}: {g ? (g.granted ? <Badge tone="ok">granted</Badge> : <Badge tone="bad">refused</Badge>) : <Badge>not recorded</Badge>}{g && <span className="muted"> {g.evidence} ({new Date(g.recorded_at).toLocaleDateString()})</span>}</p>; })}

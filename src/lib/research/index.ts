@@ -136,7 +136,7 @@ export async function checkSite(db: Db, id: string, f: Http = fetch, opts: { mod
         if (stated && prev && /counted by AutoStudio/i.test(d.inventory_source ?? "") && (stated < prev * 0.3 || stated > prev * 3)) {
           policy.notes.push(`Inventory page states ${stated}, far from the ${prev} counted before: kept ${prev}; check by hand.`);
         } else if (stated) { inv = stated; invSource = `${r.final} (number stated on the dealer's inventory page; counted by AutoStudio)`; }
-        else if (vdps.length >= 5) { inv = vdps.length; invSource = `${r.final} (vehicles listed on the first inventory page; counted by AutoStudio; may be more)`; }
+        else if (vdps.length >= 5 && !(prev && prev > vdps.length)) { inv = vdps.length; invSource = `${r.final} (vehicles listed on the first inventory page; counted by AutoStudio; may be more)`; }
         // when the inventory page lists no vehicle links (often built by script), try vehicle pages recorded earlier
         let pages = vdps;
         if (!pages.length) pages = (await db.query<{ listing_url: string }>(
