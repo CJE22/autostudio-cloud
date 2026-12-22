@@ -341,7 +341,7 @@ export async function startVerificationTest(form: FormData) {
     : which === "clean"
     // calibration: dealerships the original AutoStudio measured as already on clean backgrounds
     ? await d.query<{ id: string }>(`SELECT id FROM dealerships WHERE NOT is_test AND website IS NOT NULL AND access_status = 'allowed'
-        AND (photo_assessment->>'studio_fraction')::float >= 0.6 ORDER BY score DESC NULLS LAST LIMIT $1`, [n])
+        AND (photo_assessment->>'cluttered_fraction')::float <= 0.15 ORDER BY score DESC NULLS LAST LIMIT $1`, [n])
     : await d.query<{ id: string }>(
     `SELECT id FROM dealerships WHERE NOT is_test AND website IS NOT NULL AND COALESCE(access_status, '') NOT IN ('blocked_terms', 'blocked_robots')
        AND NOT EXISTS (SELECT 1 FROM research_checks c WHERE c.dealership_id = dealerships.id AND c.started_at > now() - interval '1 day')
