@@ -184,3 +184,9 @@ The report page shows, per processing route, tuning vs independent-validation su
 
 ## 54. Validation photos were many angles of a few vehicles
 The five whole validation galleries hold 147 standard exteriors but only 5 vehicles, and the automatic classifier labelled many Hilux and Picanto exteriors wrongly (by-eye review of all 366: Hilux 8 and Picanto 5 real standard exteriors). `fixtures/exterior-validation.json` is a capped set: 100 standard exteriors of 27 vehicles (57 new photos of 22 vehicles plus at most 10 per vehicle from the whole galleries). Its types were reviewed by eye; partial crops, open bonnets and window stickers were left out. It is validation only and never used to tune rules (test enforces no overlap with tuning sets).
+
+## 55. A "proposed" check still raised flags
+`removalAudit` ran with full effect while its registry status said "proposed". Proposed checks that support it now run in shadow mode (measured and recorded in the analysis, no flag, no effect on the result); other proposed corrections stay off. The report shows how many rebuilt photos the shadow check would have flagged, as evidence before activation.
+
+## 56. Model downloads
+Only files listed in `fixtures/models.json` can be downloaded (pinned Hugging Face revision, licence recorded, LFS sha256 or git sha1 verified; mismatches deleted). SAM 2.1 tiny and RF-DETR medium (ONNX, Apache-2.0) and Roboflow's own RF-DETR-Seg medium (safetensors, Apache-2.0). Evaluation only.

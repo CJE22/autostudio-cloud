@@ -47,6 +47,11 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.environment_recompose": (ctx) => runEnvironmentRecompose(ctx),
   "photo.interior_render": (ctx) => runInteriorRender(ctx),
   // $0, local: independent outline (ISNet) compared with Photoroom's; disagreement sends the photo to a person
+  // the pinned, licence-checked model files of fixtures/models.json (free; hash-verified)
+  async "models.download"() {
+    const { downloadModels } = await import("@/lib/photo/models");
+    return { files: await downloadModels() };
+  },
   async "photo.independent_check"({ db, job }) {
     const { runIndependentCheck } = await import("@/lib/photo/independent");
     const { photoId, model } = job.payload as { photoId: string; model?: "isnet-general-use" | "birefnet-general-lite" };

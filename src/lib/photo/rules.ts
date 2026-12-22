@@ -8,9 +8,13 @@ export async function rules(db: Db): Promise<Rule[]> {
 }
 
 /** Corrections turned off because they were reverted (merged into every later rebuild; earlier results are kept). */
-export async function revertedCorrections(db: Db): Promise<Record<string, false>> {
-  const r = await db.query<{ rule: string }>("SELECT rule FROM engine_rules WHERE status = 'reverted'");
-  return Object.fromEntries(r.map((x) => [x.rule, false]));
+const SHADOW_CAPABLE = ["removalAudit"];
+
+export async function revertedCorrections(db: Db): Promise<Record<string, false | "shadow">> {
+  const r = await db.query<{ rule: string; status: string }>("SELECT rule, status FROM engine_rules WHERE status = 'reverted' OR (status = 'proposed' AND engine = 'exterior')");
+  // reverted: switched off; proposed: shadow mode (measured, no effect on the result or its flags)
+  // (only checks built for shadow mode get it; any other proposed correction stays off until validated)
+  return Object.fromEntries(r.map((x) => [x.rule, x.status === "proposed" && SHADOW_CAPABLE.includes(x.rule) ? "shadow" : false]));
 }
 
 /** Interior engine options for reverted interior rules (the guard is switched off by an unreachable threshold). */

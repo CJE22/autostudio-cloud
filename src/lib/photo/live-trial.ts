@@ -160,7 +160,7 @@ export const ENGINE_TAG = "v5.5";
 
 export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
   const { batchId, photoId, run, corrections, profileVersion, padId, onlyBackgrounds, horizonFrac, horizonBlend, gallery } = job.payload as { batchId: string; photoId: string; run?: number;
-    corrections?: { glass?: boolean; fringe?: boolean; groundShade?: "photo" | "photoroom"; speckles?: boolean; edgeShadow?: boolean }; profileVersion?: number; padId?: string; onlyBackgrounds?: string[]; horizonFrac?: number; horizonBlend?: number; gallery?: string };
+    corrections?: { glass?: boolean; fringe?: boolean; groundShade?: "photo" | "photoroom"; speckles?: boolean; edgeShadow?: boolean; removalAudit?: false | "shadow" }; profileVersion?: number; padId?: string; onlyBackgrounds?: string[]; horizonFrac?: number; horizonBlend?: number; gallery?: string };
   const { activeProfile, profile } = await import("@/lib/photo/profiles");
   const prof = (profileVersion ? await profile(db, profileVersion) : null) ?? await activeProfile(db);
   const { engineCall } = await import("@/lib/photo/pool");

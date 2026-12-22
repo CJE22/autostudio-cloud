@@ -2,7 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { FLAWS } from "@/lib/photo/flaws";
 import { Badge, Card, Empty, Page } from "../../ui";
-import { resumeMixedViews, resumeThrottled, rebuildAllExteriors, runIndependentChecks, importAutoLearn, changeRuleStatus, rebuildEnvironments, resumeUnreachable } from "../actions";
+import { resumeMixedViews, resumeThrottled, rebuildAllExteriors, runIndependentChecks, importAutoLearn, changeRuleStatus, downloadModelFiles, rebuildEnvironments, resumeUnreachable } from "../actions";
 
 export default async function Report() {
   const d = await db();
@@ -27,8 +27,13 @@ export default async function Report() {
   const fails = await d.query<{ kind: string; last_error: string; n: number }>(
     "SELECT kind, last_error, count(*)::int n FROM jobs WHERE status = 'failed' GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 20");
   const { routeRecommendations } = await import("@/lib/photo/autolearn");
+  const { modelStatus } = await import("@/lib/photo/models");
   const { rules } = await import("@/lib/photo/rules");
   const recs = await routeRecommendations(d), engineRules = await rules(d);
+  // evidence for the proposed removal audit: newest result per photo built by an engine that measures it
+  const audit = (await d.query<{ measured: number; flagged: number; photos: number }>(`SELECT count(*)::int measured,
+      count(*) FILTER (WHERE jsonb_array_length(COALESCE(checks->'analysis'->'removalAudit'->'flags', '[]'::jsonb)) > 0)::int flagged, count(DISTINCT photo_id)::int photos
+    FROM (SELECT DISTINCT ON (photo_id) photo_id, checks FROM photo_versions WHERE provider = 'hybrid-photoroom-shadow' AND checks->'analysis'->'removalAudit' IS NOT NULL ORDER BY photo_id, created_at DESC) x`))[0];
   const fl = await d.query<{ category: string; n: number }>("SELECT category, count(*)::int n FROM failure_cases GROUP BY 1 ORDER BY 2 DESC");
   const checks = await d.query<{ model: string; flags: string[]; ms: number }>("SELECT model, flags, ms FROM outline_checks");
   const median = (a: number[]) => { const x = [...a].sort((p, q) => p - q); return x[Math.floor(x.length / 2)] ?? 0; };
@@ -47,6 +52,8 @@ export default async function Report() {
         outlines (reflections, main vehicle only) were retired after failing 15/15 and 20/20 tests.</p>
         {["isnet-general-use", "birefnet-general-lite"].map((m) => { const c = checks.filter((x) => x.model === m); return (
           <p key={m} className="small"><b>{m}</b>: {c.length} checked · {c.filter((x) => x.flags.length).length} disagree{c.length ? ` · median ${median(c.map((x) => x.ms))} ms per photo` : ""}</p>); })}
+        <p className="small" style={{ marginTop: 6 }}><b>Models under evaluation</b> (free, licence-checked, hash-verified; not used for production masks): {modelStatus().map((m) => `${m.id} ${m.present}/${m.files} files`).join(" · ")}</p>
+        <form action={downloadModelFiles}><button>Download the listed model files (free)</button></form>
         <form action={runIndependentChecks}><button>Check every exterior and mixed view with ISNet ($0)</button></form>
         <form action={runIndependentChecks}><input type="hidden" name="model" value="birefnet-general-lite" /><button>Benchmark BiRefNet-lite on the same photos ($0, ~15 s per photo)</button></form></Card>
         <Card title="AutoLearn failure library">
@@ -58,7 +65,7 @@ export default async function Report() {
         <table><tbody>{recs.map((r) => <tr key={r.route}><td className="small">{r.route}</td><td className="small">{r.tuning ? `tuning ${r.tuning.success ?? "-"}` : ""}</td><td className="small muted">{r.recommendation}</td></tr>)}</tbody></table>
         <p className="small" style={{ marginTop: 8 }}><b>Engine rules</b> (revert turns a correction off for every later result; earlier results are kept)</p>
         <table><tbody>{engineRules.map((r) => <tr key={r.rule}><td className="small">{r.engine} {r.introduced_in}</td><td className="small" title={r.description}>{r.rule}</td>
-          <td><Badge tone={r.status === "reverted" ? "warn" : r.status === "active" ? "ok" : undefined}>{r.status}</Badge></td><td className="small muted">{r.validation ?? ""}</td>
+          <td><Badge tone={r.status === "reverted" ? "warn" : r.status === "active" ? "ok" : undefined}>{r.status}</Badge></td><td className="small muted">{r.rule === "removalAudit" ? `would flag ${audit.flagged} of ${audit.measured} rebuilt photos` : r.validation ?? ""}</td>
           <td><form action={changeRuleStatus}><input type="hidden" name="rule" value={r.rule} /><input type="hidden" name="status" value={r.status === "reverted" ? "active" : "reverted"} />
           <button>{r.status === "reverted" ? "Restore" : "Revert"}</button></form></td></tr>)}</tbody></table></Card>
         <Card title="Throttled by Photoroom"><p className="small muted">Approved jobs that Photoroom refused with "throttled" (HTTP 429, nothing charged) wait until the time Photoroom gave. Same jobs: nothing is sent twice.</p>

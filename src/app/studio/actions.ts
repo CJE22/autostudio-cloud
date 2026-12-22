@@ -768,6 +768,15 @@ export async function runIndependentChecks(form?: FormData) {
   redirect("/studio/report");
 }
 
+/** Downloads the free, licence-checked model files listed in fixtures/models.json (pinned revision, hash-verified),
+ *  in the background. Evaluation only: no model is used for production masks until it passes independent validation. */
+export async function downloadModelFiles() {
+  const d = await db();
+  await enqueue(d, "models.download", {}, { key: `models.download:${new Date().toISOString().slice(0, 13)}`, maxAttempts: 1, priority: 9 });
+  await audit("models.download", "fixtures/models.json", {});
+  redirect("/studio/report");
+}
+
 /** Loads the documented visual review (ground truth for AutoQuality) and the failure registry into AutoLearn. */
 export async function importAutoLearn() {
   const { importEvaluations, importFailures } = await import("@/lib/photo/autolearn");
