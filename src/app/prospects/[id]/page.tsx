@@ -1,0 +1,116 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { db } from "@/lib/db";
+import { ACCESS_LABELS, inventoryKind, PIPELINE, prospectProfile } from "@/lib/discover";
+import { DEFAULT_BUSINESS, DEFAULT_PRICING, getSetting, problemFacts, salesPackage } from "@/lib/sales";
+import { decideDealership, logContact, recordPermission, saveDealerNotes, setPipeline } from "../../actions";
+import { Badge, Card, Empty, Page, usd } from "../../ui";
+
+type X = Record<string, unknown>;
+const SCOPES: Record<string, string> = { photos: "Use their photos", automated_access: "Automated website access", external_ai: "Send photos to Photoroom", branding: "Use their branding", ongoing: "Ongoing inventory", publishing: "Publish results" };
+
+export default async function Prospect({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const d = await db();
+  const p = await prospectProfile(d, id);
+  if (!p) notFound();
+  const x = p.x as X & { name: string };
+  const [biz, pricing] = await Promise.all([getSetting(d, "business", DEFAULT_BUSINESS), getSetting(d, "pricing", DEFAULT_PRICING)]);
+  const dealer = x as unknown as Parameters<typeof salesPackage>[0];
+  const pkg = salesPackage(dealer, biz, pricing, p.portfolioCount > 0);
+  const facts = problemFacts(dealer);
+  const phones = ((x.phones as Array<{ number: string; label: string | null; source_url: string | null }>) ?? []).filter((v, i, a) => a.findIndex((w) => w.number === v.number) === i);
+  const inv = inventoryKind(x.inventory_size as number | null, x.inventory_source as string | null);
+  const acc = ACCESS_LABELS[(x.access_status as string) ?? "unknown"] ?? ACCESS_LABELS.unknown;
+  const sources = (x.sources as string[]) ?? [];
+  const step = x.pipeline as string | null;
+  const pa = x.photo_assessment as { photo_source?: { best_width?: number } } | null;
+  return (
+    <Page title={x.name} sub={[x.city, x.state].filter(Boolean).join(", ") || "Location unknown"}>
+      <p className="small"><Link href="/prospects">← Prospects</Link> · <Link href="/discover">Discover</Link></p>
+      <Card title="Sales pipeline">
+        {step ? (
+          <div className="row">{PIPELINE.map(([k, l]) => (
+            <form key={k} action={setPipeline}><input type="hidden" name="id" value={id} /><input type="hidden" name="step" value={k} />
+              <button className={k === step ? "primary" : ""} disabled={k === step}>{l}</button></form>))}</div>
+        ) : (
+          <div className="row"><span className="small muted">Not saved as a prospect yet.</span>
+            <form action={decideDealership}><input type="hidden" name="id" value={id} /><input type="hidden" name="decision" value="saved" /><button className="primary">Save as prospect</button></form></div>
+        )}
+        {x.next_follow_up ? <p className="small">Next follow-up: <b>{new Date(String(x.next_follow_up)).toLocaleDateString()}</b></p> : null}
+      </Card>
+      <div className="grid">
+        <Card title="Dealership">
+          <p className="small">{x.website ? <a href={String(x.website)} target="_blank" rel="noreferrer noopener">{String(x.website)}</a> : <span className="muted">No website recorded</span>}</p>
+          {x.address ? <p className="small">{String(x.address)}{x.zip ? `, ${x.zip}` : ""}</p> : null}
+          <p className="small">Inventory: {inv === "counted" ? <>{String(x.inventory_size)} vehicles <Badge tone="info">counted on website</Badge></> : inv === "estimate" ? <>about {String(x.inventory_size)} <Badge>estimate</Badge></> : <span className="muted">unknown</span>}
+            {p.listingCount ? <span className="muted"> · {p.listingCount} listings recorded</span> : null}</p>
+          <p className="small">Original photo size: {pa?.photo_source?.best_width ? `${pa.photo_source.best_width} px (measured)` : <span className="muted">unknown</span>}</p>
+          <p className="small"><Badge tone={acc.tone}>{acc.label}</Badge></p>
+          <p className="small muted">Researched {x.researched_at ? new Date(String(x.researched_at)).toLocaleDateString() : "date unknown"} · score {x.score != null ? String(x.score) : "none"}</p>
+        </Card>
+        <Card title="Contact">
+          {x.decision_maker ? <p className="small">Decision-maker: <b>{String(x.decision_maker)}</b>{x.decision_maker_title ? `, ${x.decision_maker_title}` : ""}</p> : <p className="small muted">Decision-maker not found in public sources.</p>}
+          <p className="small">{x.phone ? <>{String(x.phone)} {x.phone_verified ? <Badge tone="ok">verified on dealer website</Badge> : <Badge>unverified</Badge>}</> : <span className="muted">No phone found</span>}</p>
+          {phones.length > 1 && <ul className="small plain">{phones.map((ph) => <li key={ph.number}>{ph.number}{ph.label ? ` (${ph.label})` : ""} {ph.source_url && <a className="muted" href={ph.source_url} target="_blank" rel="noreferrer noopener">source</a>}</li>)}</ul>}
+          {x.phone_note ? <p className="small muted">{String(x.phone_note)}</p> : null}
+          <p className="small">{x.email ? String(x.email) : <span className="muted">No public email found</span>}</p>
+        </Card>
+      </div>
+      <Card title="Photography opportunities">
+        {facts.length ? <ul className="small">{facts.map((f) => <li key={f.text}>{f.text} {f.verified ? <Badge tone="info">measured</Badge> : <Badge>research note, not verified</Badge>}</li>)}</ul> : <Empty>No photography assessment yet.</Empty>}
+        {(x.recommendation as { reasons?: string[] })?.reasons?.length ? <><h3>Why it was recommended</h3><ul className="small">{(x.recommendation as { reasons: string[] }).reasons.map((r) => <li key={r}>{r}</li>)}</ul></> : null}
+        {p.listings.length > 0 && <><h3>Example listings</h3><ul className="small plain">{p.listings.map((l) => <li key={l.id}>{l.listing_url ? <a href={l.listing_url} target="_blank" rel="noreferrer noopener">{l.title ?? l.listing_url}</a> : l.title} <span className="muted">{l.photo_count ?? "?"} photos{l.price ? ` · ${usd(Number(l.price))}` : ""}</span></li>)}</ul></>}
+      </Card>
+      <div className="grid">
+        <Card title="Call script">
+          {pkg.warnings.map((w) => <p key={w} className="small"><Badge tone="warn">note</Badge> {w}</p>)}
+          <pre className="script">{pkg.script}</pre>
+        </Card>
+        <Card title="Email draft">
+          <p className="small"><b>Subject:</b> {pkg.subject}</p>
+          <pre className="script">{pkg.email}</pre>
+          <p className="small muted">Copy it into your own email. AutoStudio never sends messages for you.</p>
+        </Card>
+      </div>
+      <div className="grid">
+        <Card title="Pricing estimate">
+          <ul className="small">{pkg.quote.lines.map((l) => <li key={l}>{l}</li>)}</ul>
+          <p className="small muted">Suggested starting prices from Settings → Business. Nothing is promised until you send a quote yourself.</p>
+        </Card>
+        <Card title="Follow-up plan">
+          <ul className="small plain">{pkg.followUp.map((f) => <li key={f.date + f.action}><b>{f.date}</b> {f.action}</li>)}</ul>
+          <p className="small muted">Portfolio examples available to send: {p.portfolioCount}.</p>
+        </Card>
+      </div>
+      <div className="grid">
+        <Card title="Record a call or email">
+          <form action={logContact} className="stack">
+            <input type="hidden" name="id" value={id} />
+            <div className="row"><select name="channel"><option value="call">Call</option><option value="email">Email</option><option value="visit">Visit</option><option value="text">Text</option><option value="other">Other</option></select>
+              <select name="outcome"><option value="">Outcome…</option><option>No answer / voicemail</option><option>Spoke – call back later</option><option>Interested</option><option>Asked for email</option><option>Sent sample</option><option>Not interested</option></select></div>
+            <textarea name="notes" rows={3} placeholder="Notes: who you spoke to, what they said" />
+            <div className="row"><input name="next" placeholder="Next step (optional)" /><input type="date" name="due" /></div>
+            <button className="primary">Save</button>
+          </form>
+          {p.log.length ? <ul className="small plain">{p.log.map((l) => <li key={l.id}><b>{new Date(l.created_at).toLocaleDateString()}</b> {l.channel}{l.outcome ? ` · ${l.outcome}` : ""}{l.notes ? <div className="muted">{l.notes}</div> : null}</li>)}</ul> : <p className="small muted">No contact recorded yet.</p>}
+          {p.tasks.length > 0 && <><h3>Next steps</h3><ul className="small plain">{p.tasks.map((t) => <li key={t.id}>{t.done_at ? "✓ " : ""}{t.title}{t.due_at ? ` · ${new Date(t.due_at).toLocaleDateString()}` : ""}</li>)}</ul></>}
+        </Card>
+        <Card title="Permissions">
+          {Object.entries(SCOPES).map(([k, l]) => { const g = p.perms.find((q) => q.scope === k); return <p key={k} className="small">{l}: {g ? (g.granted ? <Badge tone="ok">granted</Badge> : <Badge tone="bad">refused</Badge>) : <Badge>not recorded</Badge>}{g && <span className="muted"> {g.evidence} ({new Date(g.recorded_at).toLocaleDateString()})</span>}</p>; })}
+          <form action={recordPermission} className="row">
+            <input type="hidden" name="id" value={id} />
+            <select name="scope">{Object.entries(SCOPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            <select name="granted"><option value="yes">granted</option><option value="no">refused</option></select>
+            <input name="evidence" placeholder="Based on… e.g. email from owner 22 Dec" required />
+            <button>Record</button>
+          </form>
+        </Card>
+      </div>
+      <Card title="Notes and sources">
+        <form action={saveDealerNotes} className="stack"><input type="hidden" name="id" value={id} /><textarea name="notes" rows={4} defaultValue={String(x.notes ?? "")} /><button>Save notes</button></form>
+        {sources.length > 0 && <ul className="small plain">{sources.map((s) => <li key={s}><a href={s} target="_blank" rel="noreferrer noopener">{s}</a></li>)}</ul>}
+      </Card>
+    </Page>
+  );
+}

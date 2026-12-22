@@ -25,7 +25,22 @@ export async function homeData() {
     stats(d),
   ]);
   const qualifiedCount = num((await d.query<{ n: number }>("SELECT count(*)::int n FROM dealerships WHERE stage = 'qualified'"))[0]?.n);
+  const [pipe, follow, approvedReady, expenses, failed] = await Promise.all([
+    d.query<{ pipeline: string; n: number }>("SELECT pipeline, count(*)::int n FROM dealerships WHERE pipeline IS NOT NULL GROUP BY 1"),
+    d.query<{ id: string; name: string; next_follow_up: string }>(
+      "SELECT id, name, next_follow_up FROM dealerships WHERE next_follow_up IS NOT NULL AND next_follow_up < now() + interval '7 days' AND pipeline NOT IN ('converted', 'not_interested') ORDER BY next_follow_up LIMIT 6"),
+    d.query<{ n: number; r: number }>(`SELECT count(DISTINCT photo_id) FILTER (WHERE review = 'approved' AND NOT sandbox)::int n,
+       count(DISTINCT photo_id) FILTER (WHERE review IN ('pending', 'flagged') AND provider = 'photoroom-native'
+         AND NOT EXISTS (SELECT 1 FROM photo_versions w WHERE w.photo_id = v.photo_id AND w.review IN ('approved', 'rejected') AND w.created_at >= v.created_at))::int r
+     FROM photo_versions v`),
+    d.query<{ s: number }>("SELECT COALESCE(sum(amount_usd), 0)::float s FROM expenses WHERE spent_on >= date_trunc('month', now())"),
+    d.query<{ n: number }>("SELECT count(*)::int n FROM jobs WHERE status = 'failed' AND COALESCE(finished_at, created_at) > now() - interval '7 days'"),
+  ]);
+  const pipeline = Object.fromEntries(pipe.map((r) => [r.pipeline, num(r.n)])) as Record<string, number>;
   return {
+    pipeline, savedProspects: Object.entries(pipeline).filter(([k]) => !["converted", "not_interested"].includes(k)).reduce((a, [, v]) => a + v, 0),
+    awaitingContact: (pipeline.new ?? 0) + (pipeline.ready ?? 0), followUps: follow, approvedPhotos: num(approvedReady[0]?.n), awaitingReview: num(approvedReady[0]?.r),
+    expensesMonth: num(expenses[0]?.s), failedJobs: num(failed[0]?.n),
     opportunities: opps, qualifiedCount, tasks, activeClients: num(clients[0]?.n),
     photos: Object.fromEntries(photos.map((r) => [r.status, num(r.n)])) as Record<string, number>,
     revenueMonth: num(rev[0]?.s), aiCostMonth: num(ai[0]?.s), notifications: notes, jobs,

@@ -1,27 +1,35 @@
-import { dealershipsByStage } from "@/lib/data";
-import { decideDealership } from "../actions";
-import { Badge, Card, Empty, NotYet, Page } from "../ui";
+import Link from "next/link";
+import { db } from "@/lib/db";
+import { PIPELINE, pipelineCounts, prospectList } from "@/lib/discover";
+import { Badge, Card, Empty, Page } from "../ui";
 
-const KINDS = 6; // business info, photo analysis, phone script, pricing, follow-up email, objection responses
-
-export default async function Prospects() {
-  const list = await dealershipsByStage(["saved", "contacted", "interested", "awaiting_permission", "demo_sent", "negotiating"]);
+export default async function Prospects({ searchParams }: { searchParams: Promise<{ step?: string; q?: string }> }) {
+  const { step, q } = await searchParams;
+  const d = await db();
+  const [counts, list] = await Promise.all([pipelineCounts(d), prospectList(d, step, q)]);
+  const label = Object.fromEntries(PIPELINE);
+  const now = Date.now();
   return (
-    <Page title="Prospects" sub="Dealerships you saved, with their sales package and follow-ups.">
+    <Page title="Prospects" sub="Dealerships you saved, from first call to client.">
       <Card>
+        <div className="tabs">
+          <Link href="/prospects" className={!step ? "active" : ""}>Open ({PIPELINE.filter(([k]) => !["converted", "not_interested"].includes(k)).reduce((a, [k]) => a + (counts[k] ?? 0), 0)})</Link>
+          {PIPELINE.map(([k, l]) => <Link key={k} href={`/prospects?step=${k}`} className={step === k ? "active" : ""}>{l} ({counts[k] ?? 0})</Link>)}
+        </div>
+        <form className="filters" method="get">{step && <input type="hidden" name="step" value={step} />}<input name="q" placeholder="Search name or city" defaultValue={q ?? ""} /><button>Search</button></form>
         {list.length ? (
-          <table>
-            <thead><tr><th>Dealership</th><th>Stage</th><th>Sales package</th><th /></tr></thead>
-            <tbody>{list.map((d) => (
-              <tr key={d.id}>
-                <td>{d.name}<div className="muted small">{[d.city, d.state].filter(Boolean).join(", ")}</div></td>
-                <td><Badge>{d.stage.replace(/_/g, " ")}</Badge></td>
-                <td>{d.materials === KINDS ? <Badge tone="ok">ready</Badge> : <Badge tone="warn">{d.materials}/{KINDS} prepared</Badge>}</td>
-                <td><form action={decideDealership}><input type="hidden" name="id" value={d.id} /><input type="hidden" name="decision" value="restored" /><button>Move back to Discover</button></form></td>
+          <table className="list">
+            <thead><tr><th>Dealership</th><th>Phone</th><th>Step</th><th>Last contact</th><th>Next follow-up</th></tr></thead>
+            <tbody>{list.map((p) => (
+              <tr key={p.id}>
+                <td><Link href={`/prospects/${p.id}`}><b>{p.name}</b></Link><div className="muted small">{[p.city, p.state].filter(Boolean).join(", ")}</div></td>
+                <td className="small">{p.phone ?? <span className="muted">none found</span>} {p.phone && (p.phone_verified ? <Badge tone="ok">verified</Badge> : <Badge>unverified</Badge>)}</td>
+                <td><Badge tone={p.pipeline === "follow_up" ? "warn" : p.pipeline === "interested" ? "ok" : ""}>{label[p.pipeline]}</Badge></td>
+                <td className="small">{p.last_contact ? new Date(p.last_contact).toLocaleDateString() : <span className="muted">never</span>}</td>
+                <td className="small">{p.next_follow_up ? <Badge tone={new Date(p.next_follow_up).getTime() < now ? "bad" : ""}>{new Date(p.next_follow_up).toLocaleDateString()}</Badge> : <span className="muted">—</span>}</td>
               </tr>))}</tbody>
           </table>
-        ) : <Empty>No saved dealerships yet. Save one in Discover and it appears here.</Empty>}
-        <NotYet phase={5}>automatic preparation of verified contacts, photo analysis, phone script, pricing proposal, follow-up email and objection responses</NotYet>
+        ) : <Empty>No prospects here. Save dealerships in Discover and they appear as new prospects.</Empty>}
       </Card>
     </Page>
   );

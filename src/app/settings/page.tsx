@@ -1,10 +1,12 @@
 import { settingsData } from "@/lib/data";
-import { backupNow, checkTrialBalance, removeLiveTrialKey, removeOpenAIKey, removePhotoroomKey, runSelfTest, saveLiveTrialKey, saveOpenAIKey, savePhotoroomKey, testConnection, updateAutomation, updateLimit } from "../actions";
+import { saveBusinessPrefs, importFromOriginal, backupNow, checkTrialBalance, removeLiveTrialKey, removeOpenAIKey, removePhotoroomKey, runSelfTest, saveLiveTrialKey, saveOpenAIKey, savePhotoroomKey, testConnection, updateAutomation, updateLimit } from "../actions";
 import { db } from "@/lib/db";
 import { isSet } from "@/lib/env";
 import { liveState } from "@/lib/photo/live-trial";
 import { Badge, Card, Empty, Page } from "../ui";
 import { AUTOMATIONS, BUILT_PHASE } from "@/lib/automation";
+import { lastImportReport } from "@/lib/legacy/import";
+import { DEFAULT_BUSINESS, DEFAULT_PRICING, getSetting } from "@/lib/sales";
 
 const STATE: Record<string, { tone: "" | "ok" | "warn" | "bad" | "info"; label: string }> = {
   not_configured: { tone: "", label: "Not configured" },
@@ -16,6 +18,7 @@ const STATE: Record<string, { tone: "" | "ok" | "warn" | "bad" | "info"; label: 
 const AUTOMATION = AUTOMATIONS.map((a) => [a.key, a.label, a.phase] as const);
 
 export default async function Settings({ searchParams }: { searchParams: Promise<{ photoroom?: string; openai?: string; live?: string }> }) {
+  const imp = lastImportReport();
   const { reloadEnvValue } = await import("@/lib/secrets-store");
   reloadEnvValue("PHOTOROOM_API_KEY"); // picks up a key added to .env.local by hand, without a restart
   reloadEnvValue("OPENAI_API_KEY");
@@ -27,8 +30,30 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const prMsg = sp.photoroom, oaMsg = sp.openai, lvMsg = sp.live;
   const s = await settingsData();
   const auto = s.settings.automation ?? {};
+  const biz = await getSetting(await db(), "business", DEFAULT_BUSINESS);
+  const price = await getSetting(await db(), "pricing", DEFAULT_PRICING);
+  const PRICE_LABELS: Record<keyof typeof DEFAULT_PRICING, string> = { intro_vehicles: "Intro offer: vehicles", intro_price: "Intro offer: price ($)",
+    price_per_vehicle: "Per vehicle ($)", photos_included: "Photos included per vehicle", extra_photo_price: "Each extra photo ($)",
+    monthly_price: "Monthly plan ($)", monthly_vehicle_allowance: "Vehicles included per month", monthly_extra_vehicle: "Each extra vehicle per month ($)",
+    monthly_turnover: "Share of inventory replaced per month (0–1)", avg_exterior_photos: "Typical exterior photos per vehicle" };
   return (
-    <Page title="Settings" sub="Integrations, spending limits, automation, storage and backups.">
+    <Page title="Settings" sub="Business, photography, Photoroom, research, spending, storage, permissions and advanced tools.">
+      <nav className="tabs"><a href="#business">Business</a><a href="#photoroom">Photoroom</a><a href="#spending">Spending</a><a href="#automation">Research and automation</a><a href="#storage">Storage and backups</a><a href="#migration">Original AutoStudio</a><a href="/studio/report">Advanced photography tools</a><a href="/api/system/diagnostics">Diagnostics</a></nav>
+      <Card title="Business preferences" id="business">
+        <form action={saveBusinessPrefs} className="stack">
+          <div className="row">
+            <label className="small">Your name<br /><input type="text" name="your_name" defaultValue={biz.your_name} style={{ width: 180 }} /></label>
+            <label className="small">Business name<br /><input type="text" name="business_name" defaultValue={biz.business_name} style={{ width: 200 }} /></label>
+            <label className="small">Phone<br /><input type="text" name="your_phone" defaultValue={biz.your_phone} style={{ width: 150 }} /></label>
+            <label className="small">Email<br /><input type="text" name="your_email" defaultValue={biz.your_email} style={{ width: 220 }} /></label>
+            <label className="small">Turnaround<br /><input type="text" name="turnaround" defaultValue={biz.turnaround} style={{ width: 120 }} /></label>
+          </div>
+          <p className="small muted">Used in call scripts, email drafts and quotes. Starting prices (from the original AutoStudio; edit freely):</p>
+          <div className="row">{(Object.keys(PRICE_LABELS) as Array<keyof typeof DEFAULT_PRICING>).map((k) => (
+            <label key={k} className="small">{PRICE_LABELS[k]}<br /><input type="number" step="any" min="0" name={`p_${k}`} defaultValue={price[k]} /></label>))}</div>
+          <div><button className="primary">Save business preferences</button></div>
+        </form>
+      </Card>
       <h2>AI and service integrations</h2>
       <div className="grid two">
         {s.integrations.map((i) => {
@@ -116,7 +141,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       </div>
 
       <div className="grid two" style={{ marginTop: 22 }}>
-        <Card title="Spending limits (per month)">
+        <Card title="Spending limits (per month)" id="spending">
           <table><tbody>{s.limits.map((l) => (
             <tr key={l.provider}><td>{l.provider}</td><td>
               <form action={updateLimit} className="row"><input type="hidden" name="provider" value={l.provider} />
@@ -125,7 +150,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <p className="muted small">Every external call is checked against these limits first. At $0 nothing billable can run.</p>
         </Card>
 
-        <Card title="Automation">
+        <Card title="Automation" id="automation">
           <form action={updateAutomation}>
             {AUTOMATION.map(([k, label, phase]) => (
               <label key={k} className="row" style={{ padding: "5px 0" }}>
@@ -150,16 +175,18 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <p className="muted small">Jobs are stored in the database, retried safely and resumed after a restart.</p>
         </Card>
 
-        <Card title="Storage and backups" right={s.dbMode === "embedded" ? <form action={backupNow}><button>Back up now</button></form> : null}>
+        <Card title="Storage and backups" id="storage" right={s.dbMode === "embedded" ? <form action={backupNow}><button>Back up now</button></form> : null}>
           <p className="small">Database: <b>{s.dbMode === "postgres" ? "Supabase (Postgres)" : "local, on this PC"}</b></p>
           <p className="small">Data folder: <code>{s.dataDir}</code></p>
           {s.dbMode === "embedded" && (s.backups.length ? <ul className="small">{s.backups.map((b) => <li key={b}>{b}</li>)}</ul> : <Empty>No backups yet.</Empty>)}
         </Card>
 
-        <Card title="Migration from AutoStudio">
-          {s.legacy ? (
-            <pre className="small" style={{ whiteSpace: "pre-wrap", margin: 0 }}>{JSON.stringify((s.legacy as { summary?: unknown }).summary ?? s.legacy, null, 1)}</pre>
-          ) : <Empty>No inspection yet. Run <code>npm run migrate:inspect</code> while the original AutoStudio is open. It only reads; nothing is copied or changed.</Empty>}
+        <Card title="Import from the original AutoStudio" id="migration" right={<form action={importFromOriginal}><button className="primary">{imp ? "Import again (adds only what is new)" : "Import dealerships and research"}</button></form>}>
+          <p className="small muted">Copies the original AutoStudio database into this app&apos;s data folder and reads the copy. The original app and its files are never changed. Dealerships already here are matched by website and never overwritten; running it again only adds what is new.</p>
+          {imp ? (<>
+            <p className="small">Last import {new Date(imp.at).toLocaleString()}: {imp.dealerships.inserted} dealerships added, {imp.dealerships.merged} merged with existing records, {imp.dealerships.unchanged} already up to date · {imp.listings.inserted} website listings added ({imp.listings.existing} already here) · {imp.feedback.inserted} likes and saves · {imp.searches.inserted} past searches.</p>
+            <p className="small">Verification: {imp.verification.checked} of {imp.source.dealerships} original dealerships present · {imp.verification.mismatches.length} field differences · {imp.verification.duplicateDomains} duplicate websites · {imp.verification.countsMatch ? <Badge tone="ok">verified</Badge> : <Badge tone="warn">check the report</Badge>}</p>
+          </>) : <Empty>Not imported yet.</Empty>}
         </Card>
       </div>
     </Page>

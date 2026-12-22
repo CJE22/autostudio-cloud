@@ -57,12 +57,90 @@ export async function decideDealership(form: FormData) {
   const stage = decision === "saved" ? "saved" : decision === "rejected" ? "rejected" : "qualified";
   const d = await db();
   await d.tx(async (t) => {
-    const r = await t.query("UPDATE dealerships SET stage = $2, updated_at = now() WHERE id = $1 RETURNING id", [id, stage]);
+    const r = await t.query(
+      `UPDATE dealerships SET stage = $2, updated_at = now(),
+         pipeline = CASE WHEN $2 = 'saved' THEN COALESCE(pipeline, 'new') WHEN $2 = 'qualified' THEN NULL ELSE pipeline END WHERE id = $1 RETURNING id`, [id, stage]);
     if (!r.length) throw new Error("Dealership not found");
     await t.query("INSERT INTO dealership_decisions (dealership_id, decision, reason) VALUES ($1, $2, $3)", [id, decision, reason]);
   });
   await audit(`dealership.${decision}`, id, { reason });
   revalidatePath("/discover"); revalidatePath("/prospects"); revalidatePath("/");
+}
+
+const STEPS = ["new", "ready", "contacted", "interested", "proposal_sent", "follow_up", "converted", "not_interested"];
+
+/** Moves a prospect to a pipeline step. "Converted" creates the client workspace (once). */
+export async function setPipeline(form: FormData) {
+  const id = String(form.get("id")); const step = String(form.get("step"));
+  if (!STEPS.includes(step)) throw new Error("Unknown pipeline step");
+  const d = await db();
+  await d.tx(async (t) => {
+    const stage = step === "converted" ? "client" : step === "not_interested" ? "lost" : step === "contacted" ? "contacted" : step === "interested" ? "interested" : "saved";
+    const r = await t.query("UPDATE dealerships SET pipeline = $2, stage = $3, updated_at = now() WHERE id = $1 RETURNING id", [id, step, stage]);
+    if (!r.length) throw new Error("Dealership not found");
+    if (step === "converted") await t.query("INSERT INTO clients (dealership_id, status) VALUES ($1, 'onboarding') ON CONFLICT (dealership_id) DO NOTHING", [id]);
+  });
+  await audit("prospect.pipeline", id, { step });
+  revalidatePath(`/prospects/${id}`); revalidatePath("/prospects"); revalidatePath("/");
+}
+
+/** Records a call, email or visit with its outcome, and optionally the next step with a date. Nothing is sent. */
+export async function logContact(form: FormData) {
+  const id = String(form.get("id"));
+  const channel = String(form.get("channel") ?? "call");
+  if (!["call", "email", "visit", "text", "other"].includes(channel)) throw new Error("Unknown channel");
+  const outcome = String(form.get("outcome") ?? "").slice(0, 200) || null;
+  const notes = String(form.get("notes") ?? "").slice(0, 5000) || null;
+  const next = String(form.get("next") ?? "").slice(0, 300);
+  const due = String(form.get("due") ?? "");
+  const d = await db();
+  await d.tx(async (t) => {
+    await t.query("INSERT INTO contact_log (dealership_id, channel, outcome, notes) VALUES ($1, $2, $3, $4)", [id, channel, outcome, notes]);
+    await t.query("UPDATE dealerships SET pipeline = CASE WHEN pipeline IN ('new', 'ready') THEN 'contacted' ELSE pipeline END, updated_at = now() WHERE id = $1", [id]);
+    if (next || due) {
+      const at = due ? new Date(`${due}T09:00:00`).toISOString() : null;
+      await t.query("INSERT INTO tasks (dealership_id, title, due_at) VALUES ($1, $2, $3)", [id, next || "Follow up", at]);
+      if (at) await t.query("UPDATE dealerships SET next_follow_up = $2 WHERE id = $1", [id, at]);
+    }
+  });
+  await audit("prospect.contact", id, { channel, outcome });
+  revalidatePath(`/prospects/${id}`); revalidatePath("/prospects"); revalidatePath("/");
+}
+
+/** Records a permission with its evidence (e.g. "email from owner 2026-12-22"). Nothing is assumed. */
+export async function recordPermission(form: FormData) {
+  const id = String(form.get("id")); const scope = String(form.get("scope"));
+  const granted = form.get("granted") === "yes";
+  const evidence = String(form.get("evidence") ?? "").trim().slice(0, 500);
+  if (!evidence) throw new Error("Say what the permission is based on, for example \"email from the owner on 22 Dec\".");
+  if (!["automated_access", "photos", "branding", "ongoing", "external_ai", "publishing"].includes(scope)) throw new Error("Unknown permission");
+  await (await db()).query("INSERT INTO permissions (dealership_id, scope, granted, evidence) VALUES ($1, $2, $3, $4)", [id, scope, granted, evidence]);
+  await audit("permission.record", id, { scope, granted });
+  revalidatePath(`/prospects/${id}`);
+}
+
+/** Saves the editable notes on a dealership. */
+export async function saveDealerNotes(form: FormData) {
+  const id = String(form.get("id"));
+  await (await db()).query("UPDATE dealerships SET notes = $2, updated_at = now() WHERE id = $1", [id, String(form.get("notes") ?? "").slice(0, 20000)]);
+  revalidatePath(`/prospects/${id}`);
+}
+
+/** Business preferences used in scripts, emails and quotes. */
+export async function saveBusinessPrefs(form: FormData) {
+  const { putSetting, getSetting, DEFAULT_BUSINESS, DEFAULT_PRICING } = await import("@/lib/sales");
+  const d = await db();
+  const b = await getSetting(d, "business", DEFAULT_BUSINESS);
+  for (const k of Object.keys(DEFAULT_BUSINESS) as Array<keyof typeof DEFAULT_BUSINESS>) if (form.has(k)) b[k] = String(form.get(k)).slice(0, 200);
+  await putSetting(d, "business", b);
+  const p = await getSetting(d, "pricing", DEFAULT_PRICING);
+  for (const k of Object.keys(DEFAULT_PRICING) as Array<keyof typeof DEFAULT_PRICING>) {
+    const v = Number(form.get(`p_${k}`));
+    if (form.has(`p_${k}`) && Number.isFinite(v) && v >= 0) p[k] = v;
+  }
+  await putSetting(d, "pricing", p);
+  await audit("settings.business", "business", {});
+  revalidatePath("/settings");
 }
 
 export async function completeTask(form: FormData) {
@@ -176,4 +254,12 @@ export async function checkTrialBalance() {
   }
   revalidatePath("/settings");
   redirect(`/settings?live=${encodeURIComponent(msg)}#live-trial`);
+}
+
+/** Imports dealership research from the original AutoStudio (reads a copy of its database; the original is untouched). */
+export async function importFromOriginal() {
+  const d = await db();
+  await enqueue(d, "legacy.import", {}, { key: `legacy.import:${Date.now()}`, maxAttempts: 1, priority: 1 });
+  await audit("legacy.import", "original-autostudio", {});
+  redirect("/settings#migration");
 }

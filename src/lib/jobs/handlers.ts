@@ -49,6 +49,13 @@ export const HANDLERS: Record<string, Handler> = {
     return { steps, resumedFrom: done };
   },
 
+  /** Copies the original AutoStudio database and imports its dealership research (read-only, $0, no network). */
+  async "legacy.import"({ db }) {
+    const { importLegacy } = await import("@/lib/legacy/import");
+    const r = await importLegacy(db);
+    return { dealerships: r.dealerships, listings: r.listings, verified: r.verification.countsMatch };
+  },
+
   ...PHOTO_HANDLERS,
   ...SIGLIP_HANDLERS,
 };
