@@ -2,7 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { FLAWS } from "@/lib/photo/flaws";
 import { Badge, Card, Empty, Page } from "../../ui";
-import { resumeMixedViews, resumeThrottled, rebuildAllExteriors, runIndependentChecks, importAutoLearn, rebuildEnvironments, resumeUnreachable } from "../actions";
+import { resumeMixedViews, resumeThrottled, rebuildAllExteriors, runIndependentChecks, importAutoLearn, changeRuleStatus, rebuildEnvironments, resumeUnreachable } from "../actions";
 
 export default async function Report() {
   const d = await db();
@@ -26,6 +26,9 @@ export default async function Report() {
   const pres = ours.filter((r) => r.changed === 0).length;
   const fails = await d.query<{ kind: string; last_error: string; n: number }>(
     "SELECT kind, last_error, count(*)::int n FROM jobs WHERE status = 'failed' GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 20");
+  const { routeRecommendations } = await import("@/lib/photo/autolearn");
+  const { rules } = await import("@/lib/photo/rules");
+  const recs = await routeRecommendations(d), engineRules = await rules(d);
   const fl = await d.query<{ category: string; n: number }>("SELECT category, count(*)::int n FROM failure_cases GROUP BY 1 ORDER BY 2 DESC");
   const checks = await d.query<{ flags: string[]; ms: number }>("SELECT flags, ms FROM outline_checks");
   const median = (a: number[]) => { const x = [...a].sort((p, q) => p - q); return x[Math.floor(x.length / 2)] ?? 0; };
@@ -48,7 +51,14 @@ export default async function Report() {
         <p className="small muted">Every failure found by looking at results, with its route, engine, outline evidence, correction, outcome,
         independent validation and regression result. Quality figures by category and route: <a href="/api/studio/quality-metrics">quality metrics</a>.</p>
         <p className="small">{fl.length ? fl.map((f) => `${f.category}: ${f.n}`).join(" · ") : "Not loaded yet."}</p>
-        <form action={importAutoLearn}><button>Load the documented review and failure registry</button></form></Card>
+        <form action={importAutoLearn}><button>Load the documented review and failure registry</button></form>
+        <p className="small" style={{ marginTop: 8 }}><b>Route recommendations</b> (never applied automatically)</p>
+        <table><tbody>{recs.map((r) => <tr key={r.route}><td className="small">{r.route}</td><td className="small">{r.tuning ? `tuning ${r.tuning.success ?? "-"}` : ""}</td><td className="small muted">{r.recommendation}</td></tr>)}</tbody></table>
+        <p className="small" style={{ marginTop: 8 }}><b>Engine rules</b> (revert turns a correction off for every later result; earlier results are kept)</p>
+        <table><tbody>{engineRules.map((r) => <tr key={r.rule}><td className="small">{r.engine} {r.introduced_in}</td><td className="small" title={r.description}>{r.rule}</td>
+          <td><Badge tone={r.status === "reverted" ? "warn" : r.status === "active" ? "ok" : undefined}>{r.status}</Badge></td><td className="small muted">{r.validation ?? ""}</td>
+          <td><form action={changeRuleStatus}><input type="hidden" name="rule" value={r.rule} /><input type="hidden" name="status" value={r.status === "reverted" ? "active" : "reverted"} />
+          <button>{r.status === "reverted" ? "Restore" : "Revert"}</button></form></td></tr>)}</tbody></table></Card>
         <Card title="Throttled by Photoroom"><p className="small muted">Approved jobs that Photoroom refused with "throttled" (HTTP 429, nothing charged) wait until the time Photoroom gave. Same jobs: nothing is sent twice.</p>
         <form action={resumeThrottled}><button>Resume throttled approved jobs</button></form>
         <form action={resumeMixedViews} style={{ marginTop: 6 }}><button title="Approved steps that never started (mixed-view full tests, crowded-lot main-vehicle outlines): one approved call each, never twice">Resume approved steps that never started</button></form></Card>

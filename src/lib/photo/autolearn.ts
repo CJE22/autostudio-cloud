@@ -60,3 +60,19 @@ export async function failureSummary(db: Db) {
   return db.query<{ route: string | null; category: string; outcome: string; n: number }>(
     "SELECT route, category, outcome, count(*)::int n FROM failure_cases GROUP BY 1, 2, 3 ORDER BY n DESC");
 }
+
+/** Route recommendation from evidence (shown to a person; never applied automatically). A route may only be
+ *  considered for lighter review when INDEPENDENT validation photos show >= 95% editing success on >= 100 photos and no
+ *  false approval; until then every result on it keeps full human review. */
+export async function routeRecommendations(db: Db) {
+  const { qualityMetrics } = await import("@/lib/photo/quality");
+  const tuning = await qualityMetrics(db, null, "tuning"), validation = await qualityMetrics(db, null, "validation");
+  const ids = new Set([...tuning.byRoute, ...validation.byRoute].map((r) => r.key));
+  return [...ids].map((route) => {
+    const t = tuning.byRoute.find((r) => r.key === route), v = validation.byRoute.find((r) => r.key === route);
+    const vn = v ? v.editedOk + v.needsCorrection : 0;
+    const ok = !!v && vn >= 100 && (v.editingSuccessRate ?? 0) >= 0.95 && v.falseApprovals.count === 0 && v.vehiclePreservation.visualAlterations === 0;
+    return { route, tuning: t ? { photos: t.photos, success: t.editingSuccessRate } : null, validation: v ? { photos: v.photos, edited: vn, success: v.editingSuccessRate, falseApprovals: v.falseApprovals.count } : null,
+      recommendation: ok ? "candidate for lighter review: owner decision required" : vn ? `keep full review (independent evidence: ${vn} edited photo(s), target 100 at >= 95%)` : "keep full review (no independent evidence yet)" };
+  });
+}

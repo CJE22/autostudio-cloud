@@ -520,6 +520,8 @@ export const FLAW_TYPES = {
   extra_objects: "Other objects kept with the vehicle (people, vehicles, signs, poles)",
   second_vehicle: "A second vehicle is part of the mask",
   see_through_glass: "Glass is partly transparent: the old background may show through the windows",
+  upper_body_changed: "Local corrections removed part of the upper body (roof, rails, antenna, mirrors?)",
+  tyre_changed: "Local corrections removed part of a tyre",
   holes: "Holes inside the vehicle outline (cut-out windows or missing parts)",
   edge_halo: "Edges carry colour from the old background (halo/fringe risk)",
   ground_contact_estimated: "Tyre contact could not be confirmed; shadow and floor position are estimated",
@@ -1217,6 +1219,26 @@ export function paddedPlacement(w, h, outW, outH, p) {
 }
 
 /** Sets every non-vehicle pixel that cannot be reached from the photo border to vehicle (255). Returns the count. */
+/** v5.5 removal audit (independent of the corrections that made the changes): which parts of Photoroom's vehicle
+ *  outline the local corrections took away, by zone. Ground fixes belong low and between the tyres; anything taken
+ *  from the upper body (roof, rails, antenna, mirrors, pillars) or from a tyre is reported as a possible genuine part
+ *  removed, so a person checks it. Pure function: before/after alpha masks, the vehicle box and tyre contacts. */
+export function removalAudit(before, after, w, h, bbox, feet = [], { minShare = 0.0005 } = {}) {
+  let vehicle = 0; for (let i = 0; i < w * h; i++) if (before[i] >= 128) vehicle++;
+  const zone = { upper: 0, tyres: 0, lower: 0 };
+  const yUpper = bbox.y0 + bbox.bh * 0.55, tyreR = Math.max(4, bbox.bw * 0.09);
+  for (let y = bbox.y0; y <= bbox.y1; y++) for (let x = bbox.x0; x <= bbox.x1; x++) {
+    const i = y * w + x; if (before[i] < 128 || after[i] >= 128) continue;
+    if (y < yUpper) zone.upper++;
+    else if (feet.some((f) => Math.abs(f.x - x) <= tyreR && f.y - y <= bbox.bh * 0.35)) zone.tyres++;
+    else zone.lower++;
+  }
+  const lim = Math.max(200, vehicle * minShare), flags = [];
+  if (zone.upper > lim) flags.push("upper_body_changed");
+  if (zone.tyres > lim) flags.push("tyre_changed");
+  return { vehicle, removed: zone, flags };
+}
+
 export function fillEnclosedHoles(v, w, h) {
   const seen = new Uint8Array(w * h), q = new Int32Array(w * h); let qh = 0, qt = 0;
   const push = (i) => { if (!seen[i] && v[i] < 128) { seen[i] = 1; q[qt++] = i; } };
@@ -1605,6 +1627,12 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
     const filled = fillEnclosedHoles(v, w, h);
     report.openingsProtected = filled;
     flag("openings_protected", "warning", `Mixed view: ${filled} px enclosed by the vehicle outline kept as original (interior seen through openings protected; surroundings seen through glass may remain)`);
+  }
+  if (!geoV.empty) {
+    const ra = removalAudit(vehV3, v, w, h, geoV.bbox, geoV.feet);
+    report.removalAudit = ra;
+    if (ra.flags.includes("upper_body_changed")) flag("upper_body_changed", "critical", `Local corrections removed ${ra.removed.upper} px from the upper body (roof, rails, antenna, mirrors?): a person must check before approval`);
+    if (ra.flags.includes("tyre_changed")) flag("tyre_changed", "critical", `Local corrections removed ${ra.removed.tyres} px at a tyre: a person must check before approval`);
   }
   await save1(v, "vehicle-mask.png", w, h);
   await save1(vehV3, "vehicle-mask-v3.png", w, h); // before the ground-fringe fix (revert)

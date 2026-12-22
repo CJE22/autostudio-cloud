@@ -342,14 +342,14 @@ export function processInterior({ rgb, w, h }, { primary, secondary }, shotType,
 }
 
 /** Files in, files out (runs in the engine worker). If nothing may change, the ORIGINAL FILE is copied byte for byte. */
-export async function runInterior({ originalPath, primaryPath, secondaryPath, shotType, studio, outDir, galleryHorizon }) {
+export async function runInterior({ originalPath, primaryPath, secondaryPath, shotType, studio, outDir, galleryHorizon, ruleOpts = {} }) {
   const t0 = Date.now();
   fs.mkdirSync(outDir, { recursive: true });
   const img = await loadRgb(originalPath);
   // close-ups need no outline: they are never edited (the original file is returned)
   const primary = primaryPath ? (await loadMask(primaryPath, img.w, img.h)).alpha : new Uint8Array(img.w * img.h).fill(255);
   const secondary = secondaryPath ? (await loadMask(secondaryPath, img.w, img.h)).alpha : null;
-  const r = processInterior(img, { primary, secondary }, shotType, studio, { galleryHorizon });
+  const r = processInterior(img, { primary, secondary }, shotType, studio, { ...ruleOpts, galleryHorizon });
   const report = { ...r.report, ms: 0, original: { w: img.w, h: img.h }, files: {} };
   if (r.unchanged) {
     const ext = path.extname(originalPath) || ".jpg";

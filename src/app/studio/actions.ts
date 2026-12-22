@@ -741,3 +741,14 @@ export async function importAutoLearn() {
   await audit("autolearn.import", "fixtures", { evaluations: e, failures: f });
   redirect("/studio/report");
 }
+
+/** AutoLearn: change the status of an engine rule (revert turns it off for every later result; earlier results kept). */
+export async function changeRuleStatus(form: FormData) {
+  const rule = String(form.get("rule") ?? ""), status = String(form.get("status") ?? "");
+  if (!/^[A-Za-z]+$/.test(rule) || !["proposed", "validated", "active", "reverted"].includes(status)) throw new Error("Invalid request.");
+  const { setRuleStatus } = await import("@/lib/photo/rules");
+  const d = await db();
+  await setRuleStatus(d, rule, status as "proposed" | "validated" | "active" | "reverted", String(form.get("note") ?? "changed on the report page"));
+  await audit("engine.rule_status", rule, { status });
+  redirect("/studio/report");
+}

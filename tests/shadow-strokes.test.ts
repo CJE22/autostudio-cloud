@@ -70,3 +70,19 @@ describe("v5.4 fillIrregularHoles (regression: Honda City #51/#60/#89 cabin thro
     expect(v[0]).toBe(0); expect(v[75 * W + 60]).toBe(0);
   });
 });
+
+describe("v5.5 removal audit (genuine parts taken away by local corrections)", () => {
+  it("reports removals from the upper body or a tyre, not ground fixes between the tyres", async () => {
+    // @ts-expect-error plain JS module
+    const { removalAudit } = await import("../src/photo-engine/engine.mjs");
+    const w = 200, h = 120, before = new Uint8Array(w * h);
+    for (let y = 20; y < 100; y++) for (let x = 20; x < 180; x++) before[y * w + x] = 255;
+    const bbox = { x0: 20, y0: 20, x1: 179, y1: 99, bw: 160, bh: 80 }, feet = [{ x: 45, y: 99 }, { x: 155, y: 99 }];
+    const ground = Uint8Array.from(before); for (let y = 92; y < 100; y++) for (let x = 80; x < 120; x++) ground[y * w + x] = 0;
+    expect(removalAudit(before, ground, w, h, bbox, feet).flags).toEqual([]);
+    const roof = Uint8Array.from(before); for (let y = 20; y < 30; y++) for (let x = 60; x < 120; x++) roof[y * w + x] = 0;
+    expect(removalAudit(before, roof, w, h, bbox, feet).flags).toContain("upper_body_changed");
+    const tyre = Uint8Array.from(before); for (let y = 85; y < 100; y++) for (let x = 35; x < 58; x++) tyre[y * w + x] = 0;
+    expect(removalAudit(before, tyre, w, h, bbox, feet).flags).toContain("tyre_changed");
+  });
+});

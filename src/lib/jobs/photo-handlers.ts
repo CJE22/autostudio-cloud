@@ -516,10 +516,10 @@ async function runInteriorRender({ db, job }: Ctx) {
   const versionId = crypto.randomUUID(), outDir = resultDir(photoId, versionId);
   const report = await engineCall<{ verdict: string; flags: string[]; files: { result: string; unchanged?: boolean } }>("runInterior", {
     originalPath: abs(p.original_path), primaryPath: primary ?? secondary ? abs((primary ?? secondary)!.path) : null, secondaryPath: primary && secondary ? abs(secondary.path) : null,
-    shotType: p.shot_type, studio: bg.params, outDir, galleryHorizon });
+    shotType: p.shot_type, studio: bg.params, outDir, galleryHorizon, ruleOpts: await (await import("@/lib/photo/rules")).interiorRuleOptions(db) });
   await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
     VALUES ($1, $2, 'composite', $3, 'interior-background', true, $4, $5, 'flagged')`,
-    [versionId, photoId, rel(path.join(outDir, report.files.result)), JSON.stringify({ background, shotType: p.shot_type, profileVersion, galleryHorizon, engine: "interior-background-1.0" }), JSON.stringify(report)]);
+    [versionId, photoId, rel(path.join(outDir, report.files.result)), JSON.stringify({ background, shotType: p.shot_type, profileVersion, galleryHorizon, engine: (report as { engine?: string }).engine ?? "interior-background" }), JSON.stringify(report)]);
   return { verdict: report.verdict, flags: report.flags };
 }
 

@@ -175,3 +175,9 @@ Every one of the 197 photographs (City 89, Innova 108) was reviewed by eye, not 
   approvals (least-severe automatic verdict on a defective result), false rejections (critical verdict on a good
   result), manual intervention, outside calls per photo, cost per 1,000 at list prices, by gallery, category and
   route. Job processing time is now recorded (jobs.started_at). Test proves unchanged photos are not counted.
+
+## 52. Corrections could not be reversed without a code change (21 Dec, evening)
+AutoLearn now keeps an engine rule registry (migration 0021): each correction has a version, status (proposed / validated / active / reverted) and a history row for every change. Reverting a rule on the report page turns it off for later results only; earlier results are kept. New rules start as "proposed" and are never switched on automatically. Exterior v5.5 adds `removalAudit` (upper body and tyre pixels changed outside the shadow zone are flagged critical), registered as proposed until the regression run.
+
+## 53. Route recommendations need independent evidence
+The report page shows, per processing route, tuning vs independent-validation success. A route can only be suggested for lighter review with >= 100 independent edited photos at >= 95% success, no false approval and no visual alteration; the suggestion is for the owner to decide, never applied automatically.
