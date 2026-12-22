@@ -669,9 +669,10 @@ export async function applyReviewedLabels(form: FormData) {
  *  for tuning). Applies the by-eye "exterior" types, tags the photos "exterior-set" and prepares batches of at most 50
  *  photos (about 100 free calls each) that WAIT for your approval. Nothing is sent by this action, and it never makes
  *  a second batch for photos that already have one waiting or approved. */
-export async function prepareExteriorValidation() {
+export async function prepareExteriorValidation(form?: FormData) {
   const fs = await import("node:fs"), path = await import("node:path");
-  const set: { selection: string[]; truth: Record<string, string> } = JSON.parse(fs.readFileSync(path.join(process.cwd(), "fixtures", "exterior-validation.json"), "utf8"));
+  const file = form?.get("set") === "outdoor" ? "outdoor-validation.json" : "exterior-validation.json";
+  const set: { selection: string[]; truth: Record<string, string> } = JSON.parse(fs.readFileSync(path.join(process.cwd(), "fixtures", file), "utf8"));
   const d = await db();
   const rows = await d.query<PhotoRow>("SELECT * FROM photos WHERE original_name = ANY($1::text[]) AND 'holdout' = ANY(tags)", [set.selection]);
   const missing = set.selection.filter((t) => !rows.some((r) => r.original_name === t));
@@ -694,7 +695,7 @@ export async function prepareExteriorValidation() {
       [chunk.map((p) => p.id), ["segment", "full_test"], calls, photoroomIsSandbox()]);
     made.push(r[0].id);
   }
-  await audit("batch.prepared", "exterior-validation", { kind: "exterior_validation", batches: made, photos: ok.length, skippedBusy: rows.length - fresh.length, notEligible: fresh.length - ok.length });
+  await audit("batch.prepared", file, { kind: "exterior_validation", batches: made, photos: ok.length, skippedBusy: rows.length - fresh.length, notEligible: fresh.length - ok.length });
   redirect(made.length ? `/studio/batches/${made[0]}` : "/studio/galleries");
 }
 

@@ -190,3 +190,19 @@ The five whole validation galleries hold 147 standard exteriors but only 5 vehic
 
 ## 56. Model downloads
 Only files listed in `fixtures/models.json` can be downloaded (pinned Hugging Face revision, licence recorded, LFS sha256 or git sha1 verified; mismatches deleted). SAM 2.1 tiny and RF-DETR medium (ONNX, Apache-2.0) and Roboflow's own RF-DETR-Seg medium (safetensors, Apache-2.0). Evaluation only.
+
+## 57. Segmentation model comparison (36 photos, 9 with a real Photoroom outline problem; 21 Dec, evening)
+Correction to 50: BiRefNet-lite failed only inside the 8 GB cloud session; on the PC (15.6 GB) it runs (old lab 14 s, app benchmark about 23 s per photo while other jobs run).
+Independent check = flag when the largest disagreement with Photoroom's outline is >= 3% of the vehicle:
+| Check | Real problems found | False alarms | Missed |
+| --- | --- | --- | --- |
+| RF-DETR-Seg medium (Roboflow, Apache-2.0) | 7/9 | 2/27 | I6 (tailgate on roof), C88 (kiosk) |
+| ISNet | 6/9 | 5/27 | I6, C87, C88 |
+| SAM 2.1 tiny, box from RF-DETR detection | 5/9 | 1/27 | Avante 15, I6, C36, C88 |
+| SAM 2.1 tiny, box from Photoroom | 3/9 | 0/27 | (follows Photoroom's own box: not independent) |
+| RF-DETR detection "other vehicle covered" | 5/9 | 11/27 | too noisy: overlapping boxes |
+| SAM 2.1 AND RF-DETR-Seg | 5/9 | 1/27 | |
+Agreement between models did not mean correctness: SAM 2.1 and RF-DETR-Seg agreed with Photoroom on I6 and C88, which are wrong. As mask sources none beats Photoroom on correct photos (median IoU with Photoroom 0.93-0.95; RF-DETR-Seg edges are coarse and it fills the glass). Decision: Photoroom stays the mask source; RF-DETR-Seg is the best independent checker (sandbox CPU: 0.5 s per photo) and replaces nothing until it is validated on the exterior validation batches; it needs an ONNX export before it can run inside the app. Scripts: scripts/segbench/. Raw results: fixtures/segmentation-benchmark-2026-12-21.json.
+
+## 58. Validation library: outdoor used cars
+`fixtures/outdoor-validation.json`: 97 exteriors of 64 everyday vehicles photographed outdoors (streets and parking lots, sun and shade, asphalt and cobbles, trees, buildings, other parked cars, vans, pickups, SUVs, wagons, luxury; 1992-2027). CC BY-SA 4.0, Mr.choppers. Validation only. Gaps: few genuine dealership lots, few vehicles older than 2010, mostly European models.

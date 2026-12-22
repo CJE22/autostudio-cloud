@@ -31,6 +31,8 @@ export default async function Galleries({ searchParams }: { searchParams: Promis
       <Card title="Independent exterior validation set">
         <p className="small">100 standard exteriors of 27 different vehicles, never used for tuning (at most 10 per vehicle). Preparing applies the by-eye photo types and makes batches that wait for your approval; nothing is sent until you approve.</p>
         <form action={prepareExteriorValidation}><button>Prepare exterior validation batches (approval needed)</button></form>
+        <p className="small" style={{ marginTop: 8 }}>Outdoor used-car set: 97 exteriors of 64 everyday vehicles on streets and parking lots (sun, shade, other cars), never used for tuning.</p>
+        <form action={prepareExteriorValidation}><input type="hidden" name="set" value="outdoor" /><button>Prepare outdoor validation batches (approval needed)</button></form>
       </Card>
       <p className="small">Studio: {STUDIOS.map((s) => <Link key={s} href={`?studio=${s}${version ? `&v=${version}` : ""}`} style={{ marginRight: 10, fontWeight: s === studio ? 700 : 400 }}>{s}</Link>)}
         {" · "}Version: <Link href={`?studio=${studio}`}>newest</Link>{[5, 6].map((v) => <Link key={v} href={`?studio=${studio}&v=${v}`} style={{ marginLeft: 8 }}>v{v}</Link>)}</p>
