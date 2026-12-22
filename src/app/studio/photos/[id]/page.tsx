@@ -14,8 +14,8 @@ type Report = { frame?: { ox: number; oy: number; W: number; H: number }; flags?
   preservation?: Record<string, number | boolean | string>; output?: { w: number; h: number }; crops?: { name: string; file: string }[];
   halo?: { score: number }; feet?: { x: number; y: number; tyreLike: boolean }[]; glassShare?: number; holeShare?: number };
 
-export default async function PhotoPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default async function PhotoPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ queue?: string }> }) {
+  const { id } = await params; const queue = (await searchParams).queue === "1";
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const d = await db();
   const p = (await d.query<{ id: string; original_name: string; original_path: string; width: number; height: number; tags: string[];
@@ -32,11 +32,14 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
       "SELECT r.* FROM version_reviews r JOIN photo_versions v ON v.id = r.version_id WHERE v.photo_id = $1 ORDER BY r.created_at DESC", [id]),
   ]);
   const flawLabel = Object.fromEntries(FLAWS);
+  const checks = await d.query<{ model: string; flags: string[]; extra_share: string; missing_share: string; regions: RegionFinding[] | null }>(
+    "SELECT model, flags, extra_share, missing_share, regions FROM outline_checks WHERE photo_id = $1 ORDER BY model DESC", [id]);
+  const openedAt = Date.now();
   return (
     <Page title={p.original_name} sub={`${p.width}×${p.height} · ${p.tags.join(", ") || "no tags"}`}>
       <p className="small"><Link href="/studio">← Studio</Link>{p.attribution && <span className="muted"> · {p.attribution}</span>}</p>
       {missing.length > 0 && <div className="card" style={{ borderColor: "#c33", marginBottom: 12 }}><p className="small"><Badge tone="bad">approval blocked</Badge> Known missing component{missing.length > 1 ? "s" : ""}: {missing.map((m) => `${m.component}${m.note ? ` (${m.note})` : ""}`).join("; ")}. No result of this photo can be approved until it is rebuilt from a corrected or new outline (made after this defect was recorded) and you have checked that the component is present.</p></div>}
-      <SimpleView p={p} best={pickBest(versions)} reviews={reviews} versions={versions} />
+      <SimpleView p={p} best={pickBest(versions)} reviews={reviews} versions={versions} checks={checks} openedAt={openedAt} queue={queue} />
 
       <details style={{ marginTop: 18 }}>
         <summary className="small"><b>Technical details</b> (all results, outlines, automatic inspections, close-ups)</summary>
@@ -100,7 +103,7 @@ export default async function PhotoPage({ params }: { params: Promise<{ id: stri
                 <h2>Your review</h2>
                 {vr.map((x, i) => <p key={i} className="small"><Badge tone={x.verdict === "acceptable" ? "ok" : x.verdict === "unacceptable" ? "bad" : "warn"}>{x.verdict.replace("_", " ")}</Badge> {x.reviewer}: {x.flaws.map((f) => flawLabel[f] ?? f).join("; ")}{x.note && ` - ${x.note}`}</p>)}
                 <form action={reviewVersion}>
-                  <input type="hidden" name="version" value={v.id} />
+                  <input type="hidden" name="version" value={v.id} /><input type="hidden" name="opened_at" value={openedAt} />
                   <div className="flaws">{FLAWS.map(([k, label]) => <label key={k} className="small"><input type="checkbox" name="flaw" value={k} /> {label}</label>)}</div>
                   <input type="text" name="note" placeholder="Note (optional)" style={{ width: "100%", marginTop: 6 }} />
                   {missing.length > 0 && <label className="small" style={{ display: "block", marginTop: 6 }}><input type="checkbox" name="components_present" value="yes" /> I checked this result: {missing.map((m) => m.component).join(", ")} present</label>}
@@ -141,15 +144,23 @@ function versionTitle(v: { provider: string; params: { background?: string; back
   return `Studio: ${bg}`;
 }
 
+type RegionFinding = { region: string; code: string; severity: string; share: number; box: [number, number, number, number] | null };
+const REGION_TEXT: Record<string, string> = { background_kept: "background may be kept", foreign_object_in_outline: "another object (vehicle, person, sign) inside the outline",
+  roof_area_missing: "roof area may be missing (antenna, rails, roof box?)", wheel_area_missing: "part of a wheel or tyre may be missing", end_area_missing: "bumper, mirror or light area may be missing",
+  body_area_missing: "body area may be missing", thin_part_review: "thin part (antenna, rail) may be missing" };
+const REGION_NAME: Record<string, string> = { roof: "roof", wheels: "wheels", end_left: "left end", end_right: "right end", body: "body", surroundings: "surroundings" };
 type V = { id: string; path: string; provider: string; sandbox: boolean; params: { background?: string; backgroundName?: string }; checks: Report; review: string; created_at: string };
 /** The result a customer would get: the newest deliverable (not sandbox) hybrid on showroom gray, else the newest deliverable result. */
 function pickBest(vs: V[]): V | null {
   const real = vs.filter((v) => !v.sandbox);
   return real.find((v) => v.provider === "hybrid-photoroom-shadow" && /gray/i.test(v.params.backgroundName ?? v.params.background ?? ""))
-    ?? real.find((v) => v.provider === "hybrid-photoroom-shadow") ?? real[0] ?? null;
+    ?? real.find((v) => v.provider === "hybrid-photoroom-shadow") ?? real[0]
+    // no deliverable yet: the newest TEST result (sandbox, watermarked) can still be judged visually, never approved for delivery
+    ?? vs.find((v) => v.provider === "hybrid-photoroom-shadow") ?? null;
 }
 
-function SimpleView({ p, best, reviews, versions }: { versions: V[]; p: { id: string; original_path: string; width: number; height: number; screening: Screening | null; category: string | null; screening_feedback: string | null;
+function SimpleView({ p, best, reviews, versions, checks, openedAt, queue }: { versions: V[]; openedAt: number; queue: boolean;
+  checks: { model: string; flags: string[]; extra_share: string; missing_share: string; regions: RegionFinding[] | null }[]; p: { id: string; original_path: string; width: number; height: number; screening: Screening | null; category: string | null; screening_feedback: string | null;
   shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null; shot_type_reason: string | null };
   best: V | null; reviews: { version_id: string; verdict: string; created_at: string }[] }) {
   const s = p.screening;
@@ -159,6 +170,9 @@ function SimpleView({ p, best, reviews, versions }: { versions: V[]; p: { id: st
   const PHOTO_CODES = new Set(["vehicle_cut_off", "second_vehicle", "low_resolution", "vehicle_small", "sandbox_watermark", "edge_halo"]); // edge_halo: not calibrated yet, technical view only
   const editIssues = all.filter((f, i) => !PHOTO_CODES.has(f.code) && all.findIndex((g) => g.label === f.label) === i);
   const last = best ? reviews.find((r) => r.version_id === best.id) : undefined;
+  const rf = checks.find((c) => c.model === "rfdetr-seg-medium");
+  const regions = (rf?.regions ?? []).filter((f) => f.box && f.code !== "thin_part_review");
+  const boxes = regions.map((f) => ({ box: f.box!, label: `${REGION_NAME[f.region] ?? f.region}: ${REGION_TEXT[f.code] ?? f.code}`, tone: (f.severity === "critical" ? "bad" : "warn") as "bad" | "warn" }));
   return (
     <div className="grid two">
       <Card title="Photo check (the original photo)">
@@ -208,7 +222,8 @@ function SimpleView({ p, best, reviews, versions }: { versions: V[]; p: { id: st
         </Card>)}
       <Card title="Studio result">
         {best ? (<>
-          {best.checks.frame ? <Compare original={`/api/files/${p.original_path}?w=1600`} result={`/api/files/${best.path}?w=1600`} frame={best.checks.frame} ow={p.width} oh={p.height} />
+          {best.sandbox && <p className="small"><Badge tone="warn">test result</Badge> Made from a free sandbox call (watermarked): judge how it looks; it can never be approved for delivery.</p>}
+          {best.checks.frame ? <Compare original={`/api/files/${p.original_path}?w=1600`} result={`/api/files/${best.path}?w=1600`} frame={best.checks.frame} ow={p.width} oh={p.height} boxes={boxes} />
             : <img src={`/api/files/${best.path}?w=1600`} alt="result" style={{ width: "100%", borderRadius: 8 }} />}
           <p className="small"><a href={`/api/files/${best.path}`} target="_blank">Full resolution</a> · <a href={`/api/files/${best.path}?download=1`}>Download</a></p>
           {editIssues.length > 0 ? <><p className="small"><b>Editing check</b> (things to look at in the result):</p>
@@ -217,10 +232,13 @@ function SimpleView({ p, best, reviews, versions }: { versions: V[]; p: { id: st
               <a href={`/api/files/${(best.checks as { analysis?: { missingPartsPath?: string } }).analysis!.missingPartsPath}`} target="_blank">
                 <img src={`/api/files/${(best.checks as { analysis?: { missingPartsPath?: string } }).analysis!.missingPartsPath}?w=900`} alt="possibly missing parts in red" style={{ width: "100%", borderRadius: 6 }} /></a>)}</>
             : <p className="small">No automatic findings. Still look closely: automatic checks cannot see everything.</p>}
+          {checks.length > 0 && <><p className="small"><b>Independent outline check</b> ({checks.map((c) => `${c.model}: ${c.flags.length ? "disagrees" : "agrees"}`).join(" · ")}). Agreement does not prove the photo is right.</p>
+            {boxes.length > 0 && <ol className="small">{boxes.map((b, i) => <li key={i}><Badge tone={b.tone}>{b.tone === "bad" ? "look" : "check"}</Badge> {b.label}</li>)}</ol>}</>}
           {last && <p className="small">Your last decision: <Badge tone={last.verdict === "acceptable" ? "ok" : last.verdict === "unacceptable" ? "bad" : "warn"}>{last.verdict === "acceptable" ? "approved" : last.verdict.replace("_", " ")}</Badge></p>}
           <form action={reviewVersion} className="row" style={{ marginTop: 6 }}>
-            <input type="hidden" name="version" value={best.id} />
-            <button name="verdict" value="acceptable" className="primary">Approve for delivery</button>
+            <input type="hidden" name="version" value={best.id} /><input type="hidden" name="opened_at" value={openedAt} />
+            {queue && <input type="hidden" name="next" value="1" />}
+            <button name="verdict" value="acceptable" className="primary">{best.sandbox ? "Looks right (test)" : "Approve for delivery"}</button>
             <button name="verdict" value="needs_correction">Needs correction</button>
             <button name="verdict" value="unacceptable">Reject</button>
           </form>

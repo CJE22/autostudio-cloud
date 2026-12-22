@@ -28,6 +28,9 @@ export default async function Report() {
     "SELECT kind, last_error, count(*)::int n FROM jobs WHERE status = 'failed' GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 20");
   const { routeRecommendations } = await import("@/lib/photo/autolearn");
   const { modelStatus } = await import("@/lib/photo/models");
+  const { reviewQueue } = await import("@/lib/photo/review-queue");
+  const { reviewTimes } = await import("@/lib/photo/quality");
+  const queue = await reviewQueue(d, 1000), rt = await reviewTimes(d);
   const { rules } = await import("@/lib/photo/rules");
   const recs = await routeRecommendations(d), engineRules = await rules(d);
   // evidence for the proposed removal audit: newest result per photo built by an engine that measures it
@@ -40,7 +43,12 @@ export default async function Report() {
   return (
     <Page title="Photography test report" sub="Every result, its automatic findings and your review. Nothing here is production-ready until reviewed.">
       <div className="grid">
-        <Card title="Results"><div className="stat">{rows.length}</div><p className="small muted">{ours.length} AutoStudio studio · {rows.length - ours.length} Photoroom comparison</p></Card>
+        <Card title="Review">
+        <p className="small">{queue.length} result(s) waiting for your decision, ordered so likely genuine problems come first ({queue.filter((q) => q.rank >= 3).length} where the independent outline check disagrees).
+          {queue[0] && <> <a href={`/studio/photos/${queue[0].photo_id}?queue=1`}><b>Start reviewing</b></a> (each decision opens the next photo).</>}</p>
+        <p className="small muted">Measured review time: {rt.reviews ? `${rt.reviews} decisions · median ${rt.medianSecondsNormal ?? "-"} s without findings, ${rt.medianSecondsFlagged ?? "-"} s with findings, ${rt.medianSecondsWhenCorrectionNeeded ?? "-"} s when a correction was needed` + (rt.projectedHours ? ` · at this pace 1,000 photos take ${rt.projectedHours[1000]} h` : "") : "no timed decisions yet"}.</p>
+      </Card>
+      <Card title="Results"><div className="stat">{rows.length}</div><p className="small muted">{ours.length} AutoStudio studio · {rows.length - ours.length} Photoroom comparison</p></Card>
         <Card title="Vehicle pixels preserved"><div className="stat">{pres}/{ours.length}</div><p className="small muted">studio results with 0 changed vehicle pixels</p></Card>
         <Card title="Reviewed"><div className="stat">{reviewed.length}/{rows.length}</div>
           <p className="small muted">{reviewed.filter((r) => r.review === "acceptable").length} acceptable · {reviewed.filter((r) => r.review === "needs_correction").length} need correction · {reviewed.filter((r) => r.review === "unacceptable").length} unacceptable</p></Card>

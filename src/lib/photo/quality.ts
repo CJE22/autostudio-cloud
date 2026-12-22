@@ -37,6 +37,7 @@ export async function qualityMetrics(d: Db, tag: string | null = null, photoSet:
     byRoute: group((r) => routeFor({ shotType: r.shot_type, typeSource: r.shot_type_source, triage: r.triage?.decision ?? null,
       flags: r.codes ?? [], outlineCheck: r.oc }).id),
     processingSecondsMedianByJob: timing,
+    reviewTimes: await reviewTimes(d),
     estimatedCostPer1000Photos: {
       callsPerPhoto: all.callsPerPhoto,
       usd_low: Math.round(1000 * all.callsPerPhoto / 2 * (PRICE_PER_CALL_USD.segment + PRICE_PER_CALL_USD.edit)),
@@ -64,4 +65,15 @@ function measure(rs: Row[]) {
     manualInterventionRate: rs.length ? +((needsCorr + c("manual") + c("unsuitable")) / rs.length).toFixed(3) : null,
     callsPerPhoto: rs.length ? +(rs.reduce((s, r) => s + r.calls, 0) / rs.length).toFixed(2) : 0,
   };
+}
+
+/** Measured review effort (from opening a photo page to the decision). */
+export async function reviewTimes(d: Db) {
+  const r = await d.query<{ flagged: boolean | null; verdict: string; review_ms: number }>("SELECT flagged, verdict, review_ms FROM version_reviews WHERE review_ms IS NOT NULL");
+  const med = (a: number[]) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return Math.round(s[s.length >> 1] / 100) / 10; };
+  const normal = r.filter((x) => !x.flagged), flagged = r.filter((x) => x.flagged), corr = r.filter((x) => x.verdict !== "acceptable");
+  const perPhotoS = r.length ? r.reduce((s, x) => s + x.review_ms, 0) / r.length / 1000 : null;
+  return { reviews: r.length, medianSecondsNormal: med(normal.map((x) => x.review_ms)), medianSecondsFlagged: med(flagged.map((x) => x.review_ms)),
+    medianSecondsWhenCorrectionNeeded: med(corr.map((x) => x.review_ms)), flaggedShare: r.length ? +(flagged.length / r.length).toFixed(3) : null,
+    projectedHours: perPhotoS === null ? null : Object.fromEntries([100, 500, 1000, 5000].map((n) => [n, +(n * perPhotoS / 3600).toFixed(1)])) };
 }

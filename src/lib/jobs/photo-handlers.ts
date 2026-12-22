@@ -35,7 +35,16 @@ function wrapPhotoroom(e: unknown): never {
 
 const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.live_trial": (ctx) => runLiveTrial(ctx),
-  "photo.live_analysis": (ctx) => runLiveAnalysis(ctx),
+  "photo.live_analysis": async (ctx) => {
+    const r = await runLiveAnalysis(ctx);
+    // the primary independent inspector (RF-DETR-Seg, local, about 2 s) checks every new exterior studio result;
+    // it only flags and annotates, it never changes a mask
+    const photoId = (ctx.job.payload as { photoId?: string }).photoId;
+    const { localConvertedModel } = await import("@/lib/photo/independent");
+    if (photoId && localConvertedModel()) await enqueue(ctx.db, "photo.independent_check", { photoId, model: "rfdetr-seg-medium" },
+      { key: `independent_check:rfdetr-seg-medium:${photoId}:${Date.now()}`, maxAttempts: 1, priority: 3 });
+    return r;
+  },
   "photo.shadow_style": (ctx) => runShadowStyle(ctx),
   "photo.sandbox_full": (ctx) => runSandboxFull(ctx),
   "photo.style_test": (ctx) => runStyleTest(ctx),

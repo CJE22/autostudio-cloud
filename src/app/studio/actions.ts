@@ -120,9 +120,16 @@ export async function reviewVersion(form: FormData) {
   const note = String(form.get("note") ?? "").slice(0, 1000) || null;
   const reviewer = String(form.get("reviewer") ?? "casey").slice(0, 40);
   const d = await db();
-  const v = (await d.query<{ photo_id: string; checks: { verdict?: string; flags?: { code?: string; severity?: string }[] }; params: { maskId?: string; maskProvider?: string } }>(
-    "SELECT photo_id, checks, params FROM photo_versions WHERE id = $1", [id]))[0];
+  const v = (await d.query<{ photo_id: string; sandbox: boolean; checks: { verdict?: string; flags?: { code?: string; severity?: string }[] }; params: { maskId?: string; maskProvider?: string } }>(
+    "SELECT photo_id, sandbox, checks, params FROM photo_versions WHERE id = $1", [id]))[0];
   if (!v) throw new Error("Result not found.");
+  // measured review effort: from opening the photo page to this decision (capped at 30 min: a forgotten tab is not review time)
+  const opened = Number(form.get("opened_at") ?? 0);
+  const reviewMs = opened > 0 ? Math.min(30 * 60_000, Math.max(0, Date.now() - opened)) : null;
+  const flagged = (v.checks?.flags ?? []).some((f) => f.code !== "sandbox_watermark" && (f.severity === "critical" || f.severity === "warning"))
+    || (await d.query("SELECT 1 FROM outline_checks WHERE photo_id = $1 AND model = 'rfdetr-seg-medium' AND cardinality(flags) > 0", [v.photo_id])).length > 0;
+  // a watermarked sandbox result is a TEST: you can judge how it looks, but it is never approved for delivery
+  const testOnly = v.sandbox;
   const confirmed = form.get("components_present") === "yes";
   if (verdict === "acceptable") {
     const { approvalBlockers } = await import("@/lib/photo/approval");
@@ -132,16 +139,18 @@ export async function reviewVersion(form: FormData) {
       [v.photo_id, v.params?.maskId ?? "", v.params?.maskProvider ?? ""]))[0];
     const missing = await d.query<{ component: string; created_at: string }>("SELECT component, created_at FROM missing_components WHERE photo_id = $1 AND resolved_at IS NULL", [v.photo_id]);
     const dmg = (await d.query<{ damaged: string | null }>("SELECT triage->>'damaged' damaged FROM photos WHERE id = $1", [v.photo_id]))[0]?.damaged ?? null;
-    const why = approvalBlockers({ flaws, checks: v.checks, confirmed, damaged: dmg,
+    const checks = testOnly ? { ...v.checks, verdict: (v.checks?.flags ?? []).some((f) => f.severity === "critical" && f.code !== "sandbox_watermark") ? v.checks?.verdict : undefined,
+      flags: (v.checks?.flags ?? []).filter((f) => f.code !== "sandbox_watermark") } : v.checks;
+    const why = approvalBlockers({ flaws, checks, confirmed, damaged: dmg,
       missing: missing.map((m) => ({ component: m.component, rebuilt: !!mask && new Date(mask.created_at) > new Date(m.created_at) })) });
     if (why.length) throw new Error(`This result cannot be approved: ${why.join("; ")}.`);
     if (missing.length && confirmed) await d.query("UPDATE missing_components SET resolved_version_id = $2, resolved_at = now() WHERE photo_id = $1 AND resolved_at IS NULL", [v.photo_id, id]);
   }
   if (flaws.includes("missing_part"))
     await d.query("INSERT INTO missing_components (photo_id, component, source, note) VALUES ($1, 'part (see note)', 'review', $2)", [v.photo_id, note]);
-  await d.query("INSERT INTO version_reviews (version_id, reviewer, verdict, flaws, note) VALUES ($1, $2, $3, $4, $5)", [id, reviewer, verdict, flaws, note]);
+  await d.query("INSERT INTO version_reviews (version_id, reviewer, verdict, flaws, note, review_ms, flagged) VALUES ($1, $2, $3, $4, $5, $6, $7)", [id, reviewer, verdict, flaws, note, reviewMs, flagged]);
   if (verdict === "unacceptable") await d.query("UPDATE photo_versions SET review = 'rejected', reviewed_at = now() WHERE id = $1", [id]);
-  if (verdict === "acceptable") await d.query("UPDATE photo_versions SET review = 'approved', reviewed_at = now() WHERE id = $1", [id]);
+  if (verdict === "acceptable" && !testOnly) await d.query("UPDATE photo_versions SET review = 'approved', reviewed_at = now() WHERE id = $1", [id]);
   const p = await d.query<{ photo_id: string }>("SELECT photo_id FROM photo_versions WHERE id = $1", [id]);
   // AutoLearn memory: a mistake you rejected earlier on this photo and now see fixed becomes a regression case;
   // every future profile must keep it fixed before it can be activated
@@ -154,6 +163,8 @@ export async function reviewVersion(form: FormData) {
       [p[0].photo_id, bad[0].flaws, bad[0].note, bad[0].version_id, id]);
   }
   revalidatePath(`/studio/photos/${p[0]?.photo_id}`); revalidatePath("/studio/report");
+  if (form.get("next") === "1") { const { nextForReview } = await import("@/lib/photo/review-queue"); const n = await nextForReview(d, p[0]?.photo_id);
+    redirect(n ? `/studio/photos/${n}?queue=1` : "/studio/report"); }
 }
 
 /** Live free-trial test: prepares (does not send) a batch of at most 4 free images. */
@@ -427,15 +438,18 @@ export async function harmonizeGallery(form: FormData) {
   const items = (await galleryItems(d, tag, studio, draft)).filter((i) => i.m && i.versionId);
   if (items.filter((i) => !i.m!.critical).length < 2) throw new Error("Render at least two usable angles of this set first.");
   const hs = items.filter((i) => !i.m!.critical).map((i) => i.m!.horizon).sort((a, b) => a - b), target = hs[Math.floor(hs.length / 2)];
+  // one studio light: every angle's floor shadow is brought toward the set's median darkness (shadow only, limited gain)
+  const si = items.filter((i) => !i.m!.critical && i.shadow?.intensity).map((i) => i.shadow!.intensity).sort((a, b) => a - b);
+  const shadowTarget = si.length >= 2 ? +si[Math.floor(si.length / 2)].toFixed(3) : undefined;
   const run = Date.now();
   for (const [n, i] of items.entries()) {
     const v = (await d.query<{ params: { batchId?: string; padId?: string } }>("SELECT params FROM photo_versions WHERE id = $1", [i.versionId]))[0];
     if (!v?.params.batchId) continue;
     await enqueue(d, "photo.live_analysis", { batchId: v.params.batchId, photoId: i.photoId, run: run + n, ...(draft ? { profileVersion: draft } : {}),
-      ...(v.params.padId ? { padId: v.params.padId } : {}), onlyBackgrounds: [studio], horizonFrac: +target.toFixed(3), horizonBlend: 0.75, gallery: tag },
+      ...(v.params.padId ? { padId: v.params.padId } : {}), onlyBackgrounds: [studio], horizonFrac: +target.toFixed(3), horizonBlend: 0.75, gallery: tag, ...(shadowTarget ? { shadowTarget } : {}) },
       { key: `harmony:${tag}:${studio}:${i.photoId}:${run}`, maxAttempts: 1, priority: 4 });
   }
-  await audit("gallery.harmonize", tag, { studio, target, photos: items.length });
+  await audit("gallery.harmonize", tag, { studio, target, shadowTarget, photos: items.length });
   redirect(`/studio/galleries?studio=${studio}`);
 }
 

@@ -635,10 +635,14 @@ export async function runComposite({ originalPath, maskPath, params, outDir, mas
       const b = await sharp(opts.shadowDarkPath).extractChannel(0).raw().toBuffer();
       o2.shadowDark = new Uint8Array(b.buffer, b.byteOffset, b.length); o2.shadowCanvas = ext;
     } else o2.shadowDark = (await loadMask(opts.shadowDarkPath, img.w, img.h)).alpha;
+    // gallery harmony: one studio light for the whole set. Only the shadow drawn on the studio floor is scaled
+    // (never the vehicle); gain limited to 0.7-1.5 so a shadow is evened out, not invented or erased.
+    if (opts.shadowGain && opts.shadowGain !== 1) { const g = Math.min(1.5, Math.max(0.7, opts.shadowGain));
+      const sd = new Uint8Array(o2.shadowDark.length); for (let i = 0; i < sd.length; i++) sd[i] = Math.min(255, Math.round(o2.shadowDark[i] * g)); o2.shadowDark = sd; }
     if (opts.showShadow !== false) o2.alsoShow = shadowBox(o2.shadowDark, ext?.w ?? img.w, ext?.h ?? img.h, ext?.ox ?? 0, ext?.oy ?? 0, 90);
   }
   if (opts.edgeRgbPath) o2.edgeRgb = (await loadRgb(opts.edgeRgbPath)).rgb;
-  delete o2.shadowDarkPath; delete o2.edgeRgbPath;
+  delete o2.shadowDarkPath; delete o2.edgeRgbPath; delete o2.shadowGain;
   const res = await compose(img, m.alpha, params, o2);
   const { out, W, H, frame } = res;
   // background colour at an original-image pixel (for the halo measure): re-render cheaply from the output where
@@ -1223,12 +1227,30 @@ export function paddedPlacement(w, h, outW, outH, p) {
  *  outline the local corrections took away, by zone. Ground fixes belong low and between the tyres; anything taken
  *  from the upper body (roof, rails, antenna, mirrors, pillars) or from a tyre is reported as a possible genuine part
  *  removed, so a person checks it. Pure function: before/after alpha masks, the vehicle box and tyre contacts. */
-export function removalAudit(before, after, w, h, bbox, feet = [], { minShare = 0.0005 } = {}) {
+/** Shadow character, for consistency across a gallery (pure). dx: horizontal offset of the shadow's centre from the
+ *  vehicle's centre (light direction), in vehicle widths; spread: width holding 90% of the shadow, in vehicle widths;
+ *  intensity: mean darkness right under the vehicle (0-1); softness: share of the shadow that is faint (< 38%). */
+export function shadowStats(dark, cw, ch, cx, cy, bbox) {
+  let tot = 0, sx = 0, sy = 0, faint = 0; const col = new Float64Array(cw);
+  for (let Y = 0; Y < ch; Y++) for (let X = 0; X < cw; X++) { const a = dark[Y * cw + X]; if (!a) continue; tot += a; sx += a * (X - cx); sy += a * (Y - cy); col[X] += a; if (a < 96) faint += a; }
+  if (!tot) return null;
+  let acc = 0, xa = 0, xb = cw - 1; for (let X = 0; X < cw; X++) { acc += col[X]; if (acc < tot * 0.05) xa = X; if (acc <= tot * 0.95) xb = X; }
+  let core = 0, nc = 0; const y0 = Math.round(bbox.y1 - bbox.bh * 0.02), y1 = Math.round(bbox.y1 + bbox.bh * 0.03);
+  for (let y = y0; y <= y1; y++) for (let x = bbox.x0; x <= bbox.x1; x++) { const X = x + cx, Y = y + cy; if (X < 0 || Y < 0 || X >= cw || Y >= ch) continue; core += dark[Y * cw + X]; nc++; }
+  const vcx = bbox.x0 + bbox.bw / 2;
+  return { dx: +((sx / tot - vcx) / bbox.bw).toFixed(3), dy: +((sy / tot - bbox.y1) / bbox.bh).toFixed(3), spread: +((xb - xa) / bbox.bw).toFixed(3),
+    intensity: +(nc ? core / nc / 255 : 0).toFixed(3), softness: +(faint / tot).toFixed(3) };
+}
+
+export function removalAudit(before, after, w, h, bbox, feet = [], { minShare = 0.0005, authorized = null } = {}) {
   let vehicle = 0; for (let i = 0; i < w * h; i++) if (before[i] >= 128) vehicle++;
   const zone = { upper: 0, tyres: 0, lower: 0 };
   const yUpper = bbox.y0 + bbox.bh * 0.55, tyreR = Math.max(4, bbox.bw * 0.09);
   for (let y = bbox.y0; y <= bbox.y1; y++) for (let x = bbox.x0; x <= bbox.x1; x++) {
     const i = y * w + x; if (before[i] < 128 || after[i] >= 128) continue;
+    // v5.6: a removal the corrections were allowed to make (see-through glass, or ground that the independent
+    // outline also calls "not vehicle") is an intended background correction, not an accidental vehicle change
+    if (authorized && authorized[i]) continue;
     if (y < yUpper) zone.upper++;
     else if (feet.some((f) => Math.abs(f.x - x) <= tyreR && f.y - y <= bbox.bh * 0.35)) zone.tyres++;
     else zone.lower++;
@@ -1629,7 +1651,10 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
     flag("openings_protected", "warning", `Mixed view: ${filled} px enclosed by the vehicle outline kept as original (interior seen through openings protected; surroundings seen through glass may remain)`);
   }
   if (!geoV.empty && corrections?.removalAudit !== false) {
-    const ra = removalAudit(vehV3, v, w, h, geoV.bbox, geoV.feet);
+    const auth = new Uint8Array(w * h);
+    if (ref) for (let i = 0; i < w * h; i++) if (ref[i] < 16) auth[i] = 1;
+    if (glassRes?.glass) for (let i = 0; i < w * h; i++) if (glassRes.glass[i]) auth[i] = 1;
+    const ra = removalAudit(vehV3, v, w, h, geoV.bbox, geoV.feet, { authorized: auth });
     // a PROPOSED check runs in shadow mode: measured and recorded, but it raises no flag until it is activated
     report.removalAudit = { ...ra, mode: corrections?.removalAudit === "shadow" ? "shadow" : "active" };
     const active = corrections?.removalAudit !== "shadow"; // shadow mode: recorded only, no flag
@@ -1641,6 +1666,7 @@ export async function analyzeLive({ originalPath, cutoutPath, nativePath, padded
   if (fr?.stats.applied) await save1(fr.removed.map((x) => x * 255), "fringe-removed.png", w, h);
   if (glassRes?.confident) await save1(glassRes.glass.map((x) => x * 255), "glass-corrected.png", w, h);
   await save1(dark, "shadow-dark.png", cw, ch);
+  if (!geoV.empty) report.shadowStats = shadowStats(dark, cw, ch, cx, cy, geoV.bbox);
   const metaFile = path.join(outDir, "shadow-dark.json");
   if (cw !== w || ch !== h || cx || cy) fs.writeFileSync(metaFile, JSON.stringify({ w: cw, h: ch, ox: cx, oy: cy }));
   else if (fs.existsSync(metaFile)) fs.rmSync(metaFile);

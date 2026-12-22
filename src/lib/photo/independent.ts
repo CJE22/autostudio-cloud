@@ -22,7 +22,7 @@ export function independentModelPath(model: IndependentModel = INDEPENDENT_MODEL
 
 export type OutlineCheck = { iou: number; extraShare: number; missingShare: number; flags: string[] };
 
-export async function runIndependentCheck(db: Db, photoId: string, name: IndependentModel = INDEPENDENT_MODEL): Promise<OutlineCheck & { ms: number }> {
+export async function runIndependentCheck(db: Db, photoId: string, name: IndependentModel = INDEPENDENT_MODEL): Promise<OutlineCheck & { ms: number; escalated?: boolean }> {
   const model = independentModelPath(name);
   if (!model) throw new Error(`The independent outline model (${name}.onnx) was not found: nothing was checked.`);
   const p = (await db.query<{ original_path: string }>("SELECT original_path FROM photos WHERE id = $1", [photoId]))[0];
@@ -32,14 +32,24 @@ export async function runIndependentCheck(db: Db, photoId: string, name: Indepen
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const t0 = Date.now();
   let rss: number | null = null;
-  if (!fs.existsSync(out)) rss = (await engineCall<{ rssMb?: number }>("independentOutline", { originalPath: abs(p.original_path), modelPath: model, outPath: out, model: name })).rssMb ?? null;
+  // always re-run (the outline used may have changed since the last check)
+  const ran = await engineCall<{ rssMb?: number; objects?: number; vehicles?: number }>("independentOutline", { originalPath: abs(p.original_path), modelPath: model, outPath: out, model: name });
+  rss = ran.rssMb ?? null;
   const c = await engineCall<OutlineCheck>("crossCheck", { usedPath: abs(used.path), independentPath: out });
+  // region-by-region findings (where to look): annotation for the reviewer only, they raise no flag of their own
+  const regions = name === "rfdetr-seg-medium"
+    ? (await engineCall<{ findings: unknown[] }>("regionCheck", { usedPath: abs(used.path), independentPath: out, originalPath: abs(p.original_path) })).findings : null;
   const ms = Date.now() - t0;
-  await db.query(`INSERT INTO outline_checks (photo_id, model, used_mask, iou, extra_share, missing_share, flags, ms, rss_mb) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-    ON CONFLICT (photo_id, model) DO UPDATE SET used_mask = $3, iou = $4, extra_share = $5, missing_share = $6, flags = $7, ms = $8, rss_mb = $9, created_at = now()`,
-    [photoId, name, rel(abs(used.path)), c.iou, c.extraShare, c.missingShare, c.flags, ms, rss]);
+  await db.query(`INSERT INTO outline_checks (photo_id, model, used_mask, iou, extra_share, missing_share, flags, ms, rss_mb, regions) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    ON CONFLICT (photo_id, model) DO UPDATE SET used_mask = $3, iou = $4, extra_share = $5, missing_share = $6, flags = $7, ms = $8, rss_mb = $9, regions = $10, created_at = now()`,
+    [photoId, name, rel(abs(used.path)), c.iou, c.extraShare, c.missingShare, c.flags, ms, rss, regions ? JSON.stringify(regions) : null]);
   await db.query("INSERT INTO masks (photo_id, provider, path, sandbox) VALUES ($1, $3, $2, false) ON CONFLICT (photo_id, provider) DO NOTHING", [photoId, rel(out), name === "isnet-general-use" ? "isnet-local" : `${name}-local`]);
-  return { ...c, ms };
+  // higher-risk photo (any region finding, or a noticeable disagreement below the 3% flag line): a second, slower
+  // inspector (BiRefNet-lite, about 20 s) looks too. Clean photos are not sent to it.
+  const risky = name === "rfdetr-seg-medium" && ((regions?.length ?? 0) > 0 || c.extraShare >= 0.01 || c.missingShare >= 0.01);
+  if (risky) { const { enqueue } = await import("@/lib/jobs/queue");
+    await enqueue(db, "photo.independent_check", { photoId, model: "birefnet-general-lite" }, { key: `independent_check:birefnet-general-lite:${photoId}:${Date.now()}`, maxAttempts: 1, priority: 2 }); }
+  return { ...c, ms, escalated: risky };
 }
 
 /** RF-DETR-Seg converted to ONNX in the work session (scripts/segbench/export.py) and copied to this PC in parts;

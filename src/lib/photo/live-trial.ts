@@ -156,10 +156,10 @@ export async function runLiveTrial({ db, job, fetch: f }: Ctx): Promise<unknown>
  *   - Photoroom native studio (benchmark), framed 4:3 by extending its own flat colour
  *   - Hybrid: the ORIGINAL vehicle pixels + Photoroom's isolated shadow, on each AutoStudio studio background */
 /** Engine generation recorded on every result (so results can be compared and reverted by engine). */
-export const ENGINE_TAG = "v5.5";
+export const ENGINE_TAG = "v5.6";
 
 export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
-  const { batchId, photoId, run, corrections, profileVersion, padId, onlyBackgrounds, horizonFrac, horizonBlend, gallery } = job.payload as { batchId: string; photoId: string; run?: number;
+  const { batchId, photoId, run, corrections, profileVersion, padId, onlyBackgrounds, horizonFrac, horizonBlend, gallery, shadowTarget } = job.payload as { shadowTarget?: number; batchId: string; photoId: string; run?: number;
     corrections?: { glass?: boolean; fringe?: boolean; groundShade?: "photo" | "photoroom"; speckles?: boolean; edgeShadow?: boolean; removalAudit?: false | "shadow" }; profileVersion?: number; padId?: string; onlyBackgrounds?: string[]; horizonFrac?: number; horizonBlend?: number; gallery?: string };
   const { activeProfile, profile } = await import("@/lib/photo/profiles");
   const prof = (profileVersion ? await profile(db, profileVersion) : null) ?? await activeProfile(db);
@@ -225,9 +225,10 @@ export async function runLiveAnalysis({ db, job }: Ctx): Promise<unknown> {
   for (const bg of bgs) {
     const dir = resultDir(photoId, crypto.randomUUID());
     const r = await engineCall<Record<string, unknown>>("runComposite", { originalPath: abs(p.original_path), maskPath: maskFile, params: { ...bg.params, gloss: 0 }, outDir: dir, maskInfo: {},
-      opts: { decontaminate: true, ...(horizonFrac ? { horizonFrac, horizonBlend: horizonBlend ?? 0.75 } : {}), shadowDarkPath: path.join(aDir, "shadow-dark.png"), ...(applied.glass ? { edgeRgbPath: path.join(aDir, "edge-rgb.png") } : {}), ...(prof.params.framing ?? {}) } });
+      opts: { decontaminate: true, ...(horizonFrac ? { horizonFrac, horizonBlend: horizonBlend ?? 0.75 } : {}),
+        ...(shadowTarget && (rep as unknown as { shadowStats?: { intensity?: number } }).shadowStats?.intensity ? { shadowGain: shadowTarget / (rep as unknown as { shadowStats: { intensity: number } }).shadowStats.intensity } : {}), shadowDarkPath: path.join(aDir, "shadow-dark.png"), ...(applied.glass ? { edgeRgbPath: path.join(aDir, "edge-rgb.png") } : {}), ...(prof.params.framing ?? {}) } });
     await add("hybrid-photoroom-shadow", path.join(dir, "result.jpg"), { background: bg.slug, backgroundName: bg.name, maskProvider: "photoroom-live", maskId: m[0].id,
-      engine: ENGINE_TAG, ...(gallery ? { gallery, horizonFrac } : {}), corrections: applied, correctionsRequested: corrections ?? {}, shadow: pad ? "photoroom-isolated-padded" : "photoroom-isolated" }, { ...r, analysis: rep });
+      engine: ENGINE_TAG, ...(gallery ? { gallery, horizonFrac, ...(shadowTarget ? { shadowTarget } : {}) } : {}), corrections: applied, correctionsRequested: corrections ?? {}, shadow: pad ? "photoroom-isolated-padded" : "photoroom-isolated" }, { ...r, analysis: rep });
   }
   await db.query("UPDATE photos SET status = 'needs_review' WHERE id = $1", [photoId]);
   // free photo check, if it has not run yet (uses the sandbox outline when there is one, else this result's outline)
