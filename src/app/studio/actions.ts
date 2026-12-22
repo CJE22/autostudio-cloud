@@ -826,7 +826,7 @@ export async function prepareSimpleBatch(form: FormData) {
   // photos already processed (or delivered unchanged) are skipped, so a gallery is never processed twice by accident
   const again = form.get("again") === "1";
   const photos = await d.query<PhotoRow>(`SELECT * FROM photos p WHERE $1 = ANY(tags) AND shot_type = 'exterior'
-      AND ($2 OR NOT EXISTS (SELECT 1 FROM photo_versions v WHERE v.photo_id = p.id AND (v.provider = 'photoroom-native' OR v.provider LIKE 'photoroom-%-padded' OR v.provider = 'original-unchanged')))
+      AND ($2 OR NOT EXISTS (SELECT 1 FROM photo_versions v WHERE v.photo_id = p.id AND (v.provider = 'photoroom-native' OR v.provider LIKE 'photoroom-%-padded' OR v.provider IN ('original-unchanged', 'simulated'))))
     ORDER BY original_name`, [tag, again]);
   const ok: PhotoRow[] = []; for (const p of photos) if ((await eligible(d, "exterior", p)).ok) ok.push(p);
   if (!ok.length) throw new Error("Every exterior photo of this gallery is already processed, or none is ready yet (confirm the photo types first).");
@@ -880,7 +880,7 @@ export async function processClientNew(form: FormData) {
   const cl = (await d.query<{ preferences: { background?: string }; is_test: boolean }>("SELECT c.preferences, x.is_test FROM clients c JOIN dealerships x ON x.id = c.dealership_id WHERE c.id = $1", [clientId]))[0];
   const background = cl?.preferences?.background ?? "light_gray";
   const photos = await d.query<PhotoRow>(`SELECT * FROM photos p WHERE client_id = $1 AND shot_type = 'exterior'
-      AND NOT EXISTS (SELECT 1 FROM photo_versions v WHERE v.photo_id = p.id AND (v.provider = 'photoroom-native' OR v.provider LIKE 'photoroom-%-padded' OR v.provider = 'original-unchanged'))
+      AND NOT EXISTS (SELECT 1 FROM photo_versions v WHERE v.photo_id = p.id AND (v.provider = 'photoroom-native' OR v.provider LIKE 'photoroom-%-padded' OR v.provider IN ('original-unchanged', 'simulated')))
     ORDER BY created_at`, [clientId]);
   const ok: PhotoRow[] = []; for (const p of photos) if ((await eligible(d, "exterior", p)).ok) ok.push(p);
   if (!ok.length) throw new Error("No new exterior photos are waiting for this client (or their photo types still need confirming).");
