@@ -207,6 +207,14 @@ async function dailyCount(db: Db, kind: string): Promise<number> {
   return Number(r[0]?.n ?? 0);
 }
 
+/** Today's website checks against the daily cap, for the screens. The day resets at midnight UTC. */
+export async function verificationToday(db: Db) {
+  const s = await researchSettings(db);
+  const today = await dailyCount(db, "research.check_site");
+  const reset = new Date(); reset.setUTCHours(24, 0, 0, 0);
+  return { today, cap: s.sites_per_day, left: Math.max(0, s.sites_per_day - today), resetsAt: reset.toISOString() };
+}
+
 /** Called every few minutes by the business worker. Does nothing unless research is switched on in Settings. */
 export async function researchTick(db: Db, holder = "default") {
   const { holdLease, nextToVerify, queueCheck } = await import("./control");
