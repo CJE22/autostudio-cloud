@@ -206,3 +206,6 @@ Agreement between models did not mean correctness: SAM 2.1 and RF-DETR-Seg agree
 
 ## 58. Validation library: outdoor used cars
 `fixtures/outdoor-validation.json`: 97 exteriors of 64 everyday vehicles photographed outdoors (streets and parking lots, sun and shade, asphalt and cobbles, trees, buildings, other parked cars, vans, pickups, SUVs, wagons, luxury; 1992-2027). CC BY-SA 4.0, Mr.choppers. Validation only. Gaps: few genuine dealership lots, few vehicles older than 2010, mostly European models.
+
+## 59. v5.5 removal audit failed its evaluation
+Measured in shadow mode on the 64 rebuilt exteriors it would flag 46 (72%). The audit counts every vehicle pixel the local corrections changed above the wheel line, so the intended glass correction (old background seen through the windows) and edge clean-up count as "removed upper body". As a review trigger that is a 72% false-rejection rate. Status stays "proposed" (shadow mode, no effect). Next version must subtract the glass and edge-clean-up zones before it is evaluated again; it is not activated.
