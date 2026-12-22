@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { ACCESS_LABELS, inventoryKind, PIPELINE, prospectProfile } from "@/lib/discover";
 import { DEFAULT_BUSINESS, DEFAULT_PRICING, getSetting, problemFacts, salesPackage } from "@/lib/sales";
-import { completeTask, decideDealership, logContact, recordPermission, refreshDealer, saveDealerNotes, setPipeline } from "../../actions";
+import { completeTask, decideDealership, logContact, setVisualAssessment, recordPermission, refreshDealer, saveDealerNotes, setPipeline } from "../../actions";
 import { researchSettings } from "@/lib/research";
 import { Badge, Card, Empty, Page, usd } from "../../ui";
 
@@ -76,6 +76,14 @@ export default async function Prospect({ params, searchParams }: { params: Promi
         {facts.length ? <ul className="small">{facts.map((f) => <li key={f.text}>{f.text} {f.verified ? <Badge tone="info">measured</Badge> : <Badge>research note, not verified</Badge>}</li>)}</ul> : <Empty>No photography assessment yet.</Empty>}
         {cautions.length > 0 && <ul className="small">{cautions.map((c) => <li key={c}><Badge tone="warn">caution</Badge> {c}</li>)}</ul>}
         {(x.recommendation as { reasons?: string[] })?.reasons?.length ? <><h3>Why it was recommended</h3><ul className="small">{(x.recommendation as { reasons: string[] }).reasons.map((r) => <li key={r}>{r}</li>)}</ul></> : null}
+        {p.listings.some((l) => l.photo_urls?.length) && !["blocked_terms", "blocked_robots"].includes(String(x.access_status)) && (() => {
+          const shots = p.listings.filter((l) => l.photo_urls?.length).slice(0, 6);
+          return <><h3>Look at their listing photos</h3>
+            <p className="small muted">Loaded from the dealer&apos;s website in your browser, as if you visited it. Judge the backgrounds yourself; AutoStudio doesn&apos;t guess.</p>
+            <div className="thumbs">{shots.map((l) => <a key={l.id} href={l.listing_url ?? "#"} target="_blank" rel="noreferrer noopener"><img src={l.photo_urls[0]} alt={l.title ?? "listing photo"} loading="lazy" referrerPolicy="no-referrer" /></a>)}</div>
+            <div className="row">{(["busy", "mixed", "clean"] as const).map((v) => <form key={v} action={setVisualAssessment}><input type="hidden" name="id" value={id} /><input type="hidden" name="n" value={shots.length} /><input type="hidden" name="verdict" value={v} />
+              <button>{v === "busy" ? "Busy backgrounds" : v === "mixed" ? "Mixed" : "Already clean"}</button></form>)}</div></>;
+        })()}
         {p.listings.length > 0 && <><h3>Example listings</h3><ul className="small plain">{p.listings.map((l) => <li key={l.id}>{l.listing_url ? <a href={l.listing_url} target="_blank" rel="noreferrer noopener">{l.title ?? l.listing_url}</a> : l.title} <span className="muted">{l.photo_count ?? "?"} photos{l.price ? ` · ${usd(Number(l.price))}` : ""}</span></li>)}</ul></>}
       </Card>
       <div className="grid">

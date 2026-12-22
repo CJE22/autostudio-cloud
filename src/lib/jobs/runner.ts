@@ -24,8 +24,11 @@ export function throttledFor(e: unknown): number | null {
 /** Business work (research, imports, checks) runs in its own lane so it never waits behind long photography queues. */
 export const BUSINESS_KINDS = ["legacy.import", "research.discover", "research.check_site", "provider.check", "system.selftest"];
 
-export async function runOnce(db: Db, worker: string, f: typeof fetch = fetch, kinds?: string[]): Promise<boolean> {
-  const job = await claim(db, worker, kinds);
+/** Slow website research stays in the business lane only, so photo jobs (e.g. classifying a new gallery) never wait behind it. */
+export const RESEARCH_KINDS = ["research.discover", "research.check_site"];
+
+export async function runOnce(db: Db, worker: string, f: typeof fetch = fetch, kinds?: string[], exclude?: string[]): Promise<boolean> {
+  const job = await claim(db, worker, kinds, exclude);
   if (!job) return false;
   const h = HANDLERS[job.kind];
   if (!h) { await fail(db, job.id, `No handler for job kind "${job.kind}"`, { retryable: false }); return true; }
@@ -80,7 +83,7 @@ export function startRunner(db: Db, opts: { idleMs?: number } = {}): { stop: () 
     let lastRecover = Date.now();
     while (!stopped) {
       let worked = false;
-      try { worked = await runOnce(db, worker); } catch (e) { console.error("[jobs]", e instanceof Error ? e.message : e); }
+      try { worked = await runOnce(db, worker, fetch, undefined, RESEARCH_KINDS); } catch (e) { console.error("[jobs]", e instanceof Error ? e.message : e); }
       if (Date.now() - lastRecover > 60_000) { await recoverStale(db, 10).catch(() => 0); lastRecover = Date.now(); }
       await new Promise((r) => setTimeout(r, worked ? 50 : opts.idleMs ?? 1500));
     }

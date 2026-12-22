@@ -137,7 +137,7 @@ export async function discoverList(db: Db, f: DiscoverFilters) {
          x.photo_assessment->'measured_tags' tags, (x.photo_assessment->>'cluttered_fraction')::float cluttered,
          (x.photo_assessment->>'vehicles_analyzed')::int analyzed, ${width} best_width,
          x.research->'photo_problem_tags' research_tags, ${match} match, ${NOT_CAR} not_car, ${TIER_SQL} tier,
-         (x.photo_assessment->>'studio_fraction')::float studio, x.is_test
+         (x.photo_assessment->>'studio_fraction')::float studio, x.is_test, x.photo_assessment->>'clutter_method' method
        FROM dealerships x ${w} ORDER BY ${order} LIMIT ${PAGE} OFFSET ${(page - 1) * PAGE}`, params),
     db.query<{ n: number }>(`SELECT count(*)::int n FROM dealerships x ${w}`, filterParams),
     db.query<{ state: string; n: number }>("SELECT upper(state) state, count(*)::int n FROM dealerships WHERE state IS NOT NULL GROUP BY 1 ORDER BY 1"),
@@ -150,7 +150,7 @@ export interface DiscoverRow {
   id: string; name: string; website: string | null; city: string | null; state: string | null; phone: string | null; phone_verified: boolean;
   email: string | null; inventory_size: number | null; inventory_source: string | null; score: number | null; stage: string;
   recommendation: { reasons?: string[] }; access_status: string | null; researched_at: string | null; created_at: string; n_sources: number;
-  tags: string[] | null; cluttered: number | null; analyzed: number | null; best_width: number | null; research_tags: string[] | null; match: number; not_car: boolean; tier: string; studio: number | null; is_test: boolean;
+  tags: string[] | null; cluttered: number | null; analyzed: number | null; best_width: number | null; research_tags: string[] | null; match: number; not_car: boolean; tier: string; studio: number | null; is_test: boolean; method: string | null;
 }
 
 /** "counted" when AutoStudio counted the listings itself, "estimate" when it came from research, null when unknown. */

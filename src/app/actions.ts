@@ -405,3 +405,21 @@ export async function markProposalSent(form: FormData) {
   await audit("prospect.proposal_sent", id, { amount });
   redirect(`/prospects/${id}`);
 }
+
+/** Your own judgement of a dealership's listing backgrounds, after looking at their photos. Used for the opportunity
+ *  tier and labelled as your visual check (not a measurement). */
+export async function setVisualAssessment(form: FormData) {
+  const id = String(form.get("id")); const v = String(form.get("verdict"));
+  const frac = { busy: 1, mixed: 0.5, clean: 0 }[v];
+  if (frac === undefined) throw new Error("Choose busy, mixed or clean.");
+  const n = Math.max(1, Math.min(12, Number(form.get("n")) || 1));
+  const d = await db();
+  await d.query(`UPDATE dealerships SET photo_assessment = COALESCE(photo_assessment, '{}'::jsonb) || jsonb_build_object(
+      'cluttered_fraction', $2::float, 'studio_fraction', CASE WHEN $2::float = 0 THEN 1 ELSE 0 END, 'vehicles_analyzed', $3::int, 'clutter_method', 'visual',
+      'evidence', jsonb_build_array($4::text), 'visual_checked_at', now()::text,
+      'measured_tags', CASE WHEN $2::float >= 0.5 THEN '["cluttered_background"]'::jsonb ELSE '[]'::jsonb END), updated_at = now() WHERE id = $1`,
+    [id, frac, n, `Your visual check of ${n} listing photo${n === 1 ? "" : "s"}: ${v === "busy" ? "busy backgrounds" : v === "mixed" ? "mixed backgrounds" : "already clean backgrounds"}`]);
+  await d.query("INSERT INTO dealer_feedback (dealership_id, action, features, note) VALUES ($1, 'visual_check', $2, $3)", [id, JSON.stringify([`bg:${v}`]), v]);
+  await audit("dealership.visual_check", id, { verdict: v });
+  revalidatePath(`/prospects/${id}`); revalidatePath("/discover");
+}

@@ -35,8 +35,9 @@ export function scoreDealer(x: { inventory_size: number | null; inventory_counte
   const a = x.assessment;
   if (a?.cluttered_fraction != null && a.vehicles_analyzed > 0) {
     const pts = Math.round(35 * a.cluttered_fraction);
-    if (pts) reasons.push({ points: pts, reason: `Measured: ${Math.round(a.cluttered_fraction * 100)}% of ${a.vehicles_analyzed} checked vehicles have busy backgrounds or other cars in the shot` });
-    if ((a.studio_fraction ?? 0) >= 0.8) reasons.push({ points: -25, reason: "Measured: most vehicles are already on a plain background" });
+    const who = (a as { clutter_method?: string }).clutter_method === "visual" ? "Your visual check" : "Measured by the original AutoStudio";
+    if (pts) reasons.push({ points: pts, reason: `${who}: ${Math.round(a.cluttered_fraction * 100)}% of ${a.vehicles_analyzed} vehicles on busy backgrounds` });
+    if ((a.studio_fraction ?? 0) >= 0.8 || a.cluttered_fraction < 0.25) reasons.push({ points: -25, reason: "Most vehicles are already on clean backgrounds" });
     if (a.measured_tags.includes("inconsistent_backgrounds")) reasons.push({ points: 6, reason: "Measured: backgrounds are inconsistent across vehicles" });
   }
   const w = a?.photo_source.best_width;
@@ -152,14 +153,21 @@ export async function checkSite(db: Db, id: string, f: Http = fetch, opts: { mod
           const measured: PhotoMeasure[] = [];
           for (const u of photos.slice(0, 2)) {
             const bytes = await s.image(u); if (!bytes) continue;
-            const m = await measurePhoto(u, bytes, policy.photo_analysis_allowed ? opts.modelPath ?? null : null); if (m) measured.push(m);
+            // size only: the automatic background measure failed calibration (22 Dec), so backgrounds are judged by you
+            const m = await measurePhoto(u, bytes, null); if (m) measured.push(m);
           }
           if (measured.length) vehicles.push({ url: p.final, photos: measured });
         }
       }
     } catch (e) { if (!(e instanceof Blocked)) throw e; policy.notes.push(`Stopped part-way: ${e.message}`); }
   }
-  const assessment = vehicles.length ? summarize(vehicles, counts) : null;
+  // keep the background judgement already on record (original AutoStudio or your visual check); add measured sizes and counts
+  const measuredNow = vehicles.length ? summarize(vehicles, counts) : null;
+  const prevA = (await db.query<{ a: Record<string, unknown> | null }>("SELECT photo_assessment a FROM dealerships WHERE id = $1", [id]))[0]?.a ?? null;
+  const assessment = measuredNow ? {
+    ...(prevA ?? {}), photo_source: measuredNow.photo_source, avg_photos: measuredNow.avg_photos, listings_checked: vehicles.length, examples: measuredNow.examples,
+    measured_tags: [...new Set([...((prevA?.measured_tags as string[] | undefined) ?? []).filter((t) => !["low_resolution", "low_photo_count"].includes(t)), ...measuredNow.measured_tags.filter((t) => ["low_resolution", "low_photo_count"].includes(t))])],
+  } as unknown as ReturnType<typeof summarize> : null;
   const sitePhones = new Set(contacts.phones.map((p) => p.number));
   const allPhones = [...contacts.phones, ...(d.phones ?? [])].filter((p, i, a) => a.findIndex((q) => normPhone(q.number) === normPhone(p.number)) === i);
   const best = contacts.phones[0]?.number ?? (d.phone ? normPhone(d.phone) : null);
@@ -173,7 +181,7 @@ export async function checkSite(db: Db, id: string, f: Http = fetch, opts: { mod
     await t.query(
       `UPDATE dealerships SET access_status = $2, access_evidence = $3, platform = COALESCE($4, platform), phones = $5, phone = COALESCE($6, phone), phone_verified = $7,
          email = $8, emails = CASE WHEN $9::jsonb = '[]'::jsonb THEN emails ELSE $9::jsonb END, inventory_size = COALESCE($10, inventory_size), inventory_source = COALESCE($11, inventory_source),
-         research = CASE WHEN $12::jsonb IS NOT NULL AND photo_assessment IS NOT NULL AND COALESCE(photo_assessment->>'clutter_method', '') <> 'rfdetr-bg-v1'
+         research = CASE WHEN $12::jsonb IS NOT NULL AND photo_assessment IS NOT NULL AND NOT (research ? 'previous_assessment')
            THEN research || jsonb_build_object('previous_assessment', photo_assessment) ELSE research END,
          photo_assessment = COALESCE($12::jsonb, photo_assessment), sources = $13, researched_at = now(), updated_at = now(),
          score = CASE WHEN $12::jsonb IS NULL AND photo_assessment IS NOT NULL THEN score ELSE $14 END,

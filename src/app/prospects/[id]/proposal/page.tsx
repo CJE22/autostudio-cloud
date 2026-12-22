@@ -40,8 +40,9 @@ export default async function Proposal({ params, searchParams }: { params: Promi
         <li>Delivered as a download within {b.turnaround}, named and ready to upload to your website and listing sites.</li>
       </ul>
       <h3>Price</h3>
-      <table><tbody>{q.lines.map((l) => <tr key={l}><td>{l}</td></tr>)}</tbody></table>
-      {q.vehicles > 0 && <p><b>Total for {q.vehicles} vehicles: {usd(q.full)}</b> · ongoing new arrivals from {usd(p.monthly_price)} per month.</p>}
+      <table><tbody>{q.lines.filter((l) => !l.startsWith("Recurring") && !l.startsWith("Full inventory")).map((l) => <tr key={l}><td>{l}</td></tr>)}</tbody></table>
+      {q.vehicles > 0 && <p><b>Total for {q.vehicles} vehicles: {usd(q.full)}</b></p>}
+      <p>New arrivals afterwards: {usd(p.monthly_price)} per month including up to {p.monthly_vehicle_allowance} vehicles, then {usd(p.monthly_extra_vehicle)} per extra vehicle.</p>
       <h3>Next step</h3>
       <p>Reply to approve, or send the photos of any car for a free sample first.</p>
     </div>

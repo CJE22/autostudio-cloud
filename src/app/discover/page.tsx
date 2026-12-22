@@ -12,7 +12,7 @@ const featureLabel = (f: string) => FEATURE_LABELS[f] ?? (f.startsWith("tag:") ?
 function Photo({ r }: { r: DiscoverRow }) {
   if (r.cluttered != null) {
     const tags = (r.tags ?? []).map((t) => TAG_LABELS[t] ?? t);
-    return <span><Badge tone="info">measured</Badge> {Math.round(r.cluttered * 100)}% of {r.analyzed} vehicles on busy backgrounds{tags.length > 1 ? <span className="muted"> · {tags.filter((t) => t !== TAG_LABELS.cluttered_background).join(" · ")}</span> : null}</span>;
+    return <span><Badge tone="info">{r.method === "visual" ? "your check" : "measured"}</Badge> {Math.round(r.cluttered * 100)}% of {r.analyzed} vehicles on busy backgrounds{tags.length > 1 ? <span className="muted"> · {tags.filter((t) => t !== TAG_LABELS.cluttered_background).join(" · ")}</span> : null}</span>;
   }
   if (r.research_tags?.length) return <span><Badge>reported</Badge> <span className="muted">{r.research_tags.map((t) => TAG_LABELS[t] ?? t.replace(/_/g, " ")).join(" · ")}</span></span>;
   return <span className="muted">not assessed</span>;

@@ -32,14 +32,14 @@ export async function enqueue(db: Db, kind: string, payload: Record<string, unkn
 }
 
 /** Claim the next ready job for this worker (safe with several workers on Postgres: SKIP LOCKED). */
-export async function claim(db: Db, worker: string, kinds?: string[]): Promise<Job | null> {
+export async function claim(db: Db, worker: string, kinds?: string[], exclude?: string[]): Promise<Job | null> {
   const rows = await db.query<Job>(
     `UPDATE jobs SET status = 'running', attempts = attempts + 1, locked_at = now(), started_at = now(), locked_by = $1
      WHERE id = (
        SELECT id FROM jobs WHERE status = 'queued' AND run_after <= now()
-         AND ($2::text[] IS NULL OR kind = ANY($2::text[]))
+         AND ($2::text[] IS NULL OR kind = ANY($2::text[])) AND ($3::text[] IS NULL OR kind <> ALL($3::text[]))
        ORDER BY priority DESC, run_after, id LIMIT 1 FOR UPDATE SKIP LOCKED)
-     RETURNING *`, [worker, kinds ?? null]);
+     RETURNING *`, [worker, kinds ?? null, exclude ?? null]);
   return rows[0] ?? null;
 }
 
