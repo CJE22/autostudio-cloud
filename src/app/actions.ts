@@ -64,6 +64,7 @@ export async function decideDealership(form: FormData) {
     await t.query("INSERT INTO dealership_decisions (dealership_id, decision, reason) VALUES ($1, $2, $3)", [id, decision, reason]);
   });
   await audit(`dealership.${decision}`, id, { reason });
+  if (decision === "saved") await prepareProspect(d, id);
   revalidatePath("/discover"); revalidatePath("/prospects"); revalidatePath("/");
 }
 
@@ -260,8 +261,59 @@ export async function checkTrialBalance() {
 export async function importFromOriginal() {
   const d = await db();
   // runs immediately (a few seconds) rather than waiting behind long photo jobs in the queue
-  const { importLegacy } = await import("@/lib/legacy/import");
-  const r = await importLegacy(d);
+  let r;
+  try {
+    const { importLegacy } = await import("@/lib/legacy/import");
+    r = await importLegacy(d);
+  } catch (e) {
+    const msg = `${e instanceof Error ? e.message : String(e)} (Node ${process.versions.node})`.slice(0, 300);
+    await audit("legacy.import_failed", "original-autostudio", { error: msg });
+    redirect(`/settings?tab=storage&import_error=${encodeURIComponent(msg)}#migration`);
+  }
   await audit("legacy.import", "original-autostudio", { dealerships: r.dealerships, verified: r.verification.countsMatch });
   redirect("/settings#migration");
+}
+
+/** Prepares a newly saved prospect: first call task, "Ready to contact" when a phone number is known, and a fresh
+ *  website check when website checks are switched on and the information is missing or out of date. */
+async function prepareProspect(d: Awaited<ReturnType<typeof db>>, id: string) {
+  const [x] = await d.query<{ name: string; phone: string | null; pipeline: string | null; researched_at: string | null; website: string | null }>(
+    "SELECT name, phone, pipeline, researched_at, website FROM dealerships WHERE id = $1", [id]);
+  if (!x) return;
+  const open = await d.query("SELECT 1 FROM tasks WHERE dealership_id = $1 AND done_at IS NULL", [id]);
+  if (!open.length) await d.query("INSERT INTO tasks (dealership_id, title, due_at) VALUES ($1, $2, now())", [id, x.phone ? `Call ${x.name} (script on the prospect page)` : `Find a phone number for ${x.name}`]);
+  if (x.phone && x.pipeline === "new") await d.query("UPDATE dealerships SET pipeline = 'ready' WHERE id = $1", [id]);
+  const { researchSettings } = await import("@/lib/research");
+  const s = await researchSettings(d);
+  if (s.website_checks && x.website && (!x.researched_at || Date.now() - new Date(x.researched_at).getTime() > s.refresh_days * 86400_000))
+    await enqueue(d, "research.check_site", { id }, { key: `check:${id}:${new Date().toISOString().slice(0, 10)}`, maxAttempts: 1, priority: 5 });
+}
+
+/** Research preferences: website checks and ongoing discovery are both off until you switch them on. */
+export async function saveResearchPrefs(form: FormData) {
+  const { researchSettings } = await import("@/lib/research");
+  const { STATES } = await import("@/lib/research/regions");
+  const d = await db();
+  const s = await researchSettings(d);
+  s.website_checks = form.get("website_checks") === "on";
+  s.discovery = form.get("discovery") === "on";
+  const num = (k: string, lo: number, hi: number, cur: number) => { const v = Number(form.get(k)); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : cur; };
+  s.regions_per_day = num("regions_per_day", 0, 20, s.regions_per_day);
+  s.sites_per_day = num("sites_per_day", 0, 200, s.sites_per_day);
+  s.refresh_days = num("refresh_days", 7, 365, s.refresh_days);
+  s.per_region = num("per_region", 1, 50, s.per_region);
+  s.states = String(form.get("states") ?? "").toUpperCase().split(/[\s,]+/).filter((x) => STATES[x]);
+  await d.query("INSERT INTO app_settings (key, value) VALUES ('research', $1) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()", [JSON.stringify(s)]);
+  await audit("settings.research", "research", { website_checks: s.website_checks, discovery: s.discovery });
+  revalidatePath("/settings"); revalidatePath("/discover");
+}
+
+/** Checks one dealership's website now (only when website checks are switched on). */
+export async function refreshDealer(form: FormData) {
+  const id = String(form.get("id"));
+  const d = await db();
+  const { researchSettings } = await import("@/lib/research");
+  if (!(await researchSettings(d)).website_checks) throw new Error("Website checks are switched off. Switch them on in Settings → Research first.");
+  await enqueue(d, "research.check_site", { id }, { key: `check:${id}:${Date.now()}`, maxAttempts: 1, priority: 6 });
+  revalidatePath(`/prospects/${id}`);
 }

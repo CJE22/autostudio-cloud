@@ -56,6 +56,22 @@ export const HANDLERS: Record<string, Handler> = {
     return { dealerships: r.dealerships, listings: r.listings, verified: r.verification.countsMatch };
   },
 
+  /** One region of nationwide discovery (OpenStreetMap, free). Only queued when ongoing discovery is switched on. */
+  async "research.discover"({ db, job, fetch: f }) {
+    const { discoverRegion, researchSettings } = await import("@/lib/research");
+    if (!(await researchSettings(db)).discovery && !job.payload.manual) return { skipped: "discovery is switched off" };
+    const r = await discoverRegion(db, String(job.payload.region), f, Number(job.payload.limit ?? 15));
+    return { ...r, added: r.added.length };
+  },
+
+  /** Website check of one dealership (robots.txt and terms first). Only runs when website checks are switched on. */
+  async "research.check_site"({ db, job, fetch: f }) {
+    const { checkSite, researchSettings } = await import("@/lib/research");
+    if (!(await researchSettings(db)).website_checks) return { skipped: "website checks are switched off" };
+    const { localConvertedModel } = await import("@/lib/photo/independent");
+    return checkSite(db, String(job.payload.id), f, { modelPath: localConvertedModel() });
+  },
+
   ...PHOTO_HANDLERS,
   ...SIGLIP_HANDLERS,
 };

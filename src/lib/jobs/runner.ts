@@ -21,8 +21,11 @@ export function throttledFor(e: unknown): number | null {
   return s ? Number(s[1]) : 3600;
 }
 
-export async function runOnce(db: Db, worker: string, f: typeof fetch = fetch): Promise<boolean> {
-  const job = await claim(db, worker);
+/** Business work (research, imports, checks) runs in its own lane so it never waits behind long photography queues. */
+export const BUSINESS_KINDS = ["legacy.import", "research.discover", "research.check_site", "provider.check", "system.selftest"];
+
+export async function runOnce(db: Db, worker: string, f: typeof fetch = fetch, kinds?: string[]): Promise<boolean> {
+  const job = await claim(db, worker, kinds);
   if (!job) return false;
   const h = HANDLERS[job.kind];
   if (!h) { await fail(db, job.id, `No handler for job kind "${job.kind}"`, { retryable: false }); return true; }
@@ -82,5 +85,18 @@ export function startRunner(db: Db, opts: { idleMs?: number } = {}): { stop: () 
       await new Promise((r) => setTimeout(r, worked ? 50 : opts.idleMs ?? 1500));
     }
   })();
-  return { stop: async () => { stopped = true; await loop; } };
+  // second lane: business jobs only, plus the research scheduler (does nothing unless research is switched on)
+  const lane = (async () => {
+    let lastTick = 0;
+    while (!stopped) {
+      let worked = false;
+      try { worked = await runOnce(db, `${worker}:business`, fetch, BUSINESS_KINDS); } catch (e) { console.error("[jobs:business]", e instanceof Error ? e.message : e); }
+      if (Date.now() - lastTick > 5 * 60_000) {
+        lastTick = Date.now();
+        try { const { researchTick } = await import("@/lib/research"); await researchTick(db); } catch (e) { console.error("[research]", e instanceof Error ? e.message : e); }
+      }
+      await new Promise((r) => setTimeout(r, worked ? 50 : opts.idleMs ?? 1500));
+    }
+  })();
+  return { stop: async () => { stopped = true; await loop; await lane; } };
 }

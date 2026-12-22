@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { ACCESS_LABELS, inventoryKind, PIPELINE, prospectProfile } from "@/lib/discover";
 import { DEFAULT_BUSINESS, DEFAULT_PRICING, getSetting, problemFacts, salesPackage } from "@/lib/sales";
-import { decideDealership, logContact, recordPermission, saveDealerNotes, setPipeline } from "../../actions";
+import { decideDealership, logContact, recordPermission, refreshDealer, saveDealerNotes, setPipeline } from "../../actions";
+import { researchSettings } from "@/lib/research";
 import { Badge, Card, Empty, Page, usd } from "../../ui";
 
 type X = Record<string, unknown>;
@@ -18,6 +19,8 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
   const [biz, pricing] = await Promise.all([getSetting(d, "business", DEFAULT_BUSINESS), getSetting(d, "pricing", DEFAULT_PRICING)]);
   const dealer = x as unknown as Parameters<typeof salesPackage>[0];
   const pkg = salesPackage(dealer, biz, pricing, p.portfolioCount > 0);
+  const checks = (await researchSettings(d)).website_checks;
+  const cautions = (x.recommendation as { cautions?: string[] })?.cautions ?? [];
   const facts = problemFacts(dealer);
   const phones = ((x.phones as Array<{ number: string; label: string | null; source_url: string | null }>) ?? []).filter((v, i, a) => a.findIndex((w) => w.number === v.number) === i);
   const inv = inventoryKind(x.inventory_size as number | null, x.inventory_source as string | null);
@@ -47,7 +50,9 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
             {p.listingCount ? <span className="muted"> · {p.listingCount} listings recorded</span> : null}</p>
           <p className="small">Original photo size: {pa?.photo_source?.best_width ? `${pa.photo_source.best_width} px (measured)` : <span className="muted">unknown</span>}</p>
           <p className="small"><Badge tone={acc.tone}>{acc.label}</Badge></p>
-          <p className="small muted">Researched {x.researched_at ? new Date(String(x.researched_at)).toLocaleDateString() : "date unknown"} · score {x.score != null ? String(x.score) : "none"}</p>
+          <p className="small muted">Information from {x.researched_at ? new Date(String(x.researched_at)).toLocaleDateString() : "an unknown date"} · evidence score {x.score != null ? String(x.score) : "none"}</p>
+          {checks && x.website ? <form action={refreshDealer}><input type="hidden" name="id" value={id} /><button>Check the website again</button></form>
+            : <p className="small muted">Website checks are off (Settings → Research).</p>}
         </Card>
         <Card title="Contact">
           {x.decision_maker ? <p className="small">Decision-maker: <b>{String(x.decision_maker)}</b>{x.decision_maker_title ? `, ${x.decision_maker_title}` : ""}</p> : <p className="small muted">Decision-maker not found in public sources.</p>}
@@ -59,6 +64,7 @@ export default async function Prospect({ params }: { params: Promise<{ id: strin
       </div>
       <Card title="Photography opportunities">
         {facts.length ? <ul className="small">{facts.map((f) => <li key={f.text}>{f.text} {f.verified ? <Badge tone="info">measured</Badge> : <Badge>research note, not verified</Badge>}</li>)}</ul> : <Empty>No photography assessment yet.</Empty>}
+        {cautions.length > 0 && <ul className="small">{cautions.map((c) => <li key={c}><Badge tone="warn">caution</Badge> {c}</li>)}</ul>}
         {(x.recommendation as { reasons?: string[] })?.reasons?.length ? <><h3>Why it was recommended</h3><ul className="small">{(x.recommendation as { reasons: string[] }).reasons.map((r) => <li key={r}>{r}</li>)}</ul></> : null}
         {p.listings.length > 0 && <><h3>Example listings</h3><ul className="small plain">{p.listings.map((l) => <li key={l.id}>{l.listing_url ? <a href={l.listing_url} target="_blank" rel="noreferrer noopener">{l.title ?? l.listing_url}</a> : l.title} <span className="muted">{l.photo_count ?? "?"} photos{l.price ? ` · ${usd(Number(l.price))}` : ""}</span></li>)}</ul></>}
       </Card>

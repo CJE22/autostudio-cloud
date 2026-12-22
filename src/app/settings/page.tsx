@@ -6,6 +6,8 @@ import { liveState } from "@/lib/photo/live-trial";
 import { Badge, Card, Empty, Page } from "../ui";
 import { AUTOMATIONS, BUILT_PHASE } from "@/lib/automation";
 import { lastImportReport } from "@/lib/legacy/import";
+import { researchSettings, type ResearchSettings } from "@/lib/research";
+import { saveResearchPrefs } from "../actions";
 import { DEFAULT_BUSINESS, DEFAULT_PRICING, getSetting } from "@/lib/sales";
 
 const STATE: Record<string, { tone: "" | "ok" | "warn" | "bad" | "info"; label: string }> = {
@@ -17,7 +19,7 @@ const STATE: Record<string, { tone: "" | "ok" | "warn" | "bad" | "info"; label: 
 };
 const AUTOMATION = AUTOMATIONS.map((a) => [a.key, a.label, a.phase] as const);
 
-export default async function Settings({ searchParams }: { searchParams: Promise<{ photoroom?: string; openai?: string; live?: string }> }) {
+export default async function Settings({ searchParams }: { searchParams: Promise<{ photoroom?: string; openai?: string; live?: string; tab?: string; import_error?: string }> }) {
   const imp = lastImportReport();
   const { reloadEnvValue } = await import("@/lib/secrets-store");
   reloadEnvValue("PHOTOROOM_API_KEY"); // picks up a key added to .env.local by hand, without a restart
@@ -27,10 +29,16 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const liveKey = isSet("PHOTOROOM_LIVE_TRIAL_KEY");
   const acct = live?.last_account as null | { plan?: string; images?: { available?: number; subscription?: number }; evaluation?: { ok: boolean; reasons: string[] } };
   const sp = await searchParams;
+  const tab = sp.tab ?? (sp.photoroom || sp.live ? "photography" : sp.openai ? "advanced" : "business");
   const prMsg = sp.photoroom, oaMsg = sp.openai, lvMsg = sp.live;
   const s = await settingsData();
   const auto = s.settings.automation ?? {};
   const biz = await getSetting(await db(), "business", DEFAULT_BUSINESS);
+  const research = await researchSettings(await db());
+  const runs = await (await db()).query<{ region: string; status: string; added: number | null; created_at: string; provider: string | null }>(
+    "SELECT region, status, added, created_at, provider FROM research_runs ORDER BY created_at DESC LIMIT 8");
+  const perms = await (await db()).query<{ id: number; dealership_id: string; name: string; scope: string; granted: boolean; evidence: string; recorded_at: string }>(
+    "SELECT p.id, p.dealership_id, x.name, p.scope, p.granted, p.evidence, p.recorded_at FROM permissions p JOIN dealerships x ON x.id = p.dealership_id ORDER BY p.recorded_at DESC LIMIT 100");
   const price = await getSetting(await db(), "pricing", DEFAULT_PRICING);
   const PRICE_LABELS: Record<keyof typeof DEFAULT_PRICING, string> = { intro_vehicles: "Intro offer: vehicles", intro_price: "Intro offer: price ($)",
     price_per_vehicle: "Per vehicle ($)", photos_included: "Photos included per vehicle", extra_photo_price: "Each extra photo ($)",
@@ -38,8 +46,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     monthly_turnover: "Share of inventory replaced per month (0–1)", avg_exterior_photos: "Typical exterior photos per vehicle" };
   return (
     <Page title="Settings" sub="Business, photography, Photoroom, research, spending, storage, permissions and advanced tools.">
-      <nav className="tabs"><a href="#business">Business</a><a href="#photoroom">Photoroom</a><a href="#spending">Spending</a><a href="#automation">Research and automation</a><a href="#storage">Storage and backups</a><a href="#migration">Original AutoStudio</a><a href="/studio/report">Advanced photography tools</a><a href="/api/system/diagnostics">Diagnostics</a></nav>
-      <Card title="Business preferences" id="business">
+      <nav className="tabs">{([["business", "Business"], ["photography", "Photography and Photoroom"], ["research", "Research"], ["spending", "Spending"], ["storage", "Storage and backups"], ["permissions", "Permissions"], ["advanced", "Advanced"]] as const).map(([k, l]) =>
+        <a key={k} href={`/settings?tab=${k}`} className={tab === k ? "active" : ""}>{l}</a>)}</nav>
+      {tab === "business" && <Card title="Business preferences" id="business">
         <form action={saveBusinessPrefs} className="stack">
           <div className="row">
             <label className="small">Your name<br /><input type="text" name="your_name" defaultValue={biz.your_name} style={{ width: 180 }} /></label>
@@ -53,10 +62,17 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             <label key={k} className="small">{PRICE_LABELS[k]}<br /><input type="number" step="any" min="0" name={`p_${k}`} defaultValue={price[k]} /></label>))}</div>
           <div><button className="primary">Save business preferences</button></div>
         </form>
-      </Card>
-      <h2>AI and service integrations</h2>
+      </Card>}
+      {tab === "research" && <ResearchCard r={research} runs={runs} />}
+      {tab === "permissions" && <Card title="Permissions recorded">
+        {perms.length ? <table><thead><tr><th>Dealership</th><th>Permission</th><th>Status</th><th>Based on</th><th>Recorded</th></tr></thead><tbody>{perms.map((p) => (
+          <tr key={p.id}><td><a href={`/prospects/${p.dealership_id}`}>{p.name}</a></td><td>{p.scope.replace(/_/g, " ")}</td><td>{p.granted ? <Badge tone="ok">granted</Badge> : <Badge tone="bad">refused</Badge>}</td><td className="small">{p.evidence}</td><td className="small">{new Date(p.recorded_at).toLocaleDateString()}</td></tr>))}</tbody></table>
+          : <Empty>No permissions recorded yet. Record them on a prospect&apos;s or client&apos;s page, with what they are based on.</Empty>}
+        <p className="small muted">Photos are only sent to Photoroom with a recorded permission basis, and nothing is published or delivered without your approval.</p>
+      </Card>}
+      {(tab === "photography" || tab === "advanced") && <><h2>{tab === "photography" ? "Photoroom" : "Other integrations"}</h2>
       <div className="grid two">
-        {s.integrations.map((i) => {
+        {s.integrations.filter((i) => (tab === "photography") === (i.id === "photoroom")).map((i) => {
           const st = STATE[i.readiness.state];
           const verified = i.lastCheck?.status === "connected";
           return (
@@ -106,10 +122,10 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                   <button disabled={i.readiness.state !== "configured"} title="Makes one free, read-only request">Test connection</button></form>)}
             </Card>);
         })}
-      </div>
+      </div></>}
 
 
-      <div style={{ marginTop: 16 }}>
+      {tab === "photography" && <div style={{ marginTop: 16 }}>
         <Card id="live-trial" title="Photoroom live free trial (test batches only)"
           right={live?.armed_batch_id ? <Badge tone="warn">Live processing ON for one approved batch</Badge> : <Badge tone="ok">Live processing OFF</Badge>}>
           <p className="small">A separate key for Photoroom&apos;s free live trial images (no watermark). Saving it switches nothing on. Live calls happen only inside a
@@ -138,19 +154,29 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             {acct.evaluation?.ok ? <Badge tone="ok">free trial rules met</Badge> : <><Badge tone="bad">refused</Badge> {acct.evaluation?.reasons.join(" ")}</>}</p>)}
           {live?.last_reason && <p className="small muted">Last change: {live.last_reason}</p>}
         </Card>
-      </div>
+        <Card title="Photography rules">
+          <ul className="small">
+            <li>Background-only editing: the vehicle is never regenerated, relit or retouched: <Badge tone="ok">always on</Badge></li>
+            <li>Human approval before delivery: <Badge tone="ok">always on</Badge></li>
+            <li>Uncertain results are flagged, never auto-approved (a low uncertainty score is not proof the car is unchanged): <Badge tone="ok">on</Badge></li>
+            <li>Originals kept separately and never modified; branding as a separate layer: <Badge tone="ok">on</Badge></li>
+            <li>Interiors and detail shots are delivered unchanged unless you choose otherwise: <Badge tone="ok">on</Badge></li>
+          </ul>
+          <p className="small"><a href="/studio/report">Advanced photography tools →</a> (models, quality checks, engine rules; optional)</p>
+        </Card>
+      </div>}
 
       <div className="grid two" style={{ marginTop: 22 }}>
-        <Card title="Spending limits (per month)" id="spending">
+        {tab === "spending" && <Card title="Spending limits (per month)" id="spending">
           <table><tbody>{s.limits.map((l) => (
             <tr key={l.provider}><td>{l.provider}</td><td>
               <form action={updateLimit} className="row"><input type="hidden" name="provider" value={l.provider} />
                 $<input type="number" name="limit" min={0} max={10000} step="1" defaultValue={l.monthly_limit_usd} /><button>Save</button></form>
               {l.daily_free_calls !== null && <span className="muted small">free sandbox calls: {l.daily_free_calls}/day</span>}</td></tr>))}</tbody></table>
-          <p className="muted small">Every external call is checked against these limits first. At $0 nothing billable can run.</p>
-        </Card>
+          <p className="muted small">Every external call is checked against these limits first. At $0 nothing billable can run. Dealership research uses only free sources and costs $0.</p>
+        </Card>}
 
-        <Card title="Automation" id="automation">
+        {tab === "advanced" && <><Card title="Automation" id="automation">
           <form action={updateAutomation}>
             {AUTOMATION.map(([k, label, phase]) => (
               <label key={k} className="row" style={{ padding: "5px 0" }}>
@@ -161,34 +187,49 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <p className="muted small">A switch can only be turned on once its automation is built and tested. All are off.</p>
         </Card>
 
-        <Card title="Photography rules">
-          <ul className="small">
-            <li>Human approval before delivery: <Badge tone="ok">always on</Badge></li>
-            <li>Uncertain results are flagged, never auto-approved: <Badge tone="ok">on</Badge></li>
-            <li>Branding as a separate layer: <Badge tone="ok">on</Badge></li>
-            <li>Vehicle pixels preserved, vehicle never regenerated: <Badge tone="ok">on</Badge></li>
-          </ul>
-        </Card>
 
         <Card title="Background jobs" right={<form action={runSelfTest}><button>Run self-test</button></form>}>
           <p className="small">{s.jobs.queued} queued · {s.jobs.running} running · {s.jobs.succeeded} done · {s.jobs.failed} failed</p>
-          <p className="muted small">Jobs are stored in the database, retried safely and resumed after a restart.</p>
-        </Card>
+          <p className="muted small">Jobs are stored in the database, retried safely and resumed after a restart. Business work (research, imports) runs in its own lane, separate from photography.</p>
+          <p className="small"><a href="/api/system/diagnostics">Diagnostics (technical)</a></p>
+        </Card></>}
 
-        <Card title="Storage and backups" id="storage" right={s.dbMode === "embedded" ? <form action={backupNow}><button>Back up now</button></form> : null}>
+        {tab === "storage" && <><Card title="Storage and backups" id="storage" right={s.dbMode === "embedded" ? <form action={backupNow}><button>Back up now</button></form> : null}>
           <p className="small">Database: <b>{s.dbMode === "postgres" ? "Supabase (Postgres)" : "local, on this PC"}</b></p>
           <p className="small">Data folder: <code>{s.dataDir}</code></p>
           {s.dbMode === "embedded" && (s.backups.length ? <ul className="small">{s.backups.map((b) => <li key={b}>{b}</li>)}</ul> : <Empty>No backups yet.</Empty>)}
         </Card>
 
         <Card title="Import from the original AutoStudio" id="migration" right={<form action={importFromOriginal}><button className="primary">{imp ? "Import again (adds only what is new)" : "Import dealerships and research"}</button></form>}>
+          {sp.import_error && <p className="small"><Badge tone="bad">Import failed</Badge> {sp.import_error}. Nothing was changed.</p>}
           <p className="small muted">Copies the original AutoStudio database into this app&apos;s data folder and reads the copy. The original app and its files are never changed. Dealerships already here are matched by website and never overwritten; running it again only adds what is new.</p>
           {imp ? (<>
             <p className="small">Last import {new Date(imp.at).toLocaleString()}: {imp.dealerships.inserted} dealerships added, {imp.dealerships.merged} merged with existing records, {imp.dealerships.unchanged} already up to date · {imp.listings.inserted} website listings added ({imp.listings.existing} already here) · {imp.feedback.inserted} likes and saves · {imp.searches.inserted} past searches.</p>
             <p className="small">Verification: {imp.verification.checked} of {imp.source.dealerships} original dealerships present · {imp.verification.mismatches.length} field differences · {imp.verification.duplicateDomains} duplicate websites · {imp.verification.countsMatch ? <Badge tone="ok">verified</Badge> : <Badge tone="warn">check the report</Badge>}</p>
           </>) : <Empty>Not imported yet.</Empty>}
-        </Card>
+        </Card></>}
       </div>
     </Page>
+  );
+}
+
+function ResearchCard({ r, runs }: { r: ResearchSettings; runs: Array<{ region: string; status: string; added: number | null; created_at: string; provider: string | null }> }) {
+  return (
+    <Card title="Dealership research" id="research" right={r.discovery ? <Badge tone="warn">Ongoing discovery ON</Badge> : <Badge>Ongoing discovery off</Badge>}>
+      <form action={saveResearchPrefs} className="stack">
+        <label className="small"><input type="checkbox" name="website_checks" defaultChecked={r.website_checks} /> <b>Website checks</b>: when you save a dealership (and when its information is older than the refresh period), read its public website to confirm contact details, count inventory and measure listing photos. robots.txt and the terms of use are checked first; sites that forbid automated access, CAPTCHAs and logins are never bypassed. At most one request every 2 seconds per site, 40 per site.</label>
+        <label className="small"><input type="checkbox" name="discovery" defaultChecked={r.discovery} /> <b>Ongoing nationwide discovery</b>: find new independent used-car dealerships on OpenStreetMap (free), a few regions a day, least recently searched first. New dealerships appear in Discover; website checks (if on) then measure them.</label>
+        <div className="row">
+          <label className="small">Regions per day<br /><input type="number" name="regions_per_day" min={0} max={20} defaultValue={r.regions_per_day} /></label>
+          <label className="small">New dealerships per region<br /><input type="number" name="per_region" min={1} max={50} defaultValue={r.per_region} /></label>
+          <label className="small">Website checks per day<br /><input type="number" name="sites_per_day" min={0} max={200} defaultValue={r.sites_per_day} /></label>
+          <label className="small">Refresh information older than (days)<br /><input type="number" name="refresh_days" min={7} max={365} defaultValue={r.refresh_days} /></label>
+          <label className="small">Only these states (blank = nationwide)<br /><input type="text" name="states" defaultValue={r.states.join(", ")} placeholder="e.g. NJ, PA, NY" style={{ width: 180 }} /></label>
+        </div>
+        <div><button className="primary">Save research preferences</button></div>
+      </form>
+      <p className="small muted">Cost: $0 (OpenStreetMap and the dealers&apos; public websites; photo measurement runs on this PC). Nothing is ever sent to a dealership.</p>
+      {runs.length > 0 && <><h3>Recent searches</h3><ul className="small plain">{runs.map((x, i) => <li key={i}>{new Date(x.created_at).toLocaleDateString()} · {x.region} · {x.status}{x.added ? ` · ${x.added} added` : ""}</li>)}</ul></>}
+    </Card>
   );
 }
