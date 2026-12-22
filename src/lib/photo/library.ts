@@ -106,7 +106,7 @@ export async function importDealerLotSet(db: Db, f: typeof fetch, fixtureFile = 
 }
 
 /** One dealer-lot photo, bytes supplied by the caller (e.g. downloaded by the browser): must be in the fixture and match its SHA-1. */
-export async function addLotPhoto(db: Db, title: string, buf: Buffer, fixtureFiles = ["dealer-lot-set.json", "gallery-sets.json", "interior-sets.json", "holdout-sets.json", "validation-sets.json"].map((f) => path.join(/*turbopackIgnore: true*/ process.cwd(), "fixtures", f))) {
+export async function addLotPhoto(db: Db, title: string, buf: Buffer, fixtureFiles = ["dealer-lot-set.json", "gallery-sets.json", "interior-sets.json", "holdout-sets.json", "validation-sets.json", "exterior-validation.json"].map((f) => path.join(/*turbopackIgnore: true*/ process.cwd(), "fixtures", f))) {
   const all = fixtureFiles.filter((f) => fs.existsSync(f)).flatMap((f) => (JSON.parse(fs.readFileSync(f, "utf8")) as { photos: LotPhoto[] }).photos);
   const ph = all.find((p) => p.title === title);
   if (!ph) throw new Error("Not a photo of the test library.");

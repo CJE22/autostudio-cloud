@@ -35,7 +35,7 @@ export async function GET(req: Request) {
     const reviews = await d.query<{ verdict: string; flaws: string[]; note: string | null; reviewer: string }>(
       "SELECT r.verdict, r.flaws, r.note, r.reviewer FROM version_reviews r JOIN photo_versions v ON v.id = r.version_id WHERE v.photo_id = $1 ORDER BY r.created_at", [p.id]);
     const oc = (await d.query<{ flags: string[]; iou: number; extra_share: number; missing_share: number }>(
-      "SELECT flags, iou, extra_share, missing_share FROM outline_checks WHERE photo_id = $1", [p.id]))[0] ?? null;
+      "SELECT flags, iou, extra_share, missing_share FROM outline_checks WHERE photo_id = $1 ORDER BY (model = 'isnet-general-use') DESC", [p.id]))[0] ?? null;
     const newest = versions.filter((v) => v.provider !== "photoroom-sandbox-hd-shadow-padded").sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
     const codes = ((newest?.checks?.flags as { code: string }[] | undefined) ?? []).map((f) => f.code);
     const route = routeFor({ shotType: p.shot_type, typeSource: p.shot_type_source, screening: p.screening?.verdict ?? null,

@@ -181,3 +181,6 @@ AutoLearn now keeps an engine rule registry (migration 0021): each correction ha
 
 ## 53. Route recommendations need independent evidence
 The report page shows, per processing route, tuning vs independent-validation success. A route can only be suggested for lighter review with >= 100 independent edited photos at >= 95% success, no false approval and no visual alteration; the suggestion is for the owner to decide, never applied automatically.
+
+## 54. Validation photos were many angles of a few vehicles
+The five whole validation galleries hold 147 standard exteriors but only 5 vehicles, and the automatic classifier labelled many Hilux and Picanto exteriors wrongly (by-eye review of all 366: Hilux 8 and Picanto 5 real standard exteriors). `fixtures/exterior-validation.json` is a capped set: 100 standard exteriors of 27 vehicles (57 new photos of 22 vehicles plus at most 10 per vehicle from the whole galleries). Its types were reviewed by eye; partial crops, open bonnets and window stickers were left out. It is validation only and never used to tune rules (test enforces no overlap with tuning sets).

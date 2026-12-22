@@ -1,0 +1,1180 @@
+{
+ "name": "Independent standard-exterior validation set (21 Dec 2026)",
+ "note": "100 standard exterior photos of 27 different vehicles, never used for tuning. 57 new photos (22 vehicles, Wikimedia Commons, CC BY-SA 4.0, SHA-1 checked on import) plus at most 10 per vehicle from the five whole validation galleries, so no vehicle dominates. Types were reviewed by eye from contact sheets; uncertain views (partial crops, bonnet open, window stickers) were left out. Validation only: results must never be used to tune rules.",
+ "vehicles": 27,
+ "photos": [
+  {
+   "title": "2018 Subaru XV 2.0i in Penang, Malaysia (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/a/a5/2018_Subaru_XV_2.0i_in_Penang%2C_Malaysia_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Subaru_XV_2.0i_in_Penang%2C_Malaysia_%281%29.jpg",
+   "sha1": "a14382f5dc2b9fc1e89ea78ec5c3de7c129a6c40",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-subaru-xv-2-0i-in-penang-malaysia"
+   ]
+  },
+  {
+   "title": "2018 Subaru XV 2.0i in Penang, Malaysia (9).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/6/65/2018_Subaru_XV_2.0i_in_Penang%2C_Malaysia_%289%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Subaru_XV_2.0i_in_Penang%2C_Malaysia_%289%29.jpg",
+   "sha1": "f41337d0992c669bdf4b2449b9332d8f63256b82",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-subaru-xv-2-0i-in-penang-malaysia"
+   ]
+  },
+  {
+   "title": "2018 Subaru XV 2.0i in Penang, Malaysia (12).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/9/95/2018_Subaru_XV_2.0i_in_Penang%2C_Malaysia_%2812%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Subaru_XV_2.0i_in_Penang%2C_Malaysia_%2812%29.jpg",
+   "sha1": "7d009eddb2665edc27a281fe03494caed067e3af",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-subaru-xv-2-0i-in-penang-malaysia"
+   ]
+  },
+  {
+   "title": "2018 Subaru XV 2.0i in Penang, Malaysia (15).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/7/7b/2018_Subaru_XV_2.0i_in_Penang%2C_Malaysia_%2815%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Subaru_XV_2.0i_in_Penang%2C_Malaysia_%2815%29.jpg",
+   "sha1": "e54d7b6dd0d03453e99107dc012c797378b5fab6",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-subaru-xv-2-0i-in-penang-malaysia"
+   ]
+  },
+  {
+   "title": "2019 Ford Ranger 2.2 XL (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/5/57/2019_Ford_Ranger_2.2_XL_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Ford_Ranger_2.2_XL_%281%29.jpg",
+   "sha1": "0440dcdb74220bf4240318eaa1b675b0ad0e9e01",
+   "width": 3690,
+   "height": 2767,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-ford-ranger-2-2-xl"
+   ]
+  },
+  {
+   "title": "2019 Ford Ranger 2.2 XL (7).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/e/e9/2019_Ford_Ranger_2.2_XL_%287%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Ford_Ranger_2.2_XL_%287%29.jpg",
+   "sha1": "be9b8f39148ed6df47a816af00d2b45986d507ba",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-ford-ranger-2-2-xl"
+   ]
+  },
+  {
+   "title": "2019 Ford Ranger 2.2 XL (24).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/3/3c/2019_Ford_Ranger_2.2_XL_%2824%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Ford_Ranger_2.2_XL_%2824%29.jpg",
+   "sha1": "cb6ee6b50bb517a24b91a977045dddf8a2f8b986",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-ford-ranger-2-2-xl"
+   ]
+  },
+  {
+   "title": "2019 Mazda 6 Sedan 2.2 Skyactiv-D (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/3/37/2019_Mazda_6_Sedan_2.2_Skyactiv-D_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Mazda_6_Sedan_2.2_Skyactiv-D_%281%29.jpg",
+   "sha1": "ecb558146f18710100f288e2e7399d68db446300",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-mazda-6-sedan-2-2-skyactiv-d"
+   ]
+  },
+  {
+   "title": "2019 Mazda 6 Sedan 2.2 Skyactiv-D (6).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/6/6a/2019_Mazda_6_Sedan_2.2_Skyactiv-D_%286%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Mazda_6_Sedan_2.2_Skyactiv-D_%286%29.jpg",
+   "sha1": "dd1723ea780621d7ccb6577a8b7ad4d50c733091",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-mazda-6-sedan-2-2-skyactiv-d"
+   ]
+  },
+  {
+   "title": "2019 Mazda 6 Sedan 2.2 Skyactiv-D (21).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/8/80/2019_Mazda_6_Sedan_2.2_Skyactiv-D_%2821%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Mazda_6_Sedan_2.2_Skyactiv-D_%2821%29.jpg",
+   "sha1": "b876548a5e3e4eb82f7535f1a5f4f9c0c337d878",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-mazda-6-sedan-2-2-skyactiv-d"
+   ]
+  },
+  {
+   "title": "2019 Mazda 6 Sedan 2.2 Skyactiv-D (33).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/c/cd/2019_Mazda_6_Sedan_2.2_Skyactiv-D_%2833%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Mazda_6_Sedan_2.2_Skyactiv-D_%2833%29.jpg",
+   "sha1": "d6026eeb17093d04a7eeba51a339180acaa07474",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-mazda-6-sedan-2-2-skyactiv-d"
+   ]
+  },
+  {
+   "title": "2019 Hyundai Elantra 2.0 Executive (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/1/12/2019_Hyundai_Elantra_2.0_Executive_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Hyundai_Elantra_2.0_Executive_%281%29.jpg",
+   "sha1": "418637104fd30c6e835ecd40dd644660e71f93c0",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-hyundai-elantra-2-0-executive"
+   ]
+  },
+  {
+   "title": "2019 Hyundai Elantra 2.0 Executive (5).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/3/33/2019_Hyundai_Elantra_2.0_Executive_%285%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Hyundai_Elantra_2.0_Executive_%285%29.jpg",
+   "sha1": "aa6a6f9d927aeaf543586f536433b13ff0e29ec3",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-hyundai-elantra-2-0-executive"
+   ]
+  },
+  {
+   "title": "2019 Hyundai Elantra 2.0 Executive (40).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/f/fc/2019_Hyundai_Elantra_2.0_Executive_%2840%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Hyundai_Elantra_2.0_Executive_%2840%29.jpg",
+   "sha1": "6a0899a27e37355acd759839991e74595a1e3f54",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-hyundai-elantra-2-0-executive"
+   ]
+  },
+  {
+   "title": "2019 Subaru XV 2.0i-P GT Edition (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/b/b0/2019_Subaru_XV_2.0i-P_GT_Edition_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Subaru_XV_2.0i-P_GT_Edition_%281%29.jpg",
+   "sha1": "62d192e46ae73eca8fe00552356fae1e6b80c353",
+   "width": 3313,
+   "height": 2485,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-subaru-xv-2-0i-p-gt-edition"
+   ]
+  },
+  {
+   "title": "2019 Subaru XV 2.0i-P GT Edition (7).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/7/71/2019_Subaru_XV_2.0i-P_GT_Edition_%287%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Subaru_XV_2.0i-P_GT_Edition_%287%29.jpg",
+   "sha1": "f059fb95b356bd87b213b84bbec9e07eb40dee17",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-subaru-xv-2-0i-p-gt-edition"
+   ]
+  },
+  {
+   "title": "2018 Mitsubishi Outlander 2.4 4WD (9).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/c/ce/2018_Mitsubishi_Outlander_2.4_4WD_%289%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Mitsubishi_Outlander_2.4_4WD_%289%29.jpg",
+   "sha1": "be57a918968aa6e9ba79823e54e2fabb78b6697f",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-mitsubishi-outlander-2-4-4wd"
+   ]
+  },
+  {
+   "title": "2018 Nissan X-Trail 2.0 2WD (3).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/1/1b/2018_Nissan_X-Trail_2.0_2WD_%283%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Nissan_X-Trail_2.0_2WD_%283%29.jpg",
+   "sha1": "4fa095ee9f4726e8a2fce9da22b125fcbf34d9ca",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-nissan-x-trail-2-0-2wd"
+   ]
+  },
+  {
+   "title": "2018 Nissan X-Trail 2.0 2WD (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/3/34/2018_Nissan_X-Trail_2.0_2WD_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Nissan_X-Trail_2.0_2WD_%281%29.jpg",
+   "sha1": "b63f237f28a9db29a68b802cc11b050a6e3042c0",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-nissan-x-trail-2-0-2wd"
+   ]
+  },
+  {
+   "title": "2018 Nissan X-Trail 2.0 2WD (8).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/d/db/2018_Nissan_X-Trail_2.0_2WD_%288%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Nissan_X-Trail_2.0_2WD_%288%29.jpg",
+   "sha1": "41b98b2a6ccaad272b0de9649a4465173c88c67b",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-nissan-x-trail-2-0-2wd"
+   ]
+  },
+  {
+   "title": "2018 Nissan X-Trail 2.0 2WD (12).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/a/a0/2018_Nissan_X-Trail_2.0_2WD_%2812%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Nissan_X-Trail_2.0_2WD_%2812%29.jpg",
+   "sha1": "e3221854ce04315d1dd001a6d462ef9a0e46c2e3",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-nissan-x-trail-2-0-2wd"
+   ]
+  },
+  {
+   "title": "2019 Kia Grand Carnival 2.2 KX (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/f/f5/2019_Kia_Grand_Carnival_2.2_KX_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Kia_Grand_Carnival_2.2_KX_%281%29.jpg",
+   "sha1": "9ca58a49a53c1c61ddf097d04883136ea086889e",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-kia-grand-carnival-2-2-kx"
+   ]
+  },
+  {
+   "title": "2019 Kia Grand Carnival 2.2 KX (7).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/9/93/2019_Kia_Grand_Carnival_2.2_KX_%287%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Kia_Grand_Carnival_2.2_KX_%287%29.jpg",
+   "sha1": "abf644b6d2d78bb2b3eb2548432b23e4a12aca34",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-kia-grand-carnival-2-2-kx"
+   ]
+  },
+  {
+   "title": "2018 Subaru Forester 2.0 i-P (4).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/e/e2/2018_Subaru_Forester_2.0_i-P_%284%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Subaru_Forester_2.0_i-P_%284%29.jpg",
+   "sha1": "b761e3625ec8f89b00a4574128addfd0f6a84bbd",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-subaru-forester-2-0-i-p"
+   ]
+  },
+  {
+   "title": "2018 Subaru Forester 2.0 i-P (5).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/7/75/2018_Subaru_Forester_2.0_i-P_%285%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Subaru_Forester_2.0_i-P_%285%29.jpg",
+   "sha1": "a2a96ed38f6e5fe24f08771ed12b6aced7a08359",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-subaru-forester-2-0-i-p"
+   ]
+  },
+  {
+   "title": "2018 Subaru Forester 2.0 i-P (8).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/e/ed/2018_Subaru_Forester_2.0_i-P_%288%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Subaru_Forester_2.0_i-P_%288%29.jpg",
+   "sha1": "35447544b214b8f502bcde8e69fef8dc29df2955",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-subaru-forester-2-0-i-p"
+   ]
+  },
+  {
+   "title": "2018 Subaru Forester 2.0 i-P (9).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/f/f1/2018_Subaru_Forester_2.0_i-P_%289%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Subaru_Forester_2.0_i-P_%289%29.jpg",
+   "sha1": "b7d6d5bfe9e5588bd66b244ac8171c881852355e",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-subaru-forester-2-0-i-p"
+   ]
+  },
+  {
+   "title": "2019 Mazda CX-3 2.0 SkyActiv-G (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/8/8c/2019_Mazda_CX-3_2.0_SkyActiv-G_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Mazda_CX-3_2.0_SkyActiv-G_%281%29.jpg",
+   "sha1": "1963587969e1940714ab2f7e431dc96f0bc4fe12",
+   "width": 4608,
+   "height": 3456,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-mazda-cx-3-2-0-skyactiv-g"
+   ]
+  },
+  {
+   "title": "2019 Mazda CX-3 2.0 SkyActiv-G (6).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/3/32/2019_Mazda_CX-3_2.0_SkyActiv-G_%286%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Mazda_CX-3_2.0_SkyActiv-G_%286%29.jpg",
+   "sha1": "6b361c505abce1f9bac61a98ca06f3ca0068bfcf",
+   "width": 4608,
+   "height": 3456,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-mazda-cx-3-2-0-skyactiv-g"
+   ]
+  },
+  {
+   "title": "2019 Mazda CX-5 2.2 SkyActiv-D 2WD High (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/8/89/2019_Mazda_CX-5_2.2_SkyActiv-D_2WD_High_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Mazda_CX-5_2.2_SkyActiv-D_2WD_High_%281%29.jpg",
+   "sha1": "94adc869d1dbf6a78a891a940c3e651f93148367",
+   "width": 4608,
+   "height": 3456,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-mazda-cx-5-2-2-skyactiv-d-2wd-high"
+   ]
+  },
+  {
+   "title": "2019 Mazda CX-5 2.2 SkyActiv-D 2WD High (6).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/9/9d/2019_Mazda_CX-5_2.2_SkyActiv-D_2WD_High_%286%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Mazda_CX-5_2.2_SkyActiv-D_2WD_High_%286%29.jpg",
+   "sha1": "7b52e9987bf2addec265bf21479998efdaf915f4",
+   "width": 4608,
+   "height": 3456,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-mazda-cx-5-2-2-skyactiv-d-2wd-high"
+   ]
+  },
+  {
+   "title": "2019 Mazda CX-5 2.2 SkyActiv-D 2WD High (27).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/1/10/2019_Mazda_CX-5_2.2_SkyActiv-D_2WD_High_%2827%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Mazda_CX-5_2.2_SkyActiv-D_2WD_High_%2827%29.jpg",
+   "sha1": "b165b0c467c7c18def06fde64a934530193a599b",
+   "width": 4608,
+   "height": 3456,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-mazda-cx-5-2-2-skyactiv-d-2wd-high"
+   ]
+  },
+  {
+   "title": "2019 Mazda CX-8 2.2 SkyActiv-D AWD High (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/c/c1/2019_Mazda_CX-8_2.2_SkyActiv-D_AWD_High_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Mazda_CX-8_2.2_SkyActiv-D_AWD_High_%281%29.jpg",
+   "sha1": "d755624e84698a753fae5f085e371bc633e27671",
+   "width": 4608,
+   "height": 3456,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-mazda-cx-8-2-2-skyactiv-d-awd-high"
+   ]
+  },
+  {
+   "title": "2019 Mazda CX-8 2.2 SkyActiv-D AWD High (7).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/8/88/2019_Mazda_CX-8_2.2_SkyActiv-D_AWD_High_%287%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Mazda_CX-8_2.2_SkyActiv-D_AWD_High_%287%29.jpg",
+   "sha1": "1a7ec5cc9947df0c9a011c5284c8e003fb60bd7d",
+   "width": 4608,
+   "height": 3456,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-mazda-cx-8-2-2-skyactiv-d-awd-high"
+   ]
+  },
+  {
+   "title": "2019 Audi Q5 Sport 2.0 TFSI Quattro (2).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/a/ac/2019_Audi_Q5_Sport_2.0_TFSI_Quattro_%282%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Audi_Q5_Sport_2.0_TFSI_Quattro_%282%29.jpg",
+   "sha1": "4868806918bbb0c472931e7d79b54c8d85439bb9",
+   "width": 4608,
+   "height": 3456,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-audi-q5-sport-2-0-tfsi-quattro"
+   ]
+  },
+  {
+   "title": "2019 Audi Q5 Sport 2.0 TFSI Quattro (8).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/5/5b/2019_Audi_Q5_Sport_2.0_TFSI_Quattro_%288%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Audi_Q5_Sport_2.0_TFSI_Quattro_%288%29.jpg",
+   "sha1": "82211f98e3abc00a87f57daeeff8744f2cdf4a47",
+   "width": 4608,
+   "height": 3456,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-audi-q5-sport-2-0-tfsi-quattro"
+   ]
+  },
+  {
+   "title": "Proton Perdana 2.0 (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/4/48/Proton_Perdana_2.0_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Proton_Perdana_2.0_%281%29.jpg",
+   "sha1": "8800020d521d021d9602d2a965042b9d38f5c0ad",
+   "width": 3915,
+   "height": 2203,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:proton-perdana-2-0"
+   ]
+  },
+  {
+   "title": "Proton Perdana 2.0 (2).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/d/d4/Proton_Perdana_2.0_%282%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Proton_Perdana_2.0_%282%29.jpg",
+   "sha1": "6e30b28f8c81a0bf4c23cfa5164faa0fb1539ca0",
+   "width": 3990,
+   "height": 2244,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:proton-perdana-2-0"
+   ]
+  },
+  {
+   "title": "Proton Perdana 2.0 (3).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/e/e3/Proton_Perdana_2.0_%283%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Proton_Perdana_2.0_%283%29.jpg",
+   "sha1": "381a964d7f9191ec2f923e2b711d18cf6fcfa491",
+   "width": 4100,
+   "height": 2307,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:proton-perdana-2-0"
+   ]
+  },
+  {
+   "title": "Proton Perdana 2.0 (4).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/9/99/Proton_Perdana_2.0_%284%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Proton_Perdana_2.0_%284%29.jpg",
+   "sha1": "455dae27c25039afe4ffcbe5dadf4151bb34e234",
+   "width": 3956,
+   "height": 2226,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:proton-perdana-2-0"
+   ]
+  },
+  {
+   "title": "2018 Nissan X-Trail 2.0 2WD Aero Edition (3).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/0/05/2018_Nissan_X-Trail_2.0_2WD_Aero_Edition_%283%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Nissan_X-Trail_2.0_2WD_Aero_Edition_%283%29.jpg",
+   "sha1": "b4416003a659df57b4064f1e872615ba8990bacd",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-nissan-x-trail-2-0-2wd-aero-edition"
+   ]
+  },
+  {
+   "title": "2018 Nissan X-Trail 2.0 2WD Aero Edition (7).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/0/09/2018_Nissan_X-Trail_2.0_2WD_Aero_Edition_%287%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Nissan_X-Trail_2.0_2WD_Aero_Edition_%287%29.jpg",
+   "sha1": "6a659ee4f8834c49f3873ef4b913281f4ec75fe4",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-nissan-x-trail-2-0-2wd-aero-edition"
+   ]
+  },
+  {
+   "title": "2018 Nissan X-Trail 2.0 2WD Aero Edition (9).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/b/be/2018_Nissan_X-Trail_2.0_2WD_Aero_Edition_%289%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Nissan_X-Trail_2.0_2WD_Aero_Edition_%289%29.jpg",
+   "sha1": "b4c051420cd97ea65fccbe60af9b6345a22cec0a",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-nissan-x-trail-2-0-2wd-aero-edition"
+   ]
+  },
+  {
+   "title": "2018 Nissan Serena 2.0 Highway Star (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/9/90/2018_Nissan_Serena_2.0_Highway_Star_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Nissan_Serena_2.0_Highway_Star_%281%29.jpg",
+   "sha1": "675159c92c31f90d9ffaff89886c4dec5c98656b",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-nissan-serena-2-0-highway-star"
+   ]
+  },
+  {
+   "title": "2018 Nissan Serena 2.0 Highway Star (6).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/9/99/2018_Nissan_Serena_2.0_Highway_Star_%286%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Nissan_Serena_2.0_Highway_Star_%286%29.jpg",
+   "sha1": "29b1a1584d80d851e3b757335031dc660dde2242",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-nissan-serena-2-0-highway-star"
+   ]
+  },
+  {
+   "title": "2018 Nissan Navara 2.5 VL Plus (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/c/c2/2018_Nissan_Navara_2.5_VL_Plus_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Nissan_Navara_2.5_VL_Plus_%281%29.jpg",
+   "sha1": "91684a1b5b768f9cbea25d76847ce69642f83c48",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-nissan-navara-2-5-vl-plus"
+   ]
+  },
+  {
+   "title": "2018 Nissan Navara 2.5 VL Plus (10).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/6/6d/2018_Nissan_Navara_2.5_VL_Plus_%2810%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Nissan_Navara_2.5_VL_Plus_%2810%29.jpg",
+   "sha1": "cd6baeada9024931025550544bea6a070ccd7048",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-nissan-navara-2-5-vl-plus"
+   ]
+  },
+  {
+   "title": "2018 Subaru XV 2.0i-P (2).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/d/d2/2018_Subaru_XV_2.0i-P_%282%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Subaru_XV_2.0i-P_%282%29.jpg",
+   "sha1": "f50f155179c7aff071eea94dbad0a17e5a294b66",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-subaru-xv-2-0i-p"
+   ]
+  },
+  {
+   "title": "2018 Subaru XV 2.0i-P (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/9/90/2018_Subaru_XV_2.0i-P_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Subaru_XV_2.0i-P_%281%29.jpg",
+   "sha1": "36607fa77225f04852ab2a546b068d929a30573f",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-subaru-xv-2-0i-p"
+   ]
+  },
+  {
+   "title": "2018 Subaru XV 2.0i-P (5).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/b/b2/2018_Subaru_XV_2.0i-P_%285%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2018_Subaru_XV_2.0i-P_%285%29.jpg",
+   "sha1": "240f73f93ad3a8ff94194b2e79345376a5851028",
+   "width": 3264,
+   "height": 2448,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2018-subaru-xv-2-0i-p"
+   ]
+  },
+  {
+   "title": "2019 Subaru Forester 2.0i-S (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/1/11/2019_Subaru_Forester_2.0i-S_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Subaru_Forester_2.0i-S_%281%29.jpg",
+   "sha1": "5735932ddec38ec005eacb20bd1d0832e870c55d",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-subaru-forester-2-0i-s"
+   ]
+  },
+  {
+   "title": "2019 Subaru Forester 2.0i-S (10).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/b/b9/2019_Subaru_Forester_2.0i-S_%2810%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Subaru_Forester_2.0i-S_%2810%29.jpg",
+   "sha1": "44f85c17a0bb579b616eebd62632f7b19245082d",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-subaru-forester-2-0i-s"
+   ]
+  },
+  {
+   "title": "2019 Borgward BX5 2.0 T (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/c/c3/2019_Borgward_BX5_2.0_T_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Borgward_BX5_2.0_T_%281%29.jpg",
+   "sha1": "12c28734fafd352bfec404ae831d462f55b8ab26",
+   "width": 4000,
+   "height": 3000,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-borgward-bx5-2-0-t"
+   ]
+  },
+  {
+   "title": "2019 Mazda CX-5 2.0 SkyActiv-G 2WD High (1).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/2/27/2019_Mazda_CX-5_2.0_SkyActiv-G_2WD_High_%281%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Mazda_CX-5_2.0_SkyActiv-G_2WD_High_%281%29.jpg",
+   "sha1": "c0ea02e66152846a8f16ba01e7db58184727fa34",
+   "width": 4608,
+   "height": 3456,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-mazda-cx-5-2-0-skyactiv-g-2wd-high"
+   ]
+  },
+  {
+   "title": "2019 Mazda CX-5 2.0 SkyActiv-G 2WD High (6).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/a/a8/2019_Mazda_CX-5_2.0_SkyActiv-G_2WD_High_%286%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Mazda_CX-5_2.0_SkyActiv-G_2WD_High_%286%29.jpg",
+   "sha1": "5fa8d5f20ad646db8ecb384fb1d80decbc9b0473",
+   "width": 4608,
+   "height": 3456,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-mazda-cx-5-2-0-skyactiv-g-2wd-high"
+   ]
+  },
+  {
+   "title": "2019 Toyota Fortuner 2.7 SRZ 4x4 (2).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/3/39/2019_Toyota_Fortuner_2.7_SRZ_4x4_%282%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Toyota_Fortuner_2.7_SRZ_4x4_%282%29.jpg",
+   "sha1": "0d159d1cd37bf7ae4efc54e1fb78a6ebcaac2411",
+   "width": 4608,
+   "height": 3456,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-toyota-fortuner-2-7-srz-4x4"
+   ]
+  },
+  {
+   "title": "2019 Toyota Fortuner 2.7 SRZ 4x4 (8).jpg",
+   "url": "https://upload.wikimedia.org/wikipedia/commons/1/14/2019_Toyota_Fortuner_2.7_SRZ_4x4_%288%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2019_Toyota_Fortuner_2.7_SRZ_4x4_%288%29.jpg",
+   "sha1": "072bc869e4acec7164f58876c1100a10eebb0cf3",
+   "width": 4608,
+   "height": 3456,
+   "license": "CC BY-SA 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "author": "Bindydad123",
+   "tags": [
+    "holdout",
+    "validation",
+    "exterior-set",
+    "gallery:2019-toyota-fortuner-2-7-srz-4x4"
+   ]
+  }
+ ],
+ "selection": [
+  "2018 Subaru XV 2.0i in Penang, Malaysia (1).jpg",
+  "2018 Subaru XV 2.0i in Penang, Malaysia (9).jpg",
+  "2018 Subaru XV 2.0i in Penang, Malaysia (12).jpg",
+  "2018 Subaru XV 2.0i in Penang, Malaysia (15).jpg",
+  "2019 Ford Ranger 2.2 XL (1).jpg",
+  "2019 Ford Ranger 2.2 XL (7).jpg",
+  "2019 Ford Ranger 2.2 XL (24).jpg",
+  "2019 Mazda 6 Sedan 2.2 Skyactiv-D (1).jpg",
+  "2019 Mazda 6 Sedan 2.2 Skyactiv-D (6).jpg",
+  "2019 Mazda 6 Sedan 2.2 Skyactiv-D (21).jpg",
+  "2019 Mazda 6 Sedan 2.2 Skyactiv-D (33).jpg",
+  "2019 Hyundai Elantra 2.0 Executive (1).jpg",
+  "2019 Hyundai Elantra 2.0 Executive (5).jpg",
+  "2019 Hyundai Elantra 2.0 Executive (40).jpg",
+  "2019 Subaru XV 2.0i-P GT Edition (1).jpg",
+  "2019 Subaru XV 2.0i-P GT Edition (7).jpg",
+  "2018 Mitsubishi Outlander 2.4 4WD (9).jpg",
+  "2018 Nissan X-Trail 2.0 2WD (3).jpg",
+  "2018 Nissan X-Trail 2.0 2WD (1).jpg",
+  "2018 Nissan X-Trail 2.0 2WD (8).jpg",
+  "2018 Nissan X-Trail 2.0 2WD (12).jpg",
+  "2019 Kia Grand Carnival 2.2 KX (1).jpg",
+  "2019 Kia Grand Carnival 2.2 KX (7).jpg",
+  "2018 Subaru Forester 2.0 i-P (4).jpg",
+  "2018 Subaru Forester 2.0 i-P (5).jpg",
+  "2018 Subaru Forester 2.0 i-P (8).jpg",
+  "2018 Subaru Forester 2.0 i-P (9).jpg",
+  "2019 Mazda CX-3 2.0 SkyActiv-G (1).jpg",
+  "2019 Mazda CX-3 2.0 SkyActiv-G (6).jpg",
+  "2019 Mazda CX-5 2.2 SkyActiv-D 2WD High (1).jpg",
+  "2019 Mazda CX-5 2.2 SkyActiv-D 2WD High (6).jpg",
+  "2019 Mazda CX-5 2.2 SkyActiv-D 2WD High (27).jpg",
+  "2019 Mazda CX-8 2.2 SkyActiv-D AWD High (1).jpg",
+  "2019 Mazda CX-8 2.2 SkyActiv-D AWD High (7).jpg",
+  "2019 Audi Q5 Sport 2.0 TFSI Quattro (2).jpg",
+  "2019 Audi Q5 Sport 2.0 TFSI Quattro (8).jpg",
+  "Proton Perdana 2.0 (1).jpg",
+  "Proton Perdana 2.0 (2).jpg",
+  "Proton Perdana 2.0 (3).jpg",
+  "Proton Perdana 2.0 (4).jpg",
+  "2018 Nissan X-Trail 2.0 2WD Aero Edition (3).jpg",
+  "2018 Nissan X-Trail 2.0 2WD Aero Edition (7).jpg",
+  "2018 Nissan X-Trail 2.0 2WD Aero Edition (9).jpg",
+  "2018 Nissan Serena 2.0 Highway Star (1).jpg",
+  "2018 Nissan Serena 2.0 Highway Star (6).jpg",
+  "2018 Nissan Navara 2.5 VL Plus (1).jpg",
+  "2018 Nissan Navara 2.5 VL Plus (10).jpg",
+  "2018 Subaru XV 2.0i-P (2).jpg",
+  "2018 Subaru XV 2.0i-P (1).jpg",
+  "2018 Subaru XV 2.0i-P (5).jpg",
+  "2019 Subaru Forester 2.0i-S (1).jpg",
+  "2019 Subaru Forester 2.0i-S (10).jpg",
+  "2019 Borgward BX5 2.0 T (1).jpg",
+  "2019 Mazda CX-5 2.0 SkyActiv-G 2WD High (1).jpg",
+  "2019 Mazda CX-5 2.0 SkyActiv-G 2WD High (6).jpg",
+  "2019 Toyota Fortuner 2.7 SRZ 4x4 (2).jpg",
+  "2019 Toyota Fortuner 2.7 SRZ 4x4 (8).jpg",
+  "2019 Toyota Hilux Double Cab 2.4 L-Edition 4x4 (2).jpg",
+  "2019 Toyota Hilux Double Cab 2.4 L-Edition 4x4 (9).jpg",
+  "2019 Toyota Hilux Double Cab 2.4 L-Edition 4x4 (16).jpg",
+  "2019 Toyota Hilux Double Cab 2.4 L-Edition 4x4 (34).jpg",
+  "2019 Toyota Hilux Double Cab 2.4 L-Edition 4x4 (42).jpg",
+  "2019 Toyota Hilux Double Cab 2.4 L-Edition 4x4 (51).jpg",
+  "2019 Toyota Hilux Double Cab 2.4 L-Edition 4x4 (54).jpg",
+  "2019 Toyota Hilux Double Cab 2.4 L-Edition 4x4 (105).jpg",
+  "2019 Kia Picanto 1.2 KX (1).jpg",
+  "2019 Kia Picanto 1.2 KX (6).jpg",
+  "2019 Kia Picanto 1.2 KX (11).jpg",
+  "2019 Kia Picanto 1.2 KX (26).jpg",
+  "2019 Kia Picanto 1.2 KX (31).jpg",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (1).jpg",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (5).jpg",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (10).jpg",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (15).jpg",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (19).jpg",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (21).jpg",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (23).jpg",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (27).jpg",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (34).jpg",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (51).jpg",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (1).jpg",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (4).jpg",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (7).jpg",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (11).jpg",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (13).jpg",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (24).jpg",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (27).jpg",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (31).jpg",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (36).jpg",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (44).jpg",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (1).jpg",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (6).jpg",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (12).jpg",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (17).jpg",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (21).jpg",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (25).jpg",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (29).jpg",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (33).jpg",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (38).jpg",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (41).jpg"
+ ],
+ "truth": {
+  "2018 Subaru XV 2.0i in Penang, Malaysia (1).jpg": "exterior",
+  "2018 Subaru XV 2.0i in Penang, Malaysia (9).jpg": "exterior",
+  "2018 Subaru XV 2.0i in Penang, Malaysia (12).jpg": "exterior",
+  "2018 Subaru XV 2.0i in Penang, Malaysia (15).jpg": "exterior",
+  "2019 Ford Ranger 2.2 XL (1).jpg": "exterior",
+  "2019 Ford Ranger 2.2 XL (7).jpg": "exterior",
+  "2019 Ford Ranger 2.2 XL (24).jpg": "exterior",
+  "2019 Mazda 6 Sedan 2.2 Skyactiv-D (1).jpg": "exterior",
+  "2019 Mazda 6 Sedan 2.2 Skyactiv-D (6).jpg": "exterior",
+  "2019 Mazda 6 Sedan 2.2 Skyactiv-D (21).jpg": "exterior",
+  "2019 Mazda 6 Sedan 2.2 Skyactiv-D (33).jpg": "exterior",
+  "2019 Hyundai Elantra 2.0 Executive (1).jpg": "exterior",
+  "2019 Hyundai Elantra 2.0 Executive (5).jpg": "exterior",
+  "2019 Hyundai Elantra 2.0 Executive (40).jpg": "exterior",
+  "2019 Subaru XV 2.0i-P GT Edition (1).jpg": "exterior",
+  "2019 Subaru XV 2.0i-P GT Edition (7).jpg": "exterior",
+  "2018 Mitsubishi Outlander 2.4 4WD (9).jpg": "exterior",
+  "2018 Nissan X-Trail 2.0 2WD (3).jpg": "exterior",
+  "2018 Nissan X-Trail 2.0 2WD (1).jpg": "exterior",
+  "2018 Nissan X-Trail 2.0 2WD (8).jpg": "exterior",
+  "2018 Nissan X-Trail 2.0 2WD (12).jpg": "exterior",
+  "2019 Kia Grand Carnival 2.2 KX (1).jpg": "exterior",
+  "2019 Kia Grand Carnival 2.2 KX (7).jpg": "exterior",
+  "2018 Subaru Forester 2.0 i-P (4).jpg": "exterior",
+  "2018 Subaru Forester 2.0 i-P (5).jpg": "exterior",
+  "2018 Subaru Forester 2.0 i-P (8).jpg": "exterior",
+  "2018 Subaru Forester 2.0 i-P (9).jpg": "exterior",
+  "2019 Mazda CX-3 2.0 SkyActiv-G (1).jpg": "exterior",
+  "2019 Mazda CX-3 2.0 SkyActiv-G (6).jpg": "exterior",
+  "2019 Mazda CX-5 2.2 SkyActiv-D 2WD High (1).jpg": "exterior",
+  "2019 Mazda CX-5 2.2 SkyActiv-D 2WD High (6).jpg": "exterior",
+  "2019 Mazda CX-5 2.2 SkyActiv-D 2WD High (27).jpg": "exterior",
+  "2019 Mazda CX-8 2.2 SkyActiv-D AWD High (1).jpg": "exterior",
+  "2019 Mazda CX-8 2.2 SkyActiv-D AWD High (7).jpg": "exterior",
+  "2019 Audi Q5 Sport 2.0 TFSI Quattro (2).jpg": "exterior",
+  "2019 Audi Q5 Sport 2.0 TFSI Quattro (8).jpg": "exterior",
+  "Proton Perdana 2.0 (1).jpg": "exterior",
+  "Proton Perdana 2.0 (2).jpg": "exterior",
+  "Proton Perdana 2.0 (3).jpg": "exterior",
+  "Proton Perdana 2.0 (4).jpg": "exterior",
+  "2018 Nissan X-Trail 2.0 2WD Aero Edition (3).jpg": "exterior",
+  "2018 Nissan X-Trail 2.0 2WD Aero Edition (7).jpg": "exterior",
+  "2018 Nissan X-Trail 2.0 2WD Aero Edition (9).jpg": "exterior",
+  "2018 Nissan Serena 2.0 Highway Star (1).jpg": "exterior",
+  "2018 Nissan Serena 2.0 Highway Star (6).jpg": "exterior",
+  "2018 Nissan Navara 2.5 VL Plus (1).jpg": "exterior",
+  "2018 Nissan Navara 2.5 VL Plus (10).jpg": "exterior",
+  "2018 Subaru XV 2.0i-P (2).jpg": "exterior",
+  "2018 Subaru XV 2.0i-P (1).jpg": "exterior",
+  "2018 Subaru XV 2.0i-P (5).jpg": "exterior",
+  "2019 Subaru Forester 2.0i-S (1).jpg": "exterior",
+  "2019 Subaru Forester 2.0i-S (10).jpg": "exterior",
+  "2019 Borgward BX5 2.0 T (1).jpg": "exterior",
+  "2019 Mazda CX-5 2.0 SkyActiv-G 2WD High (1).jpg": "exterior",
+  "2019 Mazda CX-5 2.0 SkyActiv-G 2WD High (6).jpg": "exterior",
+  "2019 Toyota Fortuner 2.7 SRZ 4x4 (2).jpg": "exterior",
+  "2019 Toyota Fortuner 2.7 SRZ 4x4 (8).jpg": "exterior",
+  "2019 Toyota Hilux Double Cab 2.4 L-Edition 4x4 (2).jpg": "exterior",
+  "2019 Toyota Hilux Double Cab 2.4 L-Edition 4x4 (9).jpg": "exterior",
+  "2019 Toyota Hilux Double Cab 2.4 L-Edition 4x4 (16).jpg": "exterior",
+  "2019 Toyota Hilux Double Cab 2.4 L-Edition 4x4 (34).jpg": "exterior",
+  "2019 Toyota Hilux Double Cab 2.4 L-Edition 4x4 (42).jpg": "exterior",
+  "2019 Toyota Hilux Double Cab 2.4 L-Edition 4x4 (51).jpg": "exterior",
+  "2019 Toyota Hilux Double Cab 2.4 L-Edition 4x4 (54).jpg": "exterior",
+  "2019 Toyota Hilux Double Cab 2.4 L-Edition 4x4 (105).jpg": "exterior",
+  "2019 Kia Picanto 1.2 KX (1).jpg": "exterior",
+  "2019 Kia Picanto 1.2 KX (6).jpg": "exterior",
+  "2019 Kia Picanto 1.2 KX (11).jpg": "exterior",
+  "2019 Kia Picanto 1.2 KX (26).jpg": "exterior",
+  "2019 Kia Picanto 1.2 KX (31).jpg": "exterior",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (1).jpg": "exterior",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (5).jpg": "exterior",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (10).jpg": "exterior",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (15).jpg": "exterior",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (19).jpg": "exterior",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (21).jpg": "exterior",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (23).jpg": "exterior",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (27).jpg": "exterior",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (34).jpg": "exterior",
+  "Hyundai Avante Touring 1800 ELS J2 Rio Tomato (51).jpg": "exterior",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (1).jpg": "exterior",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (4).jpg": "exterior",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (7).jpg": "exterior",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (11).jpg": "exterior",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (13).jpg": "exterior",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (24).jpg": "exterior",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (27).jpg": "exterior",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (31).jpg": "exterior",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (36).jpg": "exterior",
+  "Ford F-150 Raptor 3.5L EcoBoost 4WD P552 Shadow Black (44).jpg": "exterior",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (1).jpg": "exterior",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (6).jpg": "exterior",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (12).jpg": "exterior",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (17).jpg": "exterior",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (21).jpg": "exterior",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (25).jpg": "exterior",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (29).jpg": "exterior",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (33).jpg": "exterior",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (38).jpg": "exterior",
+  "Hyundai Tucson 1.6T XRT NX5 Phantom Black Pearl (41).jpg": "exterior"
+ }
+}

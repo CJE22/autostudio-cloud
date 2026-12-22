@@ -665,6 +665,39 @@ export async function applyReviewedLabels(form: FormData) {
   redirect("/studio/galleries");
 }
 
+/** Independent standard-exterior validation (fixtures/exterior-validation.json: 100 photos, 27 vehicles, never used
+ *  for tuning). Applies the by-eye "exterior" types, tags the photos "exterior-set" and prepares batches of at most 50
+ *  photos (about 100 free calls each) that WAIT for your approval. Nothing is sent by this action, and it never makes
+ *  a second batch for photos that already have one waiting or approved. */
+export async function prepareExteriorValidation() {
+  const fs = await import("node:fs"), path = await import("node:path");
+  const set: { selection: string[]; truth: Record<string, string> } = JSON.parse(fs.readFileSync(path.join(process.cwd(), "fixtures", "exterior-validation.json"), "utf8"));
+  const d = await db();
+  const rows = await d.query<PhotoRow>("SELECT * FROM photos WHERE original_name = ANY($1::text[]) AND 'holdout' = ANY(tags)", [set.selection]);
+  const missing = set.selection.filter((t) => !rows.some((r) => r.original_name === t));
+  if (missing.length) throw new Error(`${missing.length} photo(s) of the exterior validation set are not imported yet (first: ${missing[0]}). Nothing was prepared.`);
+  for (const r of rows) await d.query(`UPDATE photos SET shot_type = $2, shot_type_source = 'manual', shot_type_confidence = 1, shot_type_reason = 'reviewed by eye (exterior validation set)',
+    tags = CASE WHEN 'exterior-set' = ANY(tags) THEN tags ELSE array_append(tags, 'exterior-set') END WHERE id = $1`, [r.id, set.truth[r.original_name] ?? "exterior"]);
+  const busy = await d.query<{ id: string }>(`SELECT DISTINCT unnest(photo_ids)::text id FROM photo_batches WHERE status IN ('awaiting_approval', 'approved') AND 'full_test' = ANY(operations)`);
+  const fresh = (await d.query<PhotoRow>("SELECT * FROM photos WHERE id = ANY($1::uuid[]) ORDER BY original_name", [rows.map((r) => r.id)])).filter((p) => !busy.some((b) => b.id === p.id));
+  const ok: PhotoRow[] = [];
+  for (const p of fresh) if ((await eligible(d, "exterior", p)).ok) ok.push(p);
+  const masks = await d.query<{ photo_id: string }>("SELECT photo_id FROM masks WHERE provider = 'photoroom' AND photo_id = ANY($1::uuid[])", [ok.map((p) => p.id)]);
+  // spread vehicles over both parts so each part is a diverse sample on its own
+  const order = [...ok].sort((a, b) => a.original_name.localeCompare(b.original_name));
+  const parts: PhotoRow[][] = [[], []]; order.forEach((p, i) => parts[i % 2].push(p));
+  const made: string[] = [];
+  for (const part of parts.filter((x) => x.length)) for (let i = 0; i < part.length; i += 50) {
+    const chunk = part.slice(i, i + 50);
+    const calls = chunk.reduce((n, p) => n + (masks.some((m) => m.photo_id === p.id) ? 0 : 1) + 1, 0);
+    const r = await d.query<{ id: string }>("INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id",
+      [chunk.map((p) => p.id), ["segment", "full_test"], calls, photoroomIsSandbox()]);
+    made.push(r[0].id);
+  }
+  await audit("batch.prepared", "exterior-validation", { kind: "exterior_validation", batches: made, photos: ok.length, skippedBusy: rows.length - fresh.length, notEligible: fresh.length - ok.length });
+  redirect(made.length ? `/studio/batches/${made[0]}` : "/studio/galleries");
+}
+
 /** Complete-gallery workflow test: two batches waiting for your approval - (1) the exterior and mixed views (full
  *  pipeline), (2) the interior views that can show outside surroundings (dashboard, seats, door panels, cargo,
  *  sunroof). Close-ups and details are never sent: they are returned unchanged. */

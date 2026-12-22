@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { checkGallery, galleries, galleryInteriors, galleryItems } from "@/lib/photo/gallery";
 import { CONFIDENT, SHOT_LABELS, SHOT_TYPES } from "@/lib/photo/classify";
 import { Badge, Card, Empty, Page } from "../../ui";
-import { applyReviewedLabels, harmonizeGallery, prepareGalleryTest, prepareInteriorBatch, renderInteriors, setConsistentEnvironment, setShotTypes, triageAll } from "../actions";
+import { applyReviewedLabels, harmonizeGallery, prepareExteriorValidation, prepareGalleryTest, prepareInteriorBatch, renderInteriors, setConsistentEnvironment, setShotTypes, triageAll } from "../actions";
 import { TRIAGE_LABEL, type TriageDecision } from "@/lib/photo/triage";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +27,10 @@ export default async function Galleries({ searchParams }: { searchParams: Promis
         <p className="small">One consistent environment for the whole inventory: <b>{consistent ? "on" : "off"}</b> {consistent ? "(photos that already have a good studio background are still re-done in the selected studio)" : "(photos that already have a suitable studio background are left as they are)"}</p>
         <form action={setConsistentEnvironment} style={{ display: "inline" }}><input type="hidden" name="on" value={consistent ? "no" : "yes"} /><button>{consistent ? "Turn off: keep suitable backgrounds" : "Turn on: one environment for all"}</button></form>{" "}
         <form action={triageAll} style={{ display: "inline" }}><button>Triage all photos again ($0)</button></form>
+      </Card>
+      <Card title="Independent exterior validation set">
+        <p className="small">100 standard exteriors of 27 different vehicles, never used for tuning (at most 10 per vehicle). Preparing applies the by-eye photo types and makes batches that wait for your approval; nothing is sent until you approve.</p>
+        <form action={prepareExteriorValidation}><button>Prepare exterior validation batches (approval needed)</button></form>
       </Card>
       <p className="small">Studio: {STUDIOS.map((s) => <Link key={s} href={`?studio=${s}${version ? `&v=${version}` : ""}`} style={{ marginRight: 10, fontWeight: s === studio ? 700 : 400 }}>{s}</Link>)}
         {" · "}Version: <Link href={`?studio=${studio}`}>newest</Link>{[5, 6].map((v) => <Link key={v} href={`?studio=${studio}&v=${v}`} style={{ marginLeft: 8 }}>v{v}</Link>)}</p>
