@@ -40,7 +40,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             <tbody>{galleries.map((g) => (
               <tr key={g.tag}>
                 <td><Link href={`/studio/simple?tag=${encodeURIComponent(g.tag)}`}>{g.tag.slice(8).replace(/-/g, " ")}</Link><div className="muted small">added {new Date(g.added).toLocaleDateString()}</div></td>
-                <td>{g.photos} <span className="muted small">({g.exterior} exterior)</span></td>
+                <td>{g.photos} <span className="muted small">({g.exterior} exterior)</span>{g.unconfirmed ? <div className="small"><Link href={`/studio/simple?tag=${encodeURIComponent(g.tag)}#review`}><Badge tone="warn">{g.unconfirmed} to confirm</Badge></Link></div> : null}</td>
                 <td>{g.processed}{g.waiting ? <> <Badge tone="warn">{g.waiting} new</Badge></> : null}</td>
                 <td>{g.approved}</td>
                 <td className="row">{g.approved > 0 && <a className="btn" href={`/api/studio/gallery-zip?tag=${encodeURIComponent(g.tag)}&which=approved`}>Download approved</a>}

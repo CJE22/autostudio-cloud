@@ -476,7 +476,7 @@ export async function setShotType(form: FormData) {
   const d = await db();
   await d.query("UPDATE photos SET shot_type = $2, shot_type_source = 'manual', shot_type_confidence = 1, shot_type_reason = 'set by you' WHERE id = $1", [id, t]);
   await audit("photo.shot_type", id, { type: t });
-  revalidatePath(`/studio/photos/${id}`); revalidatePath("/studio/galleries");
+  revalidatePath(`/studio/photos/${id}`); revalidatePath("/studio/galleries"); revalidatePath("/studio/simple"); revalidatePath("/clients", "layout");
 }
 
 /** Interior test batch: two outlines per interior photo (Photoroom default segmentation + text-guided interior

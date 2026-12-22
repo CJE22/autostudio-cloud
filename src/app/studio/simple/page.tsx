@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { BASES } from "@/lib/photo/library";
 import { simpleGallery } from "@/lib/photo/simple";
 import { SIMPLE_BACKGROUNDS } from "@/lib/jobs/photo-handlers";
-import { prepareSimpleBatch, reviewVersion, simpleApplyCorrections, simpleUseOriginal } from "../actions";
+import { prepareSimpleBatch, reviewVersion, setShotType, simpleApplyCorrections, simpleUseOriginal } from "../actions";
+import { typeSettled as settledType } from "@/lib/photo/classify";
 import { Compare } from "../compare";
 import { Badge, Card, Empty, Page } from "../../ui";
 
@@ -16,11 +17,17 @@ const BASIS_TEXT: Record<string, string> = { own_photos: "My own photos", dealer
 const UNSURE = 0.15;
 
 /** Simple Production Mode: import a gallery, choose a background, process with Photoroom, review, download. */
-export default async function SimplePage({ searchParams }: { searchParams: Promise<{ tag?: string }> }) {
-  const tag = (await searchParams).tag ?? "";
+export default async function SimplePage({ searchParams }: { searchParams: Promise<{ tag?: string; library?: string }> }) {
+  const sp = await searchParams;
+  const tag = sp.tag ?? "";
   const d = await db();
   const clients = await d.query<{ id: string; name: string }>("SELECT c.id, x.name FROM clients c JOIN dealerships x ON x.id = c.dealership_id WHERE c.status <> 'ended' ORDER BY x.name");
-  const tags = await d.query<{ t: string; n: number }>("SELECT t, count(*)::int n FROM (SELECT unnest(tags) t FROM photos) x WHERE t LIKE 'gallery:%' GROUP BY t ORDER BY t");
+  // your galleries (client or own photos) first; the licensed validation library only on request
+  const tags = await d.query<{ t: string; n: number; client: string | null }>(
+    `SELECT t, count(*)::int n, max(x.name) client FROM (SELECT unnest(tags) t, client_id, authorization_basis, created_at FROM photos) p
+       LEFT JOIN clients c ON c.id = p.client_id LEFT JOIN dealerships x ON x.id = c.dealership_id
+     WHERE t LIKE 'gallery:%' GROUP BY t HAVING $1 OR bool_or(p.client_id IS NOT NULL OR p.authorization_basis <> 'test_image') OR $2 = t ORDER BY max(p.created_at) DESC`,
+    [sp.library === "1", tag]);
   const rows = /^gallery:[a-z0-9-]+$/.test(tag) ? await simpleGallery(d, tag) : [];
   const ext = rows.filter((r) => r.shot_type === "exterior"), other = rows.filter((r) => r.shot_type !== "exterior");
   const done = rows.filter((r) => r.path), approved = rows.filter((r) => r.verdict === "acceptable");
@@ -45,9 +52,10 @@ export default async function SimplePage({ searchParams }: { searchParams: Promi
         </Card>
         <Card title="2. Choose a gallery">
           <form method="get" className="row" style={{ flexWrap: "wrap" }}>
-            <select name="tag" defaultValue={tag}>{[<option key="" value="">choose…</option>, ...tags.map((t) => <option key={t.t} value={t.t}>{t.t.slice(8)} ({t.n})</option>)]}</select>
+            <select name="tag" defaultValue={tag}>{[<option key="" value="">choose…</option>, ...tags.map((t) => <option key={t.t} value={t.t}>{t.client ? `${t.client} · ` : ""}{t.t.slice(8).replace(/-/g, " ")} ({t.n})</option>)]}</select>
             <button>Open</button>
           </form>
+            <p className="small muted">{sp.library === "1" ? <a href="/studio/simple">Show only my galleries</a> : <a href="/studio/simple?library=1">Also show the licensed test library</a>}</p>
           {tag && <p className="small">{rows.length} photos: {ext.length} exterior, {other.length} interior, detail or not yet classified (returned unchanged unless you decide otherwise). <Link href="/studio/classify">Check photo types →</Link></p>}
         </Card>
       </div>
@@ -77,7 +85,10 @@ export default async function SimplePage({ searchParams }: { searchParams: Promi
             return (
               <div key={r.id} style={{ borderTop: "1px solid var(--line, #ddd)", padding: "12px 0" }}>
                 <div className="row small" style={{ flexWrap: "wrap", gap: 8 }}><b>{r.name}</b><Badge>{r.shot_type ?? "type not set"}</Badge>
-                  {r.provider && <Badge tone="info">{r.provider === "photoroom-native" ? "Photoroom" : r.provider === "original-unchanged" ? "original (unchanged)" : "AutoStudio"}</Badge>}
+                  {r.provider && (r.provider === "simulated" ? <Badge tone="warn">SIMULATED TEST</Badge> : <Badge tone="info">{r.provider === "photoroom-native" ? "Photoroom" : r.provider === "original-unchanged" ? "original (unchanged)" : "AutoStudio"}</Badge>)}
+                  {!settledType({ shot_type: r.shot_type, shot_type_source: r.shot_type_source, shot_type_confidence: r.shot_type_confidence }) && (
+                    <span className="row small"><Badge tone="warn">confirm type</Badge> Looks like {r.shot_type ?? "unknown"}{r.shot_type_confidence ? ` (${Math.round(r.shot_type_confidence * 100)}%)` : ""}. This photo is:
+                      {(["exterior", "seats_front", "detail"] as const).map((t) => <form key={t} action={setShotType}><input type="hidden" name="photo" value={r.id} /><input type="hidden" name="shot_type" value={t} /><button className="link">{t === "seats_front" ? "interior" : t === "detail" ? "close-up" : t}</button></form>)}</span>)}
                   {r.verdict && <Badge tone={r.verdict === "acceptable" ? "ok" : r.verdict === "unacceptable" ? "bad" : "warn"}>{r.verdict === "acceptable" ? "approved" : r.verdict.replace("_", " ")}</Badge>}
                   <Link href={`/studio/photos/${r.id}`}>details and manual mask correction →</Link></div>
                 <div style={{ maxWidth: 900, marginTop: 6 }}>

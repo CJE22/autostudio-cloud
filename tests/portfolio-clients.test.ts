@@ -6,7 +6,7 @@ import { clientList, clientWorkspace } from "@/lib/clients";
 
 let db: Db; let client: string; let dealer: string;
 const photo = async (basis: string, clientId: string | null, tag: string) => (await db.query<{ id: string }>(
-  "INSERT INTO photos (client_id, original_path, original_name, sha256, authorization_basis, tags, shot_type) VALUES ($1, 'originals/x.jpg', 'x.jpg', md5(random()::text), $2, $3, 'exterior') RETURNING id", [clientId, basis, [tag]]))[0].id;
+  "INSERT INTO photos (client_id, original_path, original_name, sha256, authorization_basis, tags, shot_type, shot_type_source) VALUES ($1, 'originals/x.jpg', 'x.jpg', md5(random()::text), $2, $3, 'exterior', 'manual') RETURNING id", [clientId, basis, [tag]]))[0].id;
 const version = async (photoId: string, sandbox: boolean, review = "approved", provider = "photoroom-native") => (await db.query<{ id: string }>(
   "INSERT INTO photo_versions (photo_id, kind, path, provider, sandbox, review) VALUES ($1, 'composite', 'results/x.jpg', $2, $3, $4) RETURNING id", [photoId, provider, sandbox, review]))[0].id;
 

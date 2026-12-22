@@ -3,12 +3,12 @@
 import type { Db } from "@/lib/db";
 
 export type SimpleRow = { id: string; name: string; original_path: string; shot_type: string | null; width: number; height: number;
-  version_id: string | null; path: string | null; provider: string | null; sandbox: boolean | null; checks: { frame?: { ox: number; oy: number; W: number; H: number }; flags?: { code: string; severity: string; label?: string }[] } | null;
+  shot_type_source: string | null; shot_type_confidence: number | null; version_id: string | null; path: string | null; provider: string | null; sandbox: boolean | null; checks: { frame?: { ox: number; oy: number; W: number; H: number }; flags?: { code: string; severity: string; label?: string }[] } | null;
   verdict: string | null; uncertainty: string | null; rf_flags: string[] | null };
 
 export async function simpleGallery(d: Db, tag: string): Promise<SimpleRow[]> {
   return d.query<SimpleRow>(`
-    SELECT p.id, p.original_name name, p.original_path, p.shot_type, p.width, p.height, v.id version_id, v.path, v.provider, v.sandbox, v.checks,
+    SELECT p.id, p.original_name name, p.original_path, p.shot_type, p.shot_type_source, p.shot_type_confidence, p.width, p.height, v.id version_id, v.path, v.provider, v.sandbox, v.checks,
       (SELECT r.verdict FROM version_reviews r WHERE r.version_id = v.id ORDER BY r.created_at DESC LIMIT 1) verdict,
       COALESCE((SELECT m.uncertainty::text FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom'),
         (SELECT pv.params->>'uncertainty' FROM photo_versions pv WHERE pv.photo_id = p.id AND pv.provider LIKE 'photoroom-%-hd-shadow-padded' AND pv.params ? 'uncertainty' ORDER BY pv.created_at DESC LIMIT 1)) uncertainty,
