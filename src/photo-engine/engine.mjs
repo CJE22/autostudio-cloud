@@ -1919,3 +1919,15 @@ export async function composeOnProvided({ originalPath, maskPath, providedPath, 
   if (croppedByFrame(alpha, w, h, frame)) flags.push({ code: "cropped_by_frame", severity: "critical", label: FLAW_TYPES.cropped_by_frame });
   return { file, W, H, frame, flags, verdict: "flagged", preservation: { vehiclePixels: geo.solidPixels, inFrame, preserved, changed: 0 }, ms: Date.now() - t0 };
 }
+
+/** Photoroom-native result (Simple Production Mode): Photoroom's HD cutout and AI shadow exactly as returned, placed
+ *  over a plain colour or a background image (cover), the way Photoroom's own background option composites it.
+ *  No AutoStudio correction, vehicle pixels are Photoroom's. Returns the frame of the original inside the result. */
+export async function compositeNative({ paddedPath, originalPath, padding, outFile, color = "#eeeeee", imagePath = null }) {
+  const pm = await sharp(paddedPath).metadata(), om = await sharp(originalPath).rotate().metadata();
+  const W = pm.width, H = pm.height;
+  const base = imagePath && fs.existsSync(imagePath) ? sharp(imagePath).rotate().resize(W, H, { fit: "cover" }) : sharp({ create: { width: W, height: H, channels: 3, background: color } });
+  await base.composite([{ input: paddedPath }]).flatten({ background: color }).jpeg({ quality: 92, chromaSubsampling: "4:4:4" }).toFile(outFile);
+  const pl = paddedPlacement(om.width, om.height, W, H, Number(padding) || 0);
+  return { frame: { ox: -pl.ox / pl.scale, oy: -pl.oy / pl.scale, W: W / pl.scale, H: H / pl.scale }, size: { W, H } };
+}

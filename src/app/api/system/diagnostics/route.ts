@@ -39,7 +39,14 @@ export async function GET(req: Request) {
   // independent outline checks per photo and model (for benchmarking against reviewed ground truth)
   const outlineChecks = new URL(req.url).searchParams.get("checks") === "1" ? await d.query<{ photo_id: string; model: string; flags: string[]; extra_share: string; missing_share: string; ms: number; rss_mb: number | null }>(
     "SELECT photo_id, model, flags, extra_share, missing_share, ms, rss_mb FROM outline_checks ORDER BY photo_id, model") : undefined;
-  return NextResponse.json({ outlineChecks,
+  // Photoroom-native comparison data: unwatermarked live results and Photoroom's own uncertainty score per outline
+  const cmp = new URL(req.url).searchParams.get("compare") === "1";
+  const native = cmp ? await d.query<{ photo_id: string; name: string; original_path: string; provider: string; path: string; params: unknown }>(
+    `SELECT v.photo_id, p.original_name name, p.original_path, v.provider, v.path, v.params FROM photo_versions v JOIN photos p ON p.id = v.photo_id
+     WHERE v.provider LIKE 'photoroom-live%' OR (v.provider = 'hybrid-photoroom-shadow' AND NOT v.sandbox) ORDER BY v.created_at`) : undefined;
+  const uncertainty = cmp ? await d.query<{ photo_id: string; name: string; provider: string; uncertainty: string }>(
+    "SELECT m.photo_id, p.original_name name, m.provider, m.uncertainty FROM masks m JOIN photos p ON p.id = m.photo_id WHERE m.uncertainty IS NOT NULL") : undefined;
+  return NextResponse.json({ outlineChecks, native, uncertainty,
     jobs, waiting, stuck, recentFailures, duplicateCalls: dupCalls, photoroomCalls7d: calls,
     integrity: { photos: photos.length, missingOriginals, changedOriginals: verify ? changedOriginals : "not checked (add ?verify=1)",
       versions: versions.length, missingVersionFiles, masks: masks.length, missingMasks },

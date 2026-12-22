@@ -96,8 +96,10 @@ export async function approveBatch(form: FormData) {
   const text = `Approved sending ${b.photo_ids.length} photo(s) to Photoroom (sandbox) for: ${b.operations.join(", ")}; up to ${b.calls_planned} call(s)` +
     (b.calls_planned > todayLeft ? ` (${todayLeft} today, the rest with the next days' free allowance).` : ".");
   await d.query("UPDATE photo_batches SET status = 'approved', approved_at = now(), approval_text = $2 WHERE id = $1", [id, text]);
+  const nativeOnly = b.operations.some((o) => o.startsWith("native:")) && !b.operations.includes("segment");
   for (const pid of b.photo_ids) {
-    await enqueue(d, "photo.segment", { batchId: id, photoId: pid }, { key: `segment:${id}:${pid}`, maxAttempts: 3 });
+    if (nativeOnly) await enqueue(d, "photo.sandbox_full", { batchId: id, photoId: pid }, { key: `sandbox_full:${id}:${pid}`, maxAttempts: 2 });
+    else await enqueue(d, "photo.segment", { batchId: id, photoId: pid }, { key: `segment:${id}:${pid}`, maxAttempts: 3 });
     await d.query("UPDATE photos SET status = 'queued' WHERE id = $1 AND status = 'uploaded'", [pid]);
   }
   await audit("batch.approved", id, { text });
@@ -163,6 +165,7 @@ export async function reviewVersion(form: FormData) {
       [p[0].photo_id, bad[0].flaws, bad[0].note, bad[0].version_id, id]);
   }
   revalidatePath(`/studio/photos/${p[0]?.photo_id}`); revalidatePath("/studio/report");
+  const back = String(form.get("back") ?? ""); if (/^\/studio\/simple\?tag=gallery%3A[a-z0-9-]+$/.test(back)) redirect(back);
   if (form.get("next") === "1") { const { nextForReview } = await import("@/lib/photo/review-queue"); const n = await nextForReview(d, p[0]?.photo_id);
     redirect(n ? `/studio/photos/${n}?queue=1` : "/studio/report"); }
 }
@@ -811,4 +814,46 @@ export async function changeRuleStatus(form: FormData) {
   await setRuleStatus(d, rule, status as "proposed" | "validated" | "active" | "reverted", String(form.get("note") ?? "changed on the report page"));
   await audit("engine.rule_status", rule, { status });
   redirect("/studio/report");
+}
+
+/** Simple Production Mode: one gallery, one background, Photoroom processing. "native" = Photoroom only (1 call per
+ *  photo: HD cutout + AI shadow, placed on the background); "advanced" = the full AutoStudio pipeline (2 calls).
+ *  Exterior photos only; the batch WAITS for your approval like every other batch. */
+export async function prepareSimpleBatch(form: FormData) {
+  const tag = String(form.get("tag")), background = String(form.get("background") ?? "light_gray"), mode = String(form.get("mode") ?? "native");
+  if (!/^gallery:[a-z0-9-]+$/.test(tag)) throw new Error("Choose a gallery.");
+  const d = await db();
+  const photos = await d.query<PhotoRow>("SELECT * FROM photos WHERE $1 = ANY(tags) AND shot_type = 'exterior' ORDER BY original_name", [tag]);
+  const ok: PhotoRow[] = []; for (const p of photos) if ((await eligible(d, "exterior", p)).ok) ok.push(p);
+  if (!ok.length) throw new Error("No exterior photo of this gallery is ready (confirm the photo types first).");
+  const ops = mode === "advanced" ? ["segment", "full_test"] : ["full_test", `native:${background}`];
+  const r = await d.query<{ id: string }>("INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id",
+    [ok.map((p) => p.id), ops, ok.length * (mode === "advanced" ? 2 : 1), photoroomIsSandbox()]);
+  await audit("batch.prepared", tag, { kind: "simple", mode, background, photos: ok.length });
+  redirect(`/studio/batches/${r[0].id}`);
+}
+
+/** Simple Production Mode, per photo: apply the AutoStudio corrections to the Photoroom result already stored ($0,
+ *  no call: original vehicle pixels, glass and ground fixes, framing). Uses the stored segment outline if there is one. */
+export async function simpleApplyCorrections(form: FormData) {
+  const photoId = String(form.get("photo")); const d = await db();
+  const pad = (await d.query<{ id: string; params: { batchId?: string } }>("SELECT id, params FROM photo_versions WHERE photo_id = $1 AND provider LIKE 'photoroom-%-hd-shadow-padded' ORDER BY created_at DESC LIMIT 1", [photoId]))[0];
+  if (!pad?.params.batchId) throw new Error("No Photoroom result stored for this photo yet.");
+  await enqueue(d, "photo.live_analysis", { batchId: pad.params.batchId, photoId, padId: pad.id, run: Date.now() }, { key: `simple_fix:${photoId}:${Date.now()}`, maxAttempts: 1, priority: 6 });
+  revalidatePath("/studio/simple");
+  const tag = String(form.get("tag") ?? ""); if (/^gallery:[a-z0-9-]+$/.test(tag)) redirect(`/studio/simple?tag=${encodeURIComponent(tag)}`);
+}
+
+/** Simple Production Mode: deliver the original photo unchanged (interiors, details, or a result you rejected). The
+ *  original file itself is referenced, never copied or altered. */
+export async function simpleUseOriginal(form: FormData) {
+  const photoId = String(form.get("photo")), tag = String(form.get("tag") ?? ""); const d = await db();
+  const p = (await d.query<{ original_path: string; width: number; height: number }>("SELECT original_path, width, height FROM photos WHERE id = $1", [photoId]))[0];
+  if (!p) throw new Error("Photo not found.");
+  const id = globalThis.crypto.randomUUID();
+  await d.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review, reviewed_at)
+    VALUES ($1, $2, 'original', $3, 'original-unchanged', false, '{"mode":"simple"}', '{"verdict":"unchanged"}', 'approved', now())`, [id, photoId, p.original_path]);
+  await d.query("INSERT INTO version_reviews (version_id, reviewer, verdict, flaws, note) VALUES ($1, 'casey', 'acceptable', '{}', 'original delivered unchanged')", [id]);
+  await audit("simple.use_original", photoId, {});
+  revalidatePath("/studio/simple"); if (/^gallery:[a-z0-9-]+$/.test(tag)) redirect(`/studio/simple?tag=${encodeURIComponent(tag)}`);
 }

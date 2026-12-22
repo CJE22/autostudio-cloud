@@ -35,6 +35,8 @@ function wrapPhotoroom(e: unknown): never {
 
 const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.live_trial": (ctx) => runLiveTrial(ctx),
+  "photo.native_compose": async ({ db, job }) => { const { batchId, photoId, padId } = job.payload as { batchId: string; photoId: string; padId: string };
+    return runNativeCompose(db, photoId, padId, (await nativeBackground(db, batchId)) ?? "light_gray"); },
   "photo.live_analysis": async (ctx) => {
     const r = await runLiveAnalysis(ctx);
     // the primary independent inspector (RF-DETR-Seg, local, about 2 s) checks every new exterior studio result;
@@ -277,6 +279,33 @@ async function currentStyle(db: Ctx["db"]): Promise<string> {
   return typeof r[0]?.value === "string" && SHADOW_STYLES[r[0].value] ? r[0].value : "auto";
 }
 
+/** Simple Production Mode batches carry "native:<background>" in their operations (Photoroom only, 1 call). */
+async function nativeBackground(db: Db, batchId: string): Promise<string | null> {
+  const b = (await db.query<{ operations: string[] }>("SELECT operations FROM photo_batches WHERE id = $1", [batchId]))[0];
+  const op = b?.operations.find((o) => o.startsWith("native:")); return op ? op.slice(7) : null;
+}
+
+/** Simple Production Mode: Photoroom's result over the chosen background, nothing else ($0, local). */
+export async function runNativeCompose(db: Db, photoId: string, padId: string, background: string) {
+  const p = (await db.query<{ original_path: string }>("SELECT original_path FROM photos WHERE id = $1", [photoId]))[0];
+  const pad = (await db.query<{ path: string; sandbox: boolean; params: { fields?: { padding?: string } } }>("SELECT path, sandbox, params FROM photo_versions WHERE id = $1", [padId]))[0];
+  if (!p || !pad) throw new Error("Photoroom result not found.");
+  const bg = SIMPLE_BACKGROUNDS[background] ?? SIMPLE_BACKGROUNDS.light_gray;
+  const versionId = crypto.randomUUID(), outDir = resultDir(photoId, versionId); fs.mkdirSync(outDir, { recursive: true });
+  const file = path.join(outDir, "result.jpg"), t0 = Date.now();
+  const r = await engineCall<{ frame: { ox: number; oy: number; W: number; H: number } }>("compositeNative",
+    { paddedPath: abs(pad.path), originalPath: abs(p.original_path), padding: pad.params.fields?.padding ?? 0, outFile: file, color: bg.color });
+  const flags = pad.sandbox ? [{ code: "sandbox_watermark", severity: "critical", label: "Photoroom sandbox output (watermarked): test only" }] : [];
+  await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
+    VALUES ($1, $2, 'composite', $3, 'photoroom-native', $4, $5, $6, 'flagged')`,
+    [versionId, photoId, rel(file), pad.sandbox, JSON.stringify({ background, backgroundName: bg.name, padId, mode: "simple" }),
+      JSON.stringify({ frame: r.frame, flags, verdict: pad.sandbox ? "flagged" : "unreviewed", ms: Date.now() - t0 })]);
+  return { versionId };
+}
+export const SIMPLE_BACKGROUNDS: Record<string, { name: string; color: string }> = {
+  light_gray: { name: "Light grey studio", color: "#ececec" }, white: { name: "White", color: "#ffffff" },
+  mid_gray: { name: "Mid grey", color: "#c8c9cb" }, dark: { name: "Dark showroom", color: "#2b2d31" } };
+
 /** SANDBOX full pipeline test: the same padded HD cutout + AI shadow request as live processing (watermarked, free),
  *  then the normal local analysis and studio results (marked sandbox: test only, never deliverable). */
 async function runSandboxFull({ db, job, fetch: f }: Ctx) {
@@ -291,7 +320,8 @@ async function runSandboxFull({ db, job, fetch: f }: Ctx) {
      ORDER BY created_at DESC LIMIT 1`, [photoId, style]))[0];
   if (prev && fs.existsSync(abs((await db.query<{ path: string }>("SELECT path FROM photo_versions WHERE id = $1", [prev.id]))[0].path))) {
     const draft = (await db.query<{ v: number | null }>("SELECT max(version)::int v FROM photo_profiles WHERE status = 'draft'"))[0]?.v;
-    await enqueue(db, "photo.live_analysis", { batchId, photoId, padId: prev.id, ...(draft ? { profileVersion: draft } : {}) },
+    if (await nativeBackground(db, batchId) !== null) await enqueue(db, "photo.native_compose", { batchId, photoId, padId: prev.id }, { key: `native_compose:${batchId}:${photoId}`, maxAttempts: 2 });
+    else await enqueue(db, "photo.live_analysis", { batchId, photoId, padId: prev.id, ...(draft ? { profileVersion: draft } : {}) },
       { key: `live_analysis:${batchId}:${photoId}`, maxAttempts: 1 });
     return { versionId: prev.id, reused: true };
   }
@@ -312,6 +342,7 @@ async function runSandboxFull({ db, job, fetch: f }: Ctx) {
     VALUES ($1, $2, 'cutout', $3, 'photoroom-sandbox-hd-shadow-padded', true, $4, $5, 'flagged')`,
     [versionId, photoId, rel(file), JSON.stringify({ batchId, shadowStyle: style, fields: { padding: r!.padding.toFixed(3) } }),
       JSON.stringify({ flags: [{ code: "sandbox_watermark", severity: "critical", label: "Photoroom sandbox output (watermarked): test only" }], verdict: "flagged" })]);
+  if (await nativeBackground(db, batchId) !== null) { await enqueue(db, "photo.native_compose", { batchId, photoId, padId: versionId }, { key: `native_compose:${batchId}:${photoId}`, maxAttempts: 2 }); return { versionId }; }
   // sandbox tests are rendered with the newest draft (what is being tested), not the version in use
   const draft = (await db.query<{ v: number | null }>("SELECT max(version)::int v FROM photo_profiles WHERE status = 'draft'"))[0]?.v;
   await enqueue(db, "photo.live_analysis", { batchId, photoId, padId: versionId, ...(draft ? { profileVersion: draft } : {}) },
