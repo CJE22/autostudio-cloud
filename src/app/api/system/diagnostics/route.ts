@@ -36,7 +36,10 @@ export async function GET(req: Request) {
   const missingVersionFiles = versions.filter((v) => !fs.existsSync(abs(v.path))).length;
   const masks = await d.query<{ path: string }>("SELECT path FROM masks");
   const missingMasks = masks.filter((m) => !fs.existsSync(abs(m.path))).length;
-  return NextResponse.json({
+  // independent outline checks per photo and model (for benchmarking against reviewed ground truth)
+  const outlineChecks = new URL(req.url).searchParams.get("checks") === "1" ? await d.query<{ photo_id: string; model: string; flags: string[]; extra_share: string; missing_share: string; ms: number; rss_mb: number | null }>(
+    "SELECT photo_id, model, flags, extra_share, missing_share, ms, rss_mb FROM outline_checks ORDER BY photo_id, model") : undefined;
+  return NextResponse.json({ outlineChecks,
     jobs, waiting, stuck, recentFailures, duplicateCalls: dupCalls, photoroomCalls7d: calls,
     integrity: { photos: photos.length, missingOriginals, changedOriginals: verify ? changedOriginals : "not checked (add ?verify=1)",
       versions: versions.length, missingVersionFiles, masks: masks.length, missingMasks },
