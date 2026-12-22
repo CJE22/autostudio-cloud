@@ -31,6 +31,10 @@ export function reasonsFrom(evidence: Array<{ reason?: string; kind?: string }>)
 }
 
 function snapshot(src: string): string {
+  // keep the three most recent snapshots; older copies are removed (the original files are never touched)
+  const root = path.join(dataDir(), "migration");
+  if (fs.existsSync(root)) for (const old of fs.readdirSync(root).filter((f) => f.startsWith("legacy-snapshot-")).sort().slice(0, -2))
+    fs.rmSync(path.join(root, old), { recursive: true, force: true });
   const dir = path.join(dataDir(), "migration", `legacy-snapshot-${new Date().toISOString().replace(/[:.]/g, "-")}`);
   fs.mkdirSync(dir, { recursive: true });
   for (const f of ["autostudio.db", "autostudio.db-wal", "autostudio.db-shm"]) {

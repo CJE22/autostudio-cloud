@@ -259,7 +259,9 @@ export async function checkTrialBalance() {
 /** Imports dealership research from the original AutoStudio (reads a copy of its database; the original is untouched). */
 export async function importFromOriginal() {
   const d = await db();
-  await enqueue(d, "legacy.import", {}, { key: `legacy.import:${Date.now()}`, maxAttempts: 1, priority: 1 });
-  await audit("legacy.import", "original-autostudio", {});
+  // runs immediately (a few seconds) rather than waiting behind long photo jobs in the queue
+  const { importLegacy } = await import("@/lib/legacy/import");
+  const r = await importLegacy(d);
+  await audit("legacy.import", "original-autostudio", { dealerships: r.dealerships, verified: r.verification.countsMatch });
   redirect("/settings#migration");
 }
