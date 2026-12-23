@@ -1,3 +1,4 @@
+import { INTERIOR_KEEP_PROMPT, INTERIOR_NEGATIVE_PROMPT } from "@/lib/providers/photoroom";
 // Photoroom LIVE key, free-trial testing only. Separate from the sandbox client on purpose:
 //  - the key lives in its own setting (PHOTOROOM_LIVE_TRIAL_KEY) and is used by nothing else;
 //  - every request is sent exactly once (no retry, ever): a failure stops the batch;
@@ -15,6 +16,8 @@ function testBase(): string | null {
 }
 const editUrl = () => (testBase() ? `${testBase()}/v2/edit` : LIVE_EDIT_URL);
 const accountUrl = () => (testBase() ? `${testBase()}/v2/account` : LIVE_ACCOUNT_URL);
+export const LIVE_SEGMENT_URL = "https://sdk.photoroom.com/v1/segment";
+const segmentUrl = () => (testBase() ? `${testBase()}/v1/segment` : LIVE_SEGMENT_URL);
 
 export class LiveTrialError extends Error {
   constructor(message: string, public status?: number) { super(message); this.name = "LiveTrialError"; }
@@ -78,7 +81,7 @@ export function evaluateTrial(a: TrialAccount, callsNeeded: number, opts: { allo
 /** The only fields a live-trial request may contain. */
 const ALLOWED_FIELDS = new Set([
   "imageFile", "removeBackground", "outputSize", "referenceBox", "padding", "background.color",
-  "shadow.mode", "export.format",
+  "shadow.mode", "export.format", "segmentation.prompt", "segmentation.negativePrompt",
   "shadow.softnessOverride", "shadow.intensityOverride", "shadow.spreadOverride", "shadow.directionOverride", "shadow.subjectPoseOverride",
 ]);
 const ALLOWED_HEADERS = new Set(["pr-hd-background-removal", "pr-ai-shadows-model-version"]);
@@ -96,6 +99,33 @@ export function assertAllowedRequest(r: Pick<LiveEditRequest, "fields" | "header
   for (const k of Object.keys(r.headers)) if (!ALLOWED_HEADERS.has(k.toLowerCase())) throw new LiveTrialError(`Header "${k}" is not allowed.`);
   for (const [k, v] of Object.entries(r.fields)) if (k.startsWith("shadow.") && k !== "shadow.mode" && !shadowFieldValid(k, v)) throw new LiveTrialError(`Invalid shadow setting ${k}=${v}.`);
   if (r.fields.removeBackground !== "true") throw new LiveTrialError("Live-trial requests must remove the background only.");
+  // segmentation guidance only says what belongs to the vehicle; it generates nothing. Only our fixed interior wording is allowed.
+  if (("segmentation.prompt" in r.fields || "segmentation.negativePrompt" in r.fields)
+    && (r.fields["segmentation.prompt"] !== INTERIOR_KEEP_PROMPT || r.fields["segmentation.negativePrompt"] !== INTERIOR_NEGATIVE_PROMPT || "background.color" in r.fields || "shadow.mode" in r.fields))
+    throw new LiveTrialError("Only the fixed interior outline request is allowed with segmentation guidance.");
+}
+
+/** Interior outline request: background removal guided by the fixed interior wording, on the photo's own frame. */
+export function interiorOutlineRequest(dims: { width: number; height: number }): Pick<LiveEditRequest, "fields" | "headers"> {
+  const scale = Math.min(1, 4999 / Math.max(dims.width, dims.height));
+  return { headers: {}, fields: { removeBackground: "true", referenceBox: "originalImage", padding: "0",
+    outputSize: `${Math.floor(dims.width * scale)}x${Math.floor(dims.height * scale)}`, "export.format": "png",
+    "segmentation.prompt": INTERIOR_KEEP_PROMPT, "segmentation.negativePrompt": INTERIOR_NEGATIVE_PROMPT } };
+}
+
+/** One paid outline (alpha mask) from the remove-background endpoint, sent exactly once. */
+export async function liveSegment(f: typeof fetch, image: Buffer, filename: string, mode: LiveMode): Promise<{ png: Buffer; uncertainty: number | null }> {
+  const form = new FormData();
+  form.append("image_file", new Blob([new Uint8Array(image)]), filename);
+  for (const [k, v] of Object.entries({ channels: "alpha", format: "png", size: "full" })) form.append(k, v);
+  let res: Response;
+  try { res = await f(segmentUrl(), { method: "POST", headers: { "x-api-key": liveKey(mode) }, body: form, signal: AbortSignal.timeout(240_000) }); }
+  catch (e) { throw new LiveTrialError(`No answer from Photoroom (${e instanceof Error ? e.message : String(e)}). Not retried: the call may or may not have used a credit.`); }
+  if (!res.ok) { let d = ""; try { d = (await res.text()).slice(0, 300); } catch { /* ignore */ } throw new LiveTrialError(`Photoroom answered HTTP ${res.status}${d ? `: ${d}` : ""}. Not retried.`, res.status); }
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length < 8 || buf.readUInt32BE(0) !== 0x89504e47) throw new LiveTrialError("Unexpected answer from Photoroom (not a PNG). Not retried.");
+  const u = res.headers.get("x-uncertainty-score");
+  return { png: buf, uncertainty: u === null ? null : Number(u) };
 }
 
 /** One live call, sent exactly once. Any failure is final (the caller stops the batch). */

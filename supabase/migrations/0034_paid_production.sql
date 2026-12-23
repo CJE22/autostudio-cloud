@@ -7,12 +7,20 @@ ALTER TABLE photo_batches ADD COLUMN IF NOT EXISTS unchanged_ids uuid[] NOT NULL
 ALTER TABLE photo_batches ADD COLUMN IF NOT EXISTS client_id uuid;
 ALTER TABLE photo_batches ADD COLUMN IF NOT EXISTS purpose text;                                -- 'client' or 'portfolio_test'
 
--- a photo is never sent twice in paid production (any batch): one row per photo, claimed before the call
+ALTER TABLE photo_batches ADD COLUMN IF NOT EXISTS steps jsonb NOT NULL DEFAULT '{}'::jsonb;    -- photo id -> paid steps
+ALTER TABLE photo_batches ADD COLUMN IF NOT EXISTS correction_reason text;                   -- set only for an approved reprocessing
+
+-- every paid call, claimed before it is sent. A photo's step is never paid twice by accident: a later attempt is
+-- possible only in a correction batch you approve explicitly (attempt 2, 3, ...).
 CREATE TABLE IF NOT EXISTS production_calls (
-  photo_id uuid PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+  photo_id uuid NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+  step text NOT NULL,
+  attempt integer NOT NULL DEFAULT 1,
   batch_id uuid NOT NULL REFERENCES photo_batches(id),
   version_id uuid,
+  mask_id uuid,
   claimed_at timestamptz NOT NULL DEFAULT now(),
   done_at timestamptz,
-  error text
+  error text,
+  PRIMARY KEY (photo_id, step, attempt)
 );

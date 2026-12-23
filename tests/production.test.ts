@@ -21,6 +21,7 @@ const PLAN = { plan: "plus", subscription: 1000, fields: ["images", "plan"], mon
 function fake(o: { plan?: string; subscription?: number; available?: number; decrement?: number } = {}) {
   let available = o.available ?? 1000; let edits = 0;
   const f = (async (url: string) => {
+    if (String(url).endsWith("/v1/segment")) { edits++; available -= o.decrement ?? 1; const png = await sharp({ create: { width: 40, height: 30, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 1 } } }).png().toBuffer(); return new Response(new Uint8Array(png), { status: 200, headers: { "content-type": "image/png", "x-uncertainty-score": "0.05" } }); }
     if (String(url).endsWith("/v2/account")) return new Response(JSON.stringify({ plan: o.plan ?? "plus", images: { available, subscription: o.subscription ?? 1000 } }), { status: 200 });
     edits++; available -= o.decrement ?? 1;
     const png = await sharp({ create: { width: 40, height: 30, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
@@ -28,13 +29,15 @@ function fake(o: { plan?: string; subscription?: number; available?: number; dec
   }) as unknown as typeof fetch;
   return { f, edits: () => edits };
 }
-async function photo(name: string) {
+async function photo(name: string, shotType = "exterior") {
   const jpg = await sharp({ create: { width: 800, height: 600, channels: 3, background: { r: (name.charCodeAt(0) * 37) % 255, g: (name.charCodeAt(0) * 91) % 255, b: 90 } } }).jpeg().toBuffer();
-  return (await addPhoto(db, { buf: jpg, name, basis: "own_photos", shotType: "exterior" })).id;
+  return (await addPhoto(db, { buf: jpg, name, basis: "own_photos", shotType })).id;
 }
-async function batch(ids: string[], planned = ids.length) {
-  const r = await db.query<{ id: string }>(`INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox, mode, status, account_check)
-    VALUES ('photoroom', $1, $2, $3, false, 'production', 'approved', $4) RETURNING id`, [ids, ["hd_shadow_padded", "native:light_gray"], planned, JSON.stringify({ plan: "plus", subscription: 1000 })]);
+async function batch(ids: string[], planned?: number, o: { interior?: string[]; correction?: string } = {}) {
+  const steps = Object.fromEntries(ids.map((x) => [x, o.interior?.includes(x) ? ["interior_segment", "interior_outline"] : ["hd_shadow_padded"]]));
+  const n = planned ?? Object.values(steps).flat().length;
+  const r = await db.query<{ id: string }>(`INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox, mode, status, account_check, steps, correction_reason)
+    VALUES ('photoroom', $1, $2, $3, false, 'production', 'approved', $4, $5, $6) RETURNING id`, [ids, ["hd_shadow_padded", "native:light_gray"], n, JSON.stringify({ plan: "plus", subscription: 1000 }), JSON.stringify(steps), o.correction ?? null]);
   await arm(db, r[0].id);
   await enqueue(db, "photo.production", { batchId: r[0].id }, { key: `production:${r[0].id}`, maxAttempts: 1 });
   return r[0].id;
@@ -82,12 +85,33 @@ describe("paid production batch", () => {
     expect(v).toHaveLength(2); expect(v.every((x) => !x.sandbox)).toBe(true);
     expect((await db.query<{ armed_batch_id: string | null }>("SELECT armed_batch_id FROM live_trial_state"))[0].armed_batch_id).toBeNull();
   });
-  it("never sends the same photo twice in paid production", async () => {
+  it("never pays twice by accident, but an explicitly approved correction reprocesses", async () => {
     await confirm();
     const fk = fake(); const a = await photo("a.jpg");
     await batch([a]); await run(fk.f);
     const id2 = await batch([a]); await run(fk.f);
     expect(fk.edits()).toBe(1); expect((await state(id2)).status).toBe("done");
+    const id3 = await batch([a], 1, { correction: "shadow too dark" }); await run(fk.f);
+    expect(fk.edits()).toBe(2); expect((await state(id3)).calls_done).toBe(1);
+    const attempts = await db.query<{ attempt: number }>("SELECT attempt FROM production_calls WHERE photo_id = $1 ORDER BY attempt", [a]);
+    expect(attempts.map((x) => x.attempt)).toEqual([1, 2]);
+  });
+  it("interiors get two paid outlines (stored unwatermarked) and then the safe interior process", async () => {
+    await confirm();
+    const fk = fake(); const i = await photo("i.jpg", "dashboard");
+    const id = await batch([i], undefined, { interior: [i] }); await run(fk.f);
+    expect(fk.edits()).toBe(2); expect((await state(id)).status).toBe("done");
+    const m = await db.query<{ provider: string; sandbox: boolean }>("SELECT provider, sandbox FROM masks WHERE photo_id = $1 ORDER BY provider", [i]);
+    expect(m.map((x) => x.provider)).toEqual(["photoroom-interior-live", "photoroom-live"]); expect(m.every((x) => !x.sandbox)).toBe(true);
+    expect((await db.query("SELECT 1 FROM jobs WHERE kind = 'photo.interior_render' AND payload->>'production' = 'true'")).length).toBeGreaterThan(0);
+  });
+  it("stops if a photo's type changed since approval", async () => {
+    await confirm();
+    const fk = fake(); const a = await photo("t.jpg");
+    const id = await batch([a]);
+    await db.query("UPDATE photos SET shot_type = 'dashboard' WHERE id = $1", [a]);
+    await run(fk.f);
+    expect(fk.edits()).toBe(0); expect((await state(id)).status).toBe("stopped");
   });
   it("stops before any call when Photoroom reports a larger allocation (an upgrade)", async () => {
     await confirm();

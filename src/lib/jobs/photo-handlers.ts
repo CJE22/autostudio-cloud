@@ -546,11 +546,14 @@ export async function queueInteriorRenders(db: Db, photoId: string, studios?: st
 }
 
 async function runInteriorRender({ db, job }: Ctx) {
-  const { photoId, background, profileVersion } = job.payload as { photoId: string; background: string; profileVersion: number | null };
+  const { photoId, background, profileVersion, production, batchId } = job.payload as { photoId: string; background: string; profileVersion: number | null; production?: boolean; batchId?: string };
   const p = await photo(db, photoId) as PhotoRow & { shot_type: string | null; tags: string[] };
   if (!p.shot_type || p.shot_type === "exterior") throw new PermanentPhotoError("Not an interior photo.");
-  const masks = await db.query<{ provider: string; path: string }>("SELECT provider, path FROM masks WHERE photo_id = $1 AND provider IN ('photoroom', 'photoroom-interior') ORDER BY created_at DESC", [photoId]);
-  const primary = masks.find((m) => m.provider === "photoroom-interior"), secondary = masks.find((m) => m.provider === "photoroom");
+  // paid production uses only the paid (unwatermarked) outlines; sandbox tests only the sandbox ones
+  const [keep, other] = production ? ["photoroom-interior-live", "photoroom-live"] : ["photoroom-interior", "photoroom"];
+  const masks = await db.query<{ provider: string; path: string }>("SELECT provider, path FROM masks WHERE photo_id = $1 AND provider IN ($2, $3) AND sandbox = $4 ORDER BY created_at DESC", [photoId, keep, other, !production]);
+  const primary = masks.find((m) => m.provider === keep), secondary = masks.find((m) => m.provider === other);
+  if (production && (!primary || !secondary)) throw new PermanentPhotoError("Both paid interior outlines are needed for safe separation; the original is kept.");
   const { CLOSE_UPS } = await import("@/lib/photo/classify");
   if (!primary && !secondary && !CLOSE_UPS.includes(p.shot_type)) throw new PermanentPhotoError("No outline for this photo yet.");
   const bg = (await db.query<{ slug: string; params: Record<string, unknown> }>("SELECT slug, params FROM backgrounds WHERE slug = $1", [background]))[0];
@@ -568,8 +571,8 @@ async function runInteriorRender({ db, job }: Ctx) {
     originalPath: abs(p.original_path), primaryPath: primary ?? secondary ? abs((primary ?? secondary)!.path) : null, secondaryPath: primary && secondary ? abs(secondary.path) : null,
     shotType: p.shot_type, studio: bg.params, outDir, galleryHorizon, ruleOpts: await (await import("@/lib/photo/rules")).interiorRuleOptions(db) });
   await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
-    VALUES ($1, $2, 'composite', $3, 'interior-background', true, $4, $5, 'flagged')`,
-    [versionId, photoId, rel(path.join(outDir, report.files.result)), JSON.stringify({ background, shotType: p.shot_type, profileVersion, galleryHorizon, engine: (report as { engine?: string }).engine ?? "interior-background" }), JSON.stringify(report)]);
+    VALUES ($1, $2, 'composite', $3, 'interior-background', $6, $4, $5, 'flagged')`,
+    [versionId, photoId, rel(path.join(outDir, report.files.result)), JSON.stringify({ background, shotType: p.shot_type, profileVersion, galleryHorizon, engine: (report as { engine?: string }).engine ?? "interior-background", production: !!production, batchId: batchId ?? null }), JSON.stringify(report), !production]);
   return { verdict: report.verdict, flags: report.flags };
 }
 

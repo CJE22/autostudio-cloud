@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { freeCallsToday } from "@/lib/spend";
-import { approveBatch, approveLiveTrialBatch, approveProductionBatch, declineBatch, rerunLiveAnalysis, rerunStyleAnalysis, stopProductionBatch } from "../../actions";
+import { approveBatch, approveLiveTrialBatch, approveProductionBatch, declineBatch, rerunLiveAnalysis, rerunStyleAnalysis, stopProductionBatch, prepareCorrection } from "../../actions";
 import { liveState, plannedCalls } from "@/lib/photo/live-trial";
 import { limits } from "@/lib/spend";
 import { UNKNOWN_PLAN_EXCEPTION_BATCHES } from "@/lib/providers/photoroom-live";
@@ -224,14 +224,17 @@ async function ProductionBatch({ id, err }: { id: string; err?: string }) {
   const { productionPlan, productionCallsThisMonth, backgroundOf } = await import("@/lib/photo/production");
   const { SIMPLE_BACKGROUNDS } = await import("@/lib/jobs/photo-handlers");
   const b = (await d.query<{ id: string; status: string; photo_ids: string[]; unchanged_ids: string[]; operations: string[]; calls_planned: number; calls_used: number;
-    calls_done: number; approval_text: string | null; approved_at: string | null; stop_reason: string | null; finished_at: string | null; purpose: string | null }>("SELECT * FROM photo_batches WHERE id = $1", [id]))[0];
+    calls_done: number; approval_text: string | null; approved_at: string | null; stop_reason: string | null; finished_at: string | null; purpose: string | null; steps: Record<string, string[]>; correction_reason: string | null }>("SELECT * FROM photo_batches WHERE id = $1", [id]))[0];
   const all = [...b.photo_ids, ...b.unchanged_ids];
   const photos = await d.query<{ id: string; original_name: string; original_path: string; attribution: string | null; width: number; height: number; shot_type: string | null; file_bytes: number }>(
     "SELECT id, original_name, original_path, attribution, width, height, shot_type, file_bytes FROM photos WHERE id = ANY($1::uuid[])", [all]);
   const byId = new Map(photos.map((p) => [p.id, p]));
   const results = await d.query<{ photo_id: string; path: string; provider: string; params: { background?: string; backgroundName?: string } }>(
     `SELECT DISTINCT ON (photo_id, provider, params->>'background') photo_id, path, provider, params FROM photo_versions
-     WHERE photo_id = ANY($1::uuid[]) AND NOT sandbox AND (provider = 'photoroom-native' OR provider = 'original-unchanged') ORDER BY photo_id, provider, params->>'background', created_at DESC`, [all]);
+     WHERE photo_id = ANY($1::uuid[]) AND NOT sandbox AND provider IN ('photoroom-native', 'original-unchanged', 'interior-background') ORDER BY photo_id, provider, params->>'background', created_at DESC`, [all]);
+  const interiorChecks = new Map((await d.query<{ photo_id: string; verdict: string }>(
+    "SELECT DISTINCT ON (photo_id) photo_id, checks->>'verdict' verdict FROM photo_versions WHERE photo_id = ANY($1::uuid[]) AND NOT sandbox AND provider = 'interior-background' ORDER BY photo_id, created_at DESC", [all])).map((r) => [r.photo_id, r.verdict]));
+  const nInterior = b.photo_ids.filter((x) => (b.steps?.[x] ?? []).length === 2).length;
   const plan = await productionPlan(d), used = await productionCallsThisMonth(d);
   const st = await liveState(d);
   const bg = backgroundOf(b);
@@ -243,9 +246,12 @@ async function ProductionBatch({ id, err }: { id: string; err?: string }) {
       <div className="grid two">
         <Card title="What will happen">
           <ul className="small">
-            <li><b>{b.photo_ids.length}</b> exterior photo(s), {mb.toFixed(0)} MB, sent once each to Photoroom with your <b>paid key</b>: background removal and Photoroom&apos;s shadow only.</li>
+            {b.correction_reason && <li><Badge tone="warn">correction</Badge> Reprocessing a photo that was already processed, because: <i>{b.correction_reason}</i>. This pays again for it.</li>}
+            <li><b>{b.photo_ids.length - nInterior}</b> exterior photo(s): one call each with your <b>paid key</b>, background removal and Photoroom&apos;s shadow only.</li>
+            <li><b>{nInterior}</b> interior photo(s): two outline calls each. Only scenery seen through the windshield, windows, sunroof or open doors is replaced, and only where both outlines agree it is not part of the vehicle. Seats, dashboard, screens, upholstery, tint, reflections, lighting and damage stay original. If nothing outside is visible, or separation is not safe, the original is kept and flagged for you.</li>
+            <li className="muted">{mb.toFixed(0)} MB of originals in total.</li>
             <li>Maximum paid calls: <b>{b.calls_planned}</b> (about ${(b.calls_planned * price).toFixed(2)} of your subscription{plan ? `, ${plan.monthly_max_calls - used} left of your monthly maximum` : ""}). It can never use more.</li>
-            <li><b>{b.unchanged_ids.length}</b> photo(s) (interiors, details) delivered unchanged: no call.</li>
+            <li><b>{b.unchanged_ids.length}</b> close-up(s) of vehicle parts delivered unchanged: no call.</li>
             <li>Background: <b>{SIMPLE_BACKGROUNDS[bg]?.name ?? bg}</b>{b.purpose === "portfolio_test" ? <>; the other backgrounds ({Object.values(SIMPLE_BACKGROUNDS).map((x) => x.name).join(", ")}) are made on this PC from the same result at no cost</> : null}.</li>
             <li>Not requested (refused by the app): relighting, beautify, AI backgrounds, expansion, upscaling or any change to the vehicle.</li>
             <li>Before every call your plan, allocation and balance are checked; after it, the balance must drop by exactly 1. No retries. A photo already processed in paid production is reused, never paid twice.</li>
@@ -278,8 +284,11 @@ async function ProductionBatch({ id, err }: { id: string; err?: string }) {
         <div className="thumbs">{all.map((pid) => { const p = byId.get(pid); if (!p) return null; const rs = results.filter((r) => r.photo_id === pid);
           return (<div key={pid} className="thumb">
             <img src={`/api/files/${p.original_path}?w=320`} alt={p.original_name} loading="lazy" />
-            <div className="small">{b.photo_ids.includes(pid) ? <Badge tone="info">1 paid call</Badge> : <Badge>unchanged</Badge>} <span className="muted">{p.shot_type} · {p.width}×{p.height}</span></div>
-            {rs.map((r, i) => <a key={i} className="small" href={`/api/files/${r.path}`} target="_blank" rel="noreferrer">{r.provider === "original-unchanged" ? "original (unchanged)" : r.params.backgroundName ?? "result"} ↗</a>)}
+            <div className="small">{b.photo_ids.includes(pid) ? <Badge tone="info">{(b.steps?.[pid] ?? []).length} paid call{(b.steps?.[pid] ?? []).length === 1 ? "" : "s"}</Badge> : <Badge>unchanged</Badge>} <span className="muted">{p.shot_type} · {p.width}×{p.height}</span>
+              {interiorChecks.get(pid) && <> <Badge tone={interiorChecks.get(pid) === "unchanged" ? "ok" : "warn"}>{interiorChecks.get(pid) === "unchanged" ? "nothing outside to replace" : interiorChecks.get(pid) === "flagged" ? "kept original: check" : interiorChecks.get(pid)}</Badge></>}</div>
+            {rs.map((r, i) => <a key={i} className="small" href={`/api/files/${r.path}`} target="_blank" rel="noreferrer">{r.provider === "original-unchanged" ? "original (unchanged)" : r.params.backgroundName ?? r.params.background ?? "result"} ↗</a>)}
+            {["done", "stopped"].includes(b.status) && b.photo_ids.includes(pid) && <details className="small"><summary>Reprocess (paid, needs approval)</summary>
+              <form action={prepareCorrection}><input type="hidden" name="photo" value={pid} /><input name="reason" required minLength={5} placeholder="What needs correcting" style={{ width: 170 }} /><button>Prepare</button></form></details>}
             {p.attribution && <div className="small muted" title={p.attribution}>{p.attribution.split(",").slice(0, 2).join(",")}</div>}
           </div>); })}</div>
       </Card>
