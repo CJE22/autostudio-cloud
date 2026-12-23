@@ -15,10 +15,11 @@ const m = (value: number | null, n: number, note: string): Metric => ({ value: n
 
 export async function efficiency(db: Db) {
   const [proc, calls, rev, photosPer, inv] = await Promise.all([
-    db.query<{ med: number | null; n: number }>(`SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM finished_at - locked_at) * 1000)::int med, count(*)::int n
-       FROM jobs WHERE status = 'succeeded' AND kind IN ('photo.sandbox_full', 'photo.native_compose', 'photo.segment') AND locked_at IS NOT NULL AND finished_at IS NOT NULL`),
-    db.query<{ units: number; photos: number }>(`SELECT (SELECT COALESCE(sum(units), 0)::int FROM usage_events WHERE provider = 'photoroom' AND ok) units,
-       (SELECT count(DISTINCT photo_id)::int FROM photo_versions WHERE provider LIKE 'photoroom%') photos`),
+    db.query<{ med: number | null; n: number }>(`SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM finished_at - started_at) * 1000)::int med, count(*)::int n
+       FROM jobs WHERE status = 'succeeded' AND kind IN ('photo.sandbox_full', 'photo.native_compose', 'photo.segment') AND started_at IS NOT NULL AND finished_at IS NOT NULL AND EXISTS (SELECT 1 FROM usage_events u WHERE u.job_id = jobs.id AND u.ok)`),
+    // native workflow only: the one Photoroom edit call per photo (comparison and experiment calls are not counted)
+    db.query<{ units: number; photos: number }>(`SELECT COALESCE(sum(u.units), 0)::int units, count(DISTINCT j.payload->>'photoId')::int photos
+       FROM usage_events u JOIN jobs j ON j.id = u.job_id WHERE u.provider = 'photoroom' AND u.ok AND u.operation = 'sandbox.full_test'`),
     db.query<{ n: number; ok: number; corr: number; med: number | null; corr_med: number | null; timed: number; corr_timed: number }>(`SELECT count(*)::int n,
        count(*) FILTER (WHERE verdict = 'acceptable')::int ok, count(*) FILTER (WHERE verdict = 'needs_correction')::int corr,
        percentile_cont(0.5) WITHIN GROUP (ORDER BY review_ms)::int med, count(review_ms)::int timed,
@@ -31,7 +32,7 @@ export async function efficiency(db: Db) {
   const p = proc[0], c = calls[0], r = rev[0], ph = photosPer[0], iv = inv[0];
   const out = {
     processing: m(p.med, p.n, "median time from start to finish of a Photoroom processing job on this PC"),
-    callsPerPhoto: m(c.photos ? c.units / c.photos : null, c.photos, "Photoroom calls used per processed photo (sandbox tests included; they cost $0)"),
+    callsPerPhoto: m(c.photos ? c.units / c.photos : null, c.photos, "Photoroom calls per photo in the native workflow (sandbox, $0; comparison experiments not counted)"),
     reviewTime: m(r.med, r.timed, "median time you spent deciding on one result"),
     correctionTime: m(r.corr_med, r.corr_timed, "median review time when a result needed correction"),
     acceptable: m(r.n ? r.ok / r.n : null, r.n, "share of reviewed results acceptable without correction"),
