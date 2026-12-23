@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { freeCallsToday } from "@/lib/spend";
-import { approveBatch, approveLiveTrialBatch, declineBatch, rerunLiveAnalysis, rerunStyleAnalysis } from "../../actions";
+import { approveBatch, approveLiveTrialBatch, approveProductionBatch, declineBatch, rerunLiveAnalysis, rerunStyleAnalysis, stopProductionBatch } from "../../actions";
 import { liveState, plannedCalls } from "@/lib/photo/live-trial";
 import { limits } from "@/lib/spend";
 import { UNKNOWN_PLAN_EXCEPTION_BATCHES } from "@/lib/providers/photoroom-live";
@@ -19,6 +19,7 @@ export default async function Batch({ params, searchParams }: { params: Promise<
     finished_at: string | null; attestation: string | null }>("SELECT * FROM photo_batches WHERE id = $1", [id]))[0];
   if (!b) notFound();
   if (b.mode === "live_trial") return <LiveBatch b={b} />;
+  if (b.mode === "production") return <ProductionBatch id={b.id} err={err} />;
   const photos = await d.query<{ id: string; original_name: string; original_path: string; attribution: string | null; width: number; height: number; file_bytes: number }>(
     "SELECT id, original_name, original_path, attribution, width, height, file_bytes FROM photos WHERE id = ANY($1::uuid[])", [b.photo_ids]);
   const jobs = await d.query<{ status: string; n: number }>(
@@ -215,4 +216,72 @@ async function StyleGrid({ batchId, photos, styles }: { batchId: string; photos:
         </table>
       </Card>
     </div>))}</>);
+}
+
+/** Paid production batch: what will be sent, the maximum number of paid calls, your approval, then the results. */
+async function ProductionBatch({ id, err }: { id: string; err?: string }) {
+  const d = await db();
+  const { productionPlan, productionCallsThisMonth, backgroundOf } = await import("@/lib/photo/production");
+  const { SIMPLE_BACKGROUNDS } = await import("@/lib/jobs/photo-handlers");
+  const b = (await d.query<{ id: string; status: string; photo_ids: string[]; unchanged_ids: string[]; operations: string[]; calls_planned: number; calls_used: number;
+    calls_done: number; approval_text: string | null; approved_at: string | null; stop_reason: string | null; finished_at: string | null; purpose: string | null }>("SELECT * FROM photo_batches WHERE id = $1", [id]))[0];
+  const all = [...b.photo_ids, ...b.unchanged_ids];
+  const photos = await d.query<{ id: string; original_name: string; original_path: string; attribution: string | null; width: number; height: number; shot_type: string | null; file_bytes: number }>(
+    "SELECT id, original_name, original_path, attribution, width, height, shot_type, file_bytes FROM photos WHERE id = ANY($1::uuid[])", [all]);
+  const byId = new Map(photos.map((p) => [p.id, p]));
+  const results = await d.query<{ photo_id: string; path: string; provider: string; params: { background?: string; backgroundName?: string } }>(
+    `SELECT DISTINCT ON (photo_id, provider, params->>'background') photo_id, path, provider, params FROM photo_versions
+     WHERE photo_id = ANY($1::uuid[]) AND NOT sandbox AND (provider = 'photoroom-native' OR provider = 'original-unchanged') ORDER BY photo_id, provider, params->>'background', created_at DESC`, [all]);
+  const plan = await productionPlan(d), used = await productionCallsThisMonth(d);
+  const st = await liveState(d);
+  const bg = backgroundOf(b);
+  const mb = photos.filter((p) => b.photo_ids.includes(p.id)).reduce((s, p) => s + (p.file_bytes ?? 0), 0) / 1048576;
+  const price = plan ? plan.monthly_price_usd / plan.subscription : 0.1;
+  return (
+    <Page title={b.purpose === "portfolio_test" ? "Paid production test batch" : "Paid production batch"} sub="Unwatermarked Photoroom results. Nothing is sent until you approve.">
+      {err && <div className="card" style={{ borderColor: "#c33", marginBottom: 12 }}><b>Not approved:</b> {err.slice(0, 400)}</div>}
+      <div className="grid two">
+        <Card title="What will happen">
+          <ul className="small">
+            <li><b>{b.photo_ids.length}</b> exterior photo(s), {mb.toFixed(0)} MB, sent once each to Photoroom with your <b>paid key</b>: background removal and Photoroom&apos;s shadow only.</li>
+            <li>Maximum paid calls: <b>{b.calls_planned}</b> (about ${(b.calls_planned * price).toFixed(2)} of your subscription{plan ? `, ${plan.monthly_max_calls - used} left of your monthly maximum` : ""}). It can never use more.</li>
+            <li><b>{b.unchanged_ids.length}</b> photo(s) (interiors, details) delivered unchanged: no call.</li>
+            <li>Background: <b>{SIMPLE_BACKGROUNDS[bg]?.name ?? bg}</b>{b.purpose === "portfolio_test" ? <>; the other backgrounds ({Object.values(SIMPLE_BACKGROUNDS).map((x) => x.name).join(", ")}) are made on this PC from the same result at no cost</> : null}.</li>
+            <li>Not requested (refused by the app): relighting, beautify, AI backgrounds, expansion, upscaling or any change to the vehicle.</li>
+            <li>Before every call your plan, allocation and balance are checked; after it, the balance must drop by exactly 1. No retries. A photo already processed in paid production is reused, never paid twice.</li>
+            <li>Every result waits for your approval before delivery or the portfolio.</li>
+          </ul>
+        </Card>
+        <Card title="Your decision">
+          {!plan && <p className="small"><Badge tone="warn">paid processing off</Badge> Confirm your subscription in <Link href="/settings?tab=photography#production">Settings</Link> first.</p>}
+          {b.status === "awaiting_approval" ? (<>
+            <form action={approveProductionBatch}>
+              <input type="hidden" name="id" value={b.id} /><input type="hidden" name="max_calls" value={b.calls_planned} />
+              <label className="row small" style={{ alignItems: "flex-start" }}><input type="checkbox" name="no_retry" required /> I understand a failed call is not retried and may still use an image.</label>
+              <label className="row small" style={{ alignItems: "flex-start" }}><input type="checkbox" name="confirm" required /> I approve at most <b>{b.calls_planned}</b> paid Photoroom call(s) for the photos listed.</label>
+              <button className="primary" style={{ marginTop: 10 }} disabled={!plan}>Approve paid batch</button>
+            </form>
+            <form action={declineBatch} style={{ marginTop: 8 }}><input type="hidden" name="id" value={b.id} /><button>Decline</button></form>
+          </>) : (<>
+            <p><Badge tone={b.status === "done" ? "ok" : b.status === "stopped" || b.status === "declined" ? "bad" : "warn"}>{b.status}</Badge>{" "}
+              {st?.armed_batch_id === b.id ? <Badge tone="warn">paid processing ON</Badge> : <Badge tone="ok">paid processing OFF</Badge>}</p>
+            {b.approval_text && <p className="small">{b.approval_text} <span className="muted">{b.approved_at && new Date(b.approved_at).toLocaleString()}</span></p>}
+            <p className="small">Paid calls: {b.calls_done} done of at most {b.calls_planned}.</p>
+            {["approved", "running"].includes(b.status) && <form action={stopProductionBatch}><input type="hidden" name="id" value={b.id} /><button>Stop now</button></form>}
+            {b.stop_reason && <p className="small">{b.stop_reason}</p>}
+            {results.length > 0 && <p className="small"><Link href="/studio/simple#review">Review the results →</Link></p>}
+          </>)}
+          <p><Link href="/studio/simple">← Studio</Link></p>
+        </Card>
+      </div>
+      <Card title="Photos">
+        <div className="thumbs">{all.map((pid) => { const p = byId.get(pid); if (!p) return null; const rs = results.filter((r) => r.photo_id === pid);
+          return (<div key={pid} className="thumb">
+            <img src={`/api/files/${p.original_path}?w=320`} alt={p.original_name} loading="lazy" />
+            <div className="small">{b.photo_ids.includes(pid) ? <Badge tone="info">1 paid call</Badge> : <Badge>unchanged</Badge>} <span className="muted">{p.shot_type} · {p.width}×{p.height}</span></div>
+            {rs.map((r, i) => <a key={i} className="small" href={`/api/files/${r.path}`} target="_blank" rel="noreferrer">{r.provider === "original-unchanged" ? "original (unchanged)" : r.params.backgroundName ?? "result"} ↗</a>)}
+            {p.attribution && <div className="small muted" title={p.attribution}>{p.attribution.split(",").slice(0, 2).join(",")}</div>}
+          </div>); })}</div>
+      </Card>
+    </Page>);
 }

@@ -64,17 +64,26 @@ export default async function Business() {
         </Card>
       </div>
       <p className="small muted">Payments are recorded by hand. No payment service (such as Stripe) is connected; that needs your separate authorization.</p>
-      <Card title="Photography efficiency">
+      <Card title="Photography economics">
         <table className="list small"><tbody>
-          {([["Processing time per photo", eff.processing, (v: number) => `${(v / 1000).toFixed(1)} s`], ["Photoroom calls per photo", eff.callsPerPhoto, (v: number) => v.toFixed(2)],
-            ["Your review time per result", eff.reviewTime, (v: number) => `${Math.round(v / 1000)} s`], ["Review time when a correction is needed", eff.correctionTime, (v: number) => `${Math.round(v / 1000)} s`],
-            ["Acceptable without correction", eff.acceptable, (v: number) => `${Math.round(v * 100)}%`]] as const).map(([label, mt, f]) => (
-            <tr key={label}><td>{label}</td><td>{mt.measured && mt.value != null ? <><b>{f(mt.value)}</b> <Badge tone="info">measured</Badge> <span className="muted">n = {mt.n}</span></> : <span className="muted">not enough results yet ({mt.n} of {MIN_N} needed)</span>}</td></tr>))}
-          <tr><td>Estimated Photoroom cost per completed vehicle</td><td><b>{usd(eff.estimate.perVehicle)}</b> <Badge>estimate</Badge></td></tr>
-          <tr><td>Estimated cost per dealership inventory</td><td>{eff.estimate.perInventory != null ? <><b>{usd(eff.estimate.perInventory)}</b> <Badge>estimate</Badge></> : <span className="muted">unknown</span>}</td></tr>
-          {eff.estimate.reviewMinutesPerVehicle != null && <tr><td>Your review time per vehicle</td><td><b>{eff.estimate.reviewMinutesPerVehicle.toFixed(1)} min</b> <Badge>estimate</Badge></td></tr>}
+          <tr><td>Photos supplied by clients</td><td><b>{eff.supplied}</b></td></tr>
+          <tr><td>Needed editing (background replaced)</td><td><b>{eff.edited}</b>{eff.waiting ? <span className="muted"> · {eff.waiting} exteriors still to process</span> : null}</td></tr>
+          <tr><td>Correctly left unchanged (interiors, details)</td><td><b>{eff.unchanged}</b> <span className="muted">no API call</span></td></tr>
+          <tr><td>Paid Photoroom calls</td><td><b>{eff.paidCallsMonth}</b> this month <span className="muted">({eff.paidCalls} in total; {eff.sandboxCallsMonth} free sandbox tests this month, never delivered)</span></td></tr>
+          <tr><td>Photoroom subscription</td><td>{eff.subscription.confirmed ? <><b>{usd(eff.subscription.monthly)}</b>/month for {eff.subscription.included} calls</> : <span className="muted">not bought yet</span>}
+            {eff.subscription.recordedThisMonth ? <span className="muted"> · {usd(eff.subscription.recordedThisMonth)} recorded in expenses this month</span> : eff.subscription.confirmed ? <span className="muted"> · add the payment under Expenses</span> : null}</td></tr>
+          <tr><td>Your review and correction time</td><td>{eff.labor.timed ? <><b>{eff.labor.hours.toFixed(1)} h</b> over {eff.labor.reviews} reviews ({eff.labor.corrections} needed correction)</> : <span className="muted">no timed reviews of paid results yet</span>}</td></tr>
+          <tr><td>Acceptable without correction</td><td>{eff.labor.acceptable.measured ? <b>{Math.round((eff.labor.acceptable.value ?? 0) * 100)}%</b> : <span className="muted">not enough paid results reviewed yet ({eff.labor.acceptable.n} of {MIN_N})</span>}</td></tr>
+          <tr><td>Revenue and profit</td><td><b>{usd(eff.money.revenueMonth)}</b> revenue this month, profit <b>{usd(eff.money.profitMonth)}</b> <span className="muted">(all time: {usd(eff.money.revenue)} − {usd(eff.money.expenses)} expenses = {usd(eff.money.profit)})</span></td></tr>
         </tbody></table>
-        <p className="small muted">Estimates are based on {eff.estimate.basis.join("; ")}. Sandbox tests are watermarked and cost $0; they are never counted as deliverables.</p>
+        <h3 style={{ marginTop: 14 }}>Pricing test: {usd(eff.pricingTest.pricePerVehicle)} per vehicle, up to {eff.pricingTest.photosPerVehicle} photos</h3>
+        <table className="list small"><tbody>
+          <tr><td>Paid calls per vehicle</td><td><b>{eff.pricingTest.callsPerVehicle.toFixed(0)}</b> of {eff.pricingTest.photosPerVehicle} photos <Badge>{eff.pricingTest.exteriorShare.measured ? "measured share" : "estimate"}</Badge></td></tr>
+          <tr><td>Subscription used per vehicle</td><td><b>{usd(eff.pricingTest.apiPerVehicle)}</b> · one subscription covers about <b>{eff.pricingTest.vehiclesPerSubscription}</b> vehicles a month</td></tr>
+          <tr><td>Your review time per vehicle</td><td><b>{eff.pricingTest.reviewMinPerVehicle.toFixed(0)} min</b> <Badge>{eff.labor.reviewTime.measured ? "measured" : "estimate"}</Badge></td></tr>
+          <tr><td>Vehicles a month to cover the subscription</td><td><b>{eff.pricingTest.breakEvenVehicles}</b>; after that each vehicle adds {usd(eff.pricingTest.pricePerVehicle)} (until the {eff.subscription.included} calls are used)</td></tr>
+        </tbody></table>
+        <p className="small muted">Based on {eff.pricingTest.basis.join("; ")}.</p>
       </Card>
     </Page>
   );

@@ -6,9 +6,11 @@ import { ASSUME, efficiency } from "@/lib/efficiency";
 let db: Db;
 beforeAll(async () => { db = await openDb({ embeddedDir: ":memory:" }); await migrate(db); });
 afterAll(async () => { await db.close(); });
-it("shows nothing as measured without enough results, and labels the estimate's assumptions", async () => {
+it("shows nothing as measured without results, labels assumptions, and does not assume every photo needs a call", async () => {
   const e = await efficiency(db);
-  expect(e.processing.measured).toBe(false); expect(e.acceptable.value).toBeNull();
-  expect(e.estimate.perVehicle).toBeCloseTo(ASSUME.photosPerVehicle * ASSUME.callsPerPhoto * ASSUME.pricePerCall);
-  expect(e.estimate.basis.join(" ")).toMatch(/assumed/);
+  expect(e.labor.acceptable.value).toBeNull(); expect(e.paidCalls).toBe(0);
+  expect(e.pricingTest.callsPerVehicle).toBeCloseTo(20 * ASSUME.exteriorShare);
+  expect(e.pricingTest.callsPerVehicle).toBeLessThan(20);
+  expect(e.pricingTest.breakEvenVehicles).toBe(7);
+  expect(e.pricingTest.basis.join(" ")).toMatch(/assumed/);
 });

@@ -16,6 +16,14 @@ export async function addPortfolioItem(form: FormData) {
   await audit("portfolio.add", String(form.get("version")));
   revalidatePath("/portfolio");
 }
+export async function addPortfolioGallery(form: FormData) {
+  const { addGalleryToPortfolio } = await import("@/lib/portfolio");
+  const tag = String(form.get("gallery") ?? "");
+  if (!/^gallery:[a-z0-9-]+$/.test(tag)) throw new Error("Unknown gallery.");
+  const n = await addGalleryToPortfolio(await db(), tag, String(form.get("vehicle_type") ?? "other"));
+  await audit("portfolio.add_gallery", tag, { n });
+  revalidatePath("/portfolio");
+}
 export async function removePortfolioItem(form: FormData) {
   await (await db()).query("DELETE FROM portfolio_items WHERE id = $1", [String(form.get("id"))]);   // removes the listing only; photos and results stay
   await audit("portfolio.remove", String(form.get("id")));

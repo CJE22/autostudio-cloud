@@ -892,8 +892,101 @@ export async function processClientNew(form: FormData) {
     await audit("client.simulated_processing", clientId, { photos: ok.length });
     redirect(`/clients/${clientId}?simulated=${ok.length}`);
   }
+  // with a confirmed paid subscription the batch is a PAID batch (still waits for your approval); otherwise a free
+  // sandbox test (watermarked). Photos already processed in paid production are never sent again.
+  const { productionPlan } = await import("@/lib/photo/production");
+  if (await productionPlan(d)) {
+    const done = new Set((await d.query<{ photo_id: string }>("SELECT photo_id FROM production_calls WHERE error IS NULL AND photo_id = ANY($1::uuid[])", [ok.map((p) => p.id)])).map((x) => x.photo_id));
+    const send = ok.filter((p) => !done.has(p.id)).map((p) => p.id);
+    if (!send.length) throw new Error("These photos were already processed in paid production.");
+    const pr = await d.query<{ id: string }>(`INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox, mode, shadow_style, purpose, client_id)
+      VALUES ('photoroom', $1, $2, $3, false, 'production', $4, 'client', $5) RETURNING id`, [send, ["hd_shadow_padded", `native:${background}`], send.length, await currentShadowStyle(d), clientId]);
+    await audit("production.prepared", pr[0].id, { kind: "client_new", background, calls: send.length });
+    redirect(`/studio/batches/${pr[0].id}`);
+  }
   const r = await d.query<{ id: string }>("INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id",
     [ok.map((p) => p.id), ["full_test", `native:${background}`], ok.length, photoroomIsSandbox()]);
   await audit("batch.prepared", clientId, { kind: "client_new", background, photos: ok.length });
   redirect(`/studio/batches/${r[0].id}`);
+}
+
+// ------------------------------------------------------------------ paid production (Photoroom Plus)
+/** Prepares (does not send) a paid production batch: exteriors get one Photoroom call each; interiors and other
+ *  photos you mark are delivered unchanged (no call). Photos already processed in paid production are left out. */
+export async function prepareProductionBatch(form: FormData) {
+  const { PRODUCTION_BATCH_MAX, FIRST_TEST_MAX } = await import("@/lib/photo/production");
+  const { SIMPLE_BACKGROUNDS } = await import("@/lib/jobs/photo-handlers");
+  const d = await db();
+  const ids = form.getAll("photo").map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x));
+  const background = SIMPLE_BACKGROUNDS[String(form.get("background"))] ? String(form.get("background")) : "light_gray";
+  const purpose = form.get("purpose") === "portfolio_test" ? "portfolio_test" : "client";
+  const clientId = /^[0-9a-f-]{36}$/.test(String(form.get("client") ?? "")) ? String(form.get("client")) : null;
+  const photos = await d.query<PhotoRow & { shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null }>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
+  const done = new Set((await d.query<{ photo_id: string }>("SELECT photo_id FROM production_calls WHERE photo_id = ANY($1::uuid[]) AND error IS NULL", [ids])).map((r) => r.photo_id));
+  const send: string[] = [], unchanged: string[] = [];
+  for (const id of ids) {
+    const p = photos.find((x) => x.id === id); if (!p || done.has(id)) continue;
+    const confirmed = p.shot_type_source === "manual" || (p.shot_type_confidence ?? 0) >= 0.8;
+    if (!confirmed) throw new Error(`${p.original_name}: confirm its photo type first (exterior or interior).`);
+    if (p.shot_type === "exterior") {
+      const e = await eligible(d, "exterior", p); if (!e.ok) throw new Error(`${p.original_name} cannot be sent: ${e.reason}.`);
+      send.push(id);
+    } else unchanged.push(id);   // interiors, details: original kept unchanged, no call
+  }
+  const max = purpose === "portfolio_test" ? FIRST_TEST_MAX : PRODUCTION_BATCH_MAX;
+  if (!send.length && !unchanged.length) throw new Error("Nothing new to process (already processed in paid production, or nothing selected).");
+  if (send.length > max) throw new Error(`This batch would use ${send.length} paid calls; the maximum is ${max}. Select fewer exteriors.`);
+  const r = await d.query<{ id: string }>(
+    `INSERT INTO photo_batches (provider, photo_ids, unchanged_ids, operations, calls_planned, sandbox, mode, shadow_style, purpose, client_id)
+     VALUES ('photoroom', $1, $2, $3, $4, false, 'production', $5, $6, $7) RETURNING id`,
+    [send, unchanged, ["hd_shadow_padded", `native:${background}`], send.length, await currentShadowStyle(d), purpose, clientId]);
+  await audit("production.prepared", r[0].id, { calls: send.length, unchanged: unchanged.length, purpose });
+  redirect(`/studio/batches/${r[0].id}`);
+}
+
+/** Your approval of ONE paid batch. Checks the account now (no credit used) and arms paid processing for it only. */
+export async function approveProductionBatch(form: FormData) {
+  const { getAccount } = await import("@/lib/providers/photoroom-live");
+  const { evaluateProduction, productionPlan, productionCallsThisMonth } = await import("@/lib/photo/production");
+  const { arm } = await import("@/lib/photo/live-trial");
+  const id = String(form.get("id"));
+  const refuse = (msg: string): never => redirect(`/studio/batches/${id}?error=${encodeURIComponent(msg)}`);
+  if (form.get("confirm") !== "on" || form.get("no_retry") !== "on") refuse("Tick both boxes to approve.");
+  if (!isSet("PHOTOROOM_PRODUCTION_KEY")) refuse("Save your paid production key in Settings first.");
+  const d = await db();
+  const b = (await d.query<{ status: string; mode: string; photo_ids: string[]; unchanged_ids: string[]; calls_planned: number }>(
+    "SELECT status, mode, photo_ids, unchanged_ids, calls_planned FROM photo_batches WHERE id = $1", [id]))[0];
+  if (!b || b.mode !== "production" || b.status !== "awaiting_approval") refuse("This paid batch is not waiting for approval.");
+  if (Number(form.get("max_calls")) !== b.calls_planned) refuse("The batch changed since the page was opened. Reload and check again.");
+  const plan = await productionPlan(d);
+  let a; try { a = await getAccount(fetch, "production"); } catch (e) { refuse(`Could not check your Photoroom account: ${e instanceof Error ? e.message : String(e)}`); }
+  const reasons = evaluateProduction(a!, plan, b.calls_planned, await productionCallsThisMonth(d));
+  if (reasons.length) refuse(`Not approved: ${reasons.join(" ")}`);
+  const text = `Approved PAID processing: at most ${b.calls_planned} Photoroom call(s) for ${b.photo_ids.length} exterior photo(s); ${b.unchanged_ids.length} photo(s) delivered unchanged (no call). `
+    + `Plan "${a!.plan}", ${a!.available} of ${a!.subscription} images available at approval. No retries; stops automatically when done.`;
+  await d.query("UPDATE photo_batches SET status = 'approved', approved_at = now(), approval_text = $2, account_check = $3 WHERE id = $1",
+    [id, text, JSON.stringify({ plan: a!.plan, subscription: a!.subscription, available: a!.available })]);
+  // photos kept unchanged: the original itself is the result (no call); you still review them before delivery
+  for (const pid of b.unchanged_ids) {
+    const p = (await d.query<{ original_path: string }>("SELECT original_path FROM photos WHERE id = $1", [pid]))[0];
+    const exists = await d.query("SELECT 1 FROM photo_versions WHERE photo_id = $1 AND provider = 'original-unchanged'", [pid]);
+    if (p && !exists.length) await d.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
+      VALUES (gen_random_uuid(), $1, 'original', $2, 'original-unchanged', false, $3, '{"verdict":"unchanged"}', 'pending')`, [pid, p.original_path, JSON.stringify({ batchId: id, mode: "production" })]);
+  }
+  if (b.photo_ids.length) {
+    try { await arm(d, id); } catch { refuse("Another paid or live batch is still running. Wait for it to finish."); }
+    await enqueue(d, "photo.production", { batchId: id }, { key: `production:${id}`, maxAttempts: 1 });
+  } else await d.query("UPDATE photo_batches SET status = 'done', finished_at = now(), stop_reason = 'No paid calls needed.' WHERE id = $1", [id]);
+  await audit("production.approved", id, { text });
+  revalidatePath("/studio"); redirect(`/studio/batches/${id}`);
+}
+
+/** Stops a running paid batch immediately (the call in progress, if any, finishes; nothing after it is sent). */
+export async function stopProductionBatch(form: FormData) {
+  const id = String(form.get("id")); const d = await db();
+  const { disarm } = await import("@/lib/photo/live-trial");
+  await d.query("UPDATE photo_batches SET status = 'stopped', finished_at = now(), stop_reason = 'Stopped by you' WHERE id = $1 AND mode = 'production' AND status IN ('approved', 'running')", [id]);
+  await disarm(d, "Paid batch stopped by you");
+  await audit("production.stopped", id, {});
+  redirect(`/studio/batches/${id}`);
 }

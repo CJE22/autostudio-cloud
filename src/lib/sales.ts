@@ -5,7 +5,7 @@ import type { Db } from "@/lib/db";
 import { TAG_LABELS } from "@/lib/discover";
 
 export const DEFAULT_PRICING = {
-  intro_vehicles: 10, intro_price: 100, price_per_vehicle: 15, photos_included: 5, extra_photo_price: 2,
+  intro_vehicles: 10, intro_price: 100, price_per_vehicle: 15, photos_included: 20, extra_photo_price: 2,
   monthly_price: 149, monthly_vehicle_allowance: 12, monthly_extra_vehicle: 12, monthly_turnover: 0.6, avg_exterior_photos: 6,
 };
 export const DEFAULT_BUSINESS = { your_name: "", business_name: "", your_phone: "", your_email: "", turnaround: "48 hours" };

@@ -80,7 +80,7 @@ describe("original AutoStudio import", () => {
     expect(pkg.script).toContain("8 of 8 analysed vehicles have busy backgrounds");
     expect(pkg.script).toContain("not verified");
     expect(pkg.warnings.join(" ")).toContain("Add your name");
-    expect(quote(29, DEFAULT_PRICING).full).toBe(100 + 19 * 17);
+    expect(quote(29, DEFAULT_PRICING).full).toBe(100 + 19 * 15);   // $15 per vehicle, up to 20 photos included
     expect(quote(null, DEFAULT_PRICING).lines[0]).toContain("unknown");
   });
 });

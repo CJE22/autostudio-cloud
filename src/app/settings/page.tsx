@@ -1,5 +1,5 @@
 import { settingsData } from "@/lib/data";
-import { saveBusinessPrefs, importFromOriginal, backupNow, checkTrialBalance, removeLiveTrialKey, removeOpenAIKey, removePhotoroomKey, runSelfTest, saveLiveTrialKey, saveOpenAIKey, savePhotoroomKey, testConnection, updateAutomation, updateLimit } from "../actions";
+import { saveBusinessPrefs, importFromOriginal, backupNow, checkTrialBalance, removeLiveTrialKey, removeOpenAIKey, saveProductionKey, removeProductionKey, checkProductionAccount, confirmProductionPlan, disableProduction, removePhotoroomKey, runSelfTest, saveLiveTrialKey, saveOpenAIKey, savePhotoroomKey, testConnection, updateAutomation, updateLimit } from "../actions";
 import { db } from "@/lib/db";
 import { isSet } from "@/lib/env";
 import { liveState } from "@/lib/photo/live-trial";
@@ -19,7 +19,7 @@ const STATE: Record<string, { tone: "" | "ok" | "warn" | "bad" | "info"; label: 
 };
 const AUTOMATION = AUTOMATIONS.map((a) => [a.key, a.label, a.phase] as const);
 
-export default async function Settings({ searchParams }: { searchParams: Promise<{ photoroom?: string; openai?: string; live?: string; tab?: string; import_error?: string }> }) {
+export default async function Settings({ searchParams }: { searchParams: Promise<{ photoroom?: string; openai?: string; live?: string; tab?: string; import_error?: string; prod?: string }> }) {
   const imp = lastImportReport();
   const { reloadEnvValue } = await import("@/lib/secrets-store");
   reloadEnvValue("PHOTOROOM_API_KEY"); // picks up a key added to .env.local by hand, without a restart
@@ -126,6 +126,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
 
 
       {tab === "photography" && <div style={{ marginTop: 16 }}>
+        <ProductionCard msg={sp.prod} />
         <Card id="live-trial" title="Photoroom live free trial (test batches only)"
           right={live?.armed_batch_id ? <Badge tone="warn">Live processing ON for one approved batch</Badge> : <Badge tone="ok">Live processing OFF</Badge>}>
           <p className="small">A separate key for Photoroom&apos;s free live trial images (no watermark). Saving it switches nothing on. Live calls happen only inside a
@@ -259,5 +260,60 @@ async function AutoLearnCard() {
       <p className="small muted">Your profile: {Object.entries(PROFILE).map(([k, v]) => `${v > 0 ? "+" : "−"} ${label(k)}`).join(" · ")}.</p>
       {ev.weights.length > 0 && <p className="small muted">What your decisions lean towards: {ev.weights.filter(([k, v]) => Math.abs(v) >= 0.3 && !k.startsWith("state:")).slice(0, 8).map(([k, v]) => `${v > 0 ? "more" : "less"} ${label(k)}`).join(" · ") || "nothing clear yet"}.</p>}
       <p className="small muted">Your Visual Review decisions are added automatically. AutoLearn only changes the order; it never qualifies or rejects a dealership.</p>
+    </Card>);
+}
+
+async function ProductionCard({ msg }: { msg?: string }) {
+  const { reloadEnvValue } = await import("@/lib/secrets-store");
+  reloadEnvValue("PHOTOROOM_PRODUCTION_KEY");
+  const { productionPlan, productionCallsThisMonth } = await import("@/lib/photo/production");
+  const d = await db();
+  const key = isSet("PHOTOROOM_PRODUCTION_KEY");
+  const plan = await productionPlan(d);
+  const used = await productionCallsThisMonth(d);
+  const last = (await d.query<{ value: { plan: string | null; available: number | null; subscription: number | null; at: string } }>("SELECT value FROM app_settings WHERE key = 'photoroom_production_last'"))[0]?.value;
+  const st = await liveState(d);
+  return (
+    <Card id="production" title="Paid production (Photoroom Plus)" right={plan ? <Badge tone="info">ready: each batch needs your approval</Badge> : <Badge tone="ok">paid processing OFF</Badge>}>
+      <ol className="small">
+        <li>Save your paid Photoroom key here. It is stored only on this PC and never shown again.</li>
+        <li>Check the account (this reads your plan and remaining images; it uses no image).</li>
+        <li>Confirm the subscription you bought. Every paid call is compared with it: a different plan, a larger allocation (an upgrade) or too few images stops processing.</li>
+        <li>Approve each paid batch yourself. Its page shows the maximum number of calls; it can never use more, never retries and never sends a photo twice.</li>
+      </ol>
+      {msg === "saved" && <p className="small"><Badge tone="ok">Saved</Badge> Key saved on this computer. Paid processing is still off.</p>}
+      {msg === "removed" && <p className="small"><Badge>Removed</Badge> Key removed; paid processing is off.</p>}
+      {msg === "checked" && <p className="small"><Badge tone="ok">Checked</Badge> Read from Photoroom (no image used).</p>}
+      {msg === "confirmed" && <p className="small"><Badge tone="ok">Confirmed</Badge> Paid batches can now be approved one by one.</p>}
+      {msg === "off" && <p className="small"><Badge>Off</Badge> Paid processing switched off.</p>}
+      {msg && !["saved", "removed", "checked", "confirmed", "off"].includes(msg) && <p className="small"><Badge tone="bad">Problem</Badge> {msg}</p>}
+      {!key ? (
+        <form action={saveProductionKey} autoComplete="off">
+          <label className="small" htmlFor="prodkey">Paste your paid Photoroom API key (from the API dashboard of the team with the Plus plan)</label>
+          <div className="row" style={{ marginTop: 4 }}>
+            <input id="prodkey" type="password" name="key" required autoComplete="new-password" spellCheck={false} placeholder="production key" style={{ width: 280 }} />
+            <button className="primary">Save production key</button>
+          </div>
+          <p className="small muted">Saved only in .env.local on this computer; never shown, logged or uploaded to GitHub. Your sandbox key and sandbox batches stay separate.</p>
+        </form>
+      ) : (<>
+        <div className="row"><span className="small">Production key stored on this computer (hidden).</span>
+          <form action={checkProductionAccount}><button>Check account</button></form>
+          <form action={removeProductionKey}><button>Remove key</button></form></div>
+        {last && <p className="small">Last check {new Date(last.at).toLocaleString()}: plan <b>{last.plan ?? "not reported"}</b>, <b>{last.available ?? "?"}</b> of {last.subscription ?? "?"} images left.</p>}
+        {plan ? (<>
+          <p className="small"><b>Confirmed:</b> {plan.attestation} Your monthly maximum here: <b>{plan.monthly_max_calls}</b> calls ({used} used this month).
+            {st?.armed_batch_id ? <> <Badge tone="warn">a paid batch is running</Badge></> : null}</p>
+          <form action={disableProduction}><button>Switch paid processing off</button></form>
+        </>) : last?.plan ? (
+          <form action={confirmProductionPlan} className="stack">
+            <div className="row small"><label>Monthly price you pay ($) <input name="price" type="number" step="0.01" min="1" defaultValue={100} style={{ width: 90 }} /></label>
+              <label>Monthly maximum in AutoStudio (calls) <input name="monthly_max" type="number" min="1" max={last.subscription ?? 1000} defaultValue={last.subscription ?? 1000} style={{ width: 90 }} /></label></div>
+            <label className="row small"><input type="checkbox" name="bought" required /> I bought the Photoroom {last.plan} API plan with {last.subscription} images per period myself.</label>
+            <label className="row small"><input type="checkbox" name="no_auto" required /> I checked the Photoroom dashboard: no automatic upgrade, top-up or extra usage is switched on.</label>
+            <div><button className="primary">Confirm subscription</button></div>
+          </form>
+        ) : <p className="small muted">Check the account first; the confirmation uses Photoroom&apos;s own answer.</p>}
+      </>)}
     </Card>);
 }

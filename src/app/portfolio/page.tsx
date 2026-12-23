@@ -1,40 +1,55 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
-import { portfolioCandidates, portfolioItems, VEHICLE_TYPES, VIEWS } from "@/lib/portfolio";
+import { openLicence, portfolioCandidates, portfolioItems, VEHICLE_TYPES, VIEWS } from "@/lib/portfolio";
 import { SIMPLE_BACKGROUNDS } from "@/lib/jobs/photo-handlers";
-import { addPortfolioItem, removePortfolioItem } from "../business-actions";
+import { DEFAULT_BUSINESS, DEFAULT_PRICING, getSetting } from "@/lib/sales";
+import { addPortfolioGallery, addPortfolioItem, removePortfolioItem } from "../business-actions";
 import { Badge, Card, Empty, Page } from "../ui";
 
 const img = (p: string, w = 600) => `/api/files/${p}?w=${w}`;
+const bgName = (b: string | null) => (b ? SIMPLE_BACKGROUNDS[b as keyof typeof SIMPLE_BACKGROUNDS]?.name ?? b : null);
+type Item = Awaited<ReturnType<typeof portfolioItems>>[number];
 
-export default async function Portfolio({ searchParams }: { searchParams: Promise<{ type?: string; view?: string; bg?: string }> }) {
+export default async function Portfolio({ searchParams }: { searchParams: Promise<{ type?: string; view?: string; bg?: string; present?: string }> }) {
   const f = await searchParams;
   const d = await db();
+  if (f.present === "1") return <Presentation />;
   const [items, cands] = await Promise.all([portfolioItems(d, f), portfolioCandidates(d)]);
   const ready = cands.filter((c) => c.publishable);
+  const galleries = [...new Set(ready.map((c) => c.gallery).filter((g): g is string => !!g))];
   return (
-    <Page title="Portfolio" sub="Genuine before-and-after examples to show dealerships. Only approved, unwatermarked results.">
+    <Page title="Portfolio" sub="Genuine before-and-after examples to show dealerships. Only approved, unwatermarked results with publishing rights.">
+      <div className="row" style={{ marginBottom: 12 }}>
+        <Link className="btn primary" href="/portfolio?present=1" target="_blank">Open presentation for a dealer</Link>
+        {items.length > 0 && <a className="btn" href={`/api/portfolio-zip?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][])}`}>Download examples (ZIP)</a>}
+        <span className="small muted">{items.length} example{items.length === 1 ? "" : "s"} in the portfolio</span>
+      </div>
       <Card>
         <form className="filters" method="get">
-          <select name="type" defaultValue={f.type ?? ""}><option value="">All vehicle types</option>{VEHICLE_TYPES.map((t) => <option key={t} value={t}>{t.toUpperCase() === "SUV" ? "SUV" : t[0].toUpperCase() + t.slice(1)}</option>)}</select>
+          <select name="type" defaultValue={f.type ?? ""}><option value="">All vehicle types</option>{VEHICLE_TYPES.map((t) => <option key={t} value={t}>{t === "suv" ? "SUV" : t[0].toUpperCase() + t.slice(1)}</option>)}</select>
           <select name="view" defaultValue={f.view ?? ""}><option value="">Exterior and interior</option>{VIEWS.map((v) => <option key={v} value={v}>{v[0].toUpperCase() + v.slice(1)}</option>)}</select>
           <select name="bg" defaultValue={f.bg ?? ""}><option value="">All backgrounds</option>{Object.entries(SIMPLE_BACKGROUNDS).map(([k, b]) => <option key={k} value={k}>{b.name}</option>)}</select>
           <button>Show</button>
-          {items.length > 0 && <a className="btn" href={`/api/portfolio-zip?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][])}`}>Download these examples (ZIP)</a>}
         </form>
         {items.length ? (
           <div className="pgrid">{items.map((i) => (
             <figure key={i.id} className="pitem">
               <div className="pair"><img src={img(i.before)} alt="Before" loading="lazy" /><img src={img(i.after)} alt="After" loading="lazy" /></div>
-              <figcaption className="small"><b>{i.caption ?? "Example"}</b> {i.vehicle_type && <Badge>{i.vehicle_type}</Badge>} {i.view && <Badge>{i.view}</Badge>} {i.background && <Badge>{SIMPLE_BACKGROUNDS[i.background as keyof typeof SIMPLE_BACKGROUNDS]?.name ?? i.background}</Badge>}
+              <figcaption className="small"><b>{i.caption ?? i.gallery_tag?.slice(8).replace(/-/g, " ") ?? "Example"}</b> {i.vehicle_type && <Badge>{i.vehicle_type}</Badge>} {i.view && <Badge>{i.view}</Badge>} {i.background && <Badge>{bgName(i.background)}</Badge>}
                 {i.attribution && <div className="muted">{i.attribution}</div>}
                 <form action={removePortfolioItem}><input type="hidden" name="id" value={i.id} /><button className="link">Remove from portfolio</button></form></figcaption>
             </figure>))}</div>
-        ) : <Empty>No examples yet. Approve finished (non-test) results in <Link href="/studio/simple">Studio</Link>; they appear below to add here.</Empty>}
+        ) : <Empty>No examples yet. Approve finished paid (unwatermarked) results in <Link href="/studio/simple">Studio</Link>; they appear below to add here.</Empty>}
       </Card>
+      {galleries.length > 0 && <Card title="Add a complete vehicle">
+        {galleries.map((g) => (
+          <form key={g} action={addPortfolioGallery} className="row small" style={{ marginBottom: 6 }}><input type="hidden" name="gallery" value={g} />
+            <span style={{ minWidth: 260 }}>{g.slice(8).replace(/-/g, " ")} <span className="muted">({ready.filter((c) => c.gallery === g).length} approved results)</span></span>
+            <select name="vehicle_type" defaultValue="other">{VEHICLE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</select><button>Add all</button></form>))}
+      </Card>}
       <Card title={`Approved results you can add (${ready.length})`}>
         {cands.length ? (
-          <div className="pgrid">{cands.slice(0, 24).map((c) => (
+          <div className="pgrid">{cands.slice(0, 36).map((c) => (
             <figure key={c.version_id} className="pitem">
               <div className="pair"><img src={img(c.before, 400)} alt="Before" loading="lazy" /><img src={img(c.after, 400)} alt="After" loading="lazy" /></div>
               <figcaption className="small">{c.gallery?.slice(8) ?? c.name}{c.client ? ` · ${c.client}` : ""}
@@ -44,11 +59,57 @@ export default async function Portfolio({ searchParams }: { searchParams: Promis
                     <select name="vehicle_type" defaultValue="other">{VEHICLE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</select>
                     <select name="view" defaultValue={c.shot_type === "exterior" ? "exterior" : "interior"}>{VIEWS.map((v) => <option key={v} value={v}>{v}</option>)}</select>
                     <input name="caption" placeholder="Caption" style={{ width: 140 }} /><button className="primary">Add</button></form>
-                ) : <Badge tone="warn">needs permission</Badge>}
+                ) : <Badge tone="warn">no publishing rights</Badge>}
               </figcaption>
             </figure>))}</div>
         ) : <Empty>No approved, unwatermarked results yet. Sandbox (watermarked) tests are never offered here.</Empty>}
       </Card>
     </Page>
   );
+}
+
+/** Clean view for showing a dealership: no app controls, whole photos (never cropped), your contact and price. */
+async function Presentation() {
+  const d = await db();
+  const [items, biz, price] = await Promise.all([portfolioItems(d), getSetting(d, "business", DEFAULT_BUSINESS), getSetting(d, "pricing", DEFAULT_PRICING)]);
+  const exteriors = items.filter((i) => i.view === "exterior");
+  // the strongest pairs first: one per vehicle
+  const seen = new Set<string>(); const hero: Item[] = [];
+  for (const i of exteriors) { const k = i.gallery_tag ?? i.photo_id; if (!seen.has(k)) { seen.add(k); hero.push(i); } }
+  const byGallery = new Map<string, Item[]>();
+  for (const i of items) if (i.gallery_tag) byGallery.set(i.gallery_tag, [...(byGallery.get(i.gallery_tag) ?? []), i]);
+  const galleries = [...byGallery].filter(([, xs]) => new Set(xs.map((x) => x.photo_id)).size >= 4);
+  const byPhoto = new Map<string, Item[]>();
+  for (const i of exteriors) byPhoto.set(i.photo_id, [...(byPhoto.get(i.photo_id) ?? []), i]);
+  const options = [...byPhoto.values()].find((xs) => new Set(xs.map((x) => x.background)).size >= 3);
+  const credits = [...new Set(items.map((i) => i.attribution).filter((a): a is string => !!a))];
+  const one = (i: Item) => { const g = new Map(items.filter((x) => x.photo_id === i.photo_id).map((x) => [x.background, x])); return [...g.values()][0] ?? i; };
+  return (
+    <div className="present">
+      <header className="present-head">
+        <h1>{biz.business_name || "Dealership photography"}</h1>
+        <p>Studio-quality backgrounds for your inventory photos. Only the background changes: your actual vehicle, with its real paint, wheels and condition, stays exactly as photographed.</p>
+      </header>
+      {!items.length ? <p className="muted">No examples have been approved for the portfolio yet.</p> : (<>
+        <section><h2>Before and after</h2>
+          <div className="present-grid">{hero.slice(0, 6).map((i) => (
+            <figure key={i.id} className="present-pair"><div><img src={img(i.before, 1200)} alt="Before" /><span>Before</span></div><div><img src={img(one(i).after, 1200)} alt="After" /><span>After</span></div></figure>))}</div>
+        </section>
+        {options && <section><h2>Choose your background</h2>
+          <div className="present-options">{[...new Map(options.map((o) => [o.background, o])).values()].map((o) => (
+            <figure key={o.id}><img src={img(o.after, 900)} alt={bgName(o.background) ?? ""} /><figcaption>{bgName(o.background)}</figcaption></figure>))}</div>
+        </section>}
+        {galleries.slice(0, 3).map(([tag, xs]) => { const uniq = [...new Map(xs.map((x) => [x.photo_id, x])).values()]; return (
+          <section key={tag}><h2>Complete vehicle: {tag.slice(8).replace(/-/g, " ")}</h2>
+            <div className="present-gallery">{uniq.map((x) => <img key={x.id} src={img(x.after, 700)} alt={x.view ?? ""} />)}</div>
+            <p className="small muted">{uniq.filter((x) => x.view === "exterior").length} exterior views on a consistent studio background; interiors delivered as photographed.</p>
+          </section>); })}
+        <section className="present-offer"><h2>Simple pricing</h2>
+          <p><b>${price.price_per_vehicle} per vehicle</b>, up to {price.photos_included} photos. Turnaround {biz.turnaround}. Every photo is checked by a person before delivery.</p>
+          {(biz.your_name || biz.your_phone || biz.your_email) && <p>{[biz.your_name, biz.your_phone, biz.your_email].filter(Boolean).join(" · ")}</p>}
+        </section>
+        {credits.length > 0 && <footer className="small muted">Example photos: {credits.map((c) => c.replace(/\s+/g, " ")).join("; ")}. Edited versions of {[...new Set(credits.map(openLicence).filter(Boolean))].join(" / ")} photos are shared under the same licence.</footer>}
+      </>)}
+      <p className="noprint small"><Link href="/portfolio">← Back to managing the portfolio</Link></p>
+    </div>);
 }

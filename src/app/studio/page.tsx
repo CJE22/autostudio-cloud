@@ -3,9 +3,10 @@ import { db } from "@/lib/db";
 import { stats } from "@/lib/jobs/queue";
 import { isSet, photoroomIsSandbox } from "@/lib/env";
 import { freeCallsToday } from "@/lib/spend";
-import { importDealerLotLibrary, importTestPhotos, prepareBatch, prepareLiveTrialBatch, prepareSandboxTestBatch, prepareShadowStyleBatch, rescreenAll, setShadowStyle } from "./actions";
+import { importDealerLotLibrary, importTestPhotos, prepareBatch, prepareLiveTrialBatch, prepareProductionBatch, prepareSandboxTestBatch, prepareShadowStyleBatch, rescreenAll, setShadowStyle } from "./actions";
 import { ENVIRONMENTS } from "@/lib/providers/photoroom";
 import { SHADOW_STYLES } from "@/lib/providers/photoroom";
+import { SIMPLE_BACKGROUNDS } from "@/lib/jobs/photo-handlers";
 import { SelectAll } from "./select-all";
 import { SCREEN_TEXT, type Screening } from "@/lib/photo/screening";
 import { Badge, Card, Empty, Page } from "../ui";
@@ -122,6 +123,12 @@ export default async function Studio({ searchParams }: { searchParams: Promise<{
                 {!prReady && <span className="small muted">Needs the Photoroom sandbox key in Settings.</span>}
               </div>
               <p className="small muted">The next page shows exactly what would be sent. Nothing leaves this computer until you approve it there.</p>
+              <div className="row" style={{ marginTop: 8 }}>
+                <input type="hidden" name="purpose" value="portfolio_test" />
+                <select name="background" defaultValue="light_gray">{Object.entries(SIMPLE_BACKGROUNDS).map(([k, b]) => <option key={k} value={k}>{b.name}</option>)}</select>
+                <button formAction={prepareProductionBatch}>Prepare PAID production test (at most 30 calls)…</button>
+                <span className="small muted">Exteriors get one paid call each; interiors are kept unchanged. Nothing is sent until you approve.</span>
+              </div>
 
               <details style={{ marginTop: 16 }}>
                 <summary className="small"><b>Testing tools</b> (technical: comparisons, live trial, shadow styles)</summary>

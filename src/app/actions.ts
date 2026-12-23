@@ -458,3 +458,73 @@ export async function recordVisualReview(form: FormData) {
   revalidatePath("/discover"); revalidatePath("/prospects");
   redirect(`/discover/review?${new URLSearchParams({ ...(tier ? { tier } : {}), ...(maybe ? { maybe: "1" } : {}) })}`);
 }
+
+// ------------------------------------------------------------------ paid production key and subscription
+/** Your paid Photoroom key (Plus plan). Saving it switches nothing on: paid calls happen only inside a batch you
+ *  approve, after you have confirmed the subscription below. The key is stored on this PC only and never shown. */
+export async function saveProductionKey(form: FormData) {
+  const { checkLiveTrialKey, writeEnvValue } = await import("@/lib/secrets-store");
+  const raw = String(form.get("key") ?? "");
+  const c = checkLiveTrialKey(raw);
+  if (!c.ok) { await audit("photoroom_production.key.rejected", "photoroom", { reason: c.reason }); redirect(`/settings?tab=photography&prod=${encodeURIComponent(c.reason.replace("live-trial", "production"))}#production`); }
+  writeEnvValue("PHOTOROOM_PRODUCTION_KEY", raw.trim());
+  await (await db()).query("DELETE FROM app_settings WHERE key = 'photoroom_production'"); // a new key needs the subscription confirmed again
+  await audit("photoroom_production.key.saved", "photoroom");
+  revalidatePath("/settings"); redirect("/settings?tab=photography&prod=saved#production");
+}
+
+export async function removeProductionKey() {
+  const { writeEnvValue } = await import("@/lib/secrets-store");
+  const { disarm } = await import("@/lib/photo/live-trial");
+  const d = await db();
+  writeEnvValue("PHOTOROOM_PRODUCTION_KEY", "");
+  await d.query("DELETE FROM app_settings WHERE key = 'photoroom_production'");
+  await d.query("UPDATE photo_batches SET status = 'stopped', finished_at = now(), stop_reason = 'Production key removed' WHERE mode = 'production' AND status IN ('approved', 'running')");
+  await disarm(d, "Production key removed");
+  await audit("photoroom_production.key.removed", "photoroom");
+  revalidatePath("/settings"); redirect("/settings?tab=photography&prod=removed#production");
+}
+
+/** Reads your plan and remaining images from Photoroom (uses no image, sends no photo). */
+export async function checkProductionAccount() {
+  const { getAccount } = await import("@/lib/providers/photoroom-live");
+  const { accountFields } = await import("@/lib/photo/production");
+  let msg: string;
+  try {
+    const a = await getAccount(fetch, "production");
+    await (await db()).query("INSERT INTO app_settings (key, value) VALUES ('photoroom_production_last', $1) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()",
+      [JSON.stringify({ plan: a.plan, available: a.available, subscription: a.subscription, fields: accountFields(a), at: new Date().toISOString() })]);
+    msg = "checked";
+  } catch (e) { msg = e instanceof Error ? e.message : String(e); }
+  await audit("photoroom_production.account_checked", "photoroom", { result: msg });
+  revalidatePath("/settings"); redirect(`/settings?tab=photography&prod=${encodeURIComponent(msg)}#production`);
+}
+
+/** Your confirmation of the subscription you bought. Paid batches compare Photoroom's answer with it before every call. */
+export async function confirmProductionPlan(form: FormData) {
+  const { getAccount } = await import("@/lib/providers/photoroom-live");
+  const { accountFields } = await import("@/lib/photo/production");
+  const back = (m: string): never => redirect(`/settings?tab=photography&prod=${encodeURIComponent(m)}#production`);
+  if (form.get("bought") !== "on" || form.get("no_auto") !== "on") back("Tick both confirmation boxes.");
+  const price = Number(form.get("price")), max = Math.floor(Number(form.get("monthly_max")));
+  if (!(price > 0 && price <= 1000)) back("Enter the monthly price you pay (in dollars).");
+  let a; try { a = await getAccount(fetch, "production"); } catch (e) { back(`Could not check your Photoroom account: ${e instanceof Error ? e.message : String(e)}`); }
+  if (!a!.plan || !a!.subscription) back("Photoroom did not report a plan and image allocation for this key. Check the key and the dashboard.");
+  if (!(max > 0 && max <= a!.subscription!)) back(`Your monthly maximum must be between 1 and your subscription's ${a!.subscription} images.`);
+  const v = { plan: a!.plan, subscription: a!.subscription, fields: accountFields(a!), monthly_price_usd: price, monthly_max_calls: max, confirmed_at: new Date().toISOString(),
+    attestation: `Confirmed: bought the Photoroom ${a!.plan} API plan (${a!.subscription} images per period, $${price}/month); no automatic upgrade or top-up enabled.` };
+  await (await db()).query("INSERT INTO app_settings (key, value) VALUES ('photoroom_production', $1) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()", [JSON.stringify(v)]);
+  await audit("photoroom_production.plan_confirmed", "photoroom", v);
+  revalidatePath("/settings"); back("confirmed");
+}
+
+/** Turns paid processing off (the key stays; confirm again to turn it back on). */
+export async function disableProduction() {
+  const { disarm } = await import("@/lib/photo/live-trial");
+  const d = await db();
+  await d.query("DELETE FROM app_settings WHERE key = 'photoroom_production'");
+  await d.query("UPDATE photo_batches SET status = 'stopped', finished_at = now(), stop_reason = 'Paid processing switched off' WHERE mode = 'production' AND status IN ('approved', 'running')");
+  await disarm(d, "Paid processing switched off");
+  await audit("photoroom_production.disabled", "photoroom");
+  revalidatePath("/settings"); redirect("/settings?tab=photography&prod=off#production");
+}

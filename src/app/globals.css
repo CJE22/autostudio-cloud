@@ -92,3 +92,21 @@ button.link { border: 0; background: none; padding: 0; color: var(--muted); text
 @media (max-width: 800px) { .vr-photos { grid-template-columns: repeat(2, 1fr); } }
 .vr-class { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 14px; }
 .vr-class:has(input:checked) { border-color: #3b4fd6; background: #eef2ff; }
+/* portfolio presentation for dealers: no app chrome, whole photos (never cropped) */
+body:has(.present) .side { display: none; }
+body:has(.present) .shell { display: block; }
+.present { max-width: 1200px; margin: 0 auto; padding: 24px 20px 40px; }
+.present-head h1 { font-size: 30px; margin: 0 0 6px; }
+.present-head p { font-size: 16px; color: #475467; max-width: 760px; }
+.present section { margin-top: 32px; }
+.present h2 { font-size: 20px; margin: 0 0 12px; text-transform: capitalize; }
+.present-grid { display: grid; grid-template-columns: 1fr; gap: 18px; }
+.present-pair { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.present-pair div { position: relative; background: #f2f4f7; border-radius: 8px; overflow: hidden; }
+.present-pair img, .present-options img, .present-gallery img { width: 100%; aspect-ratio: 4/3; object-fit: contain; display: block; background: #f2f4f7; }
+.present-pair span { position: absolute; left: 10px; top: 10px; background: rgba(16,24,40,.75); color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 6px; }
+.present-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.present-options figure { margin: 0; } .present-options figcaption { font-size: 13px; color: #475467; margin-top: 4px; }
+.present-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.present-offer { background: #f9fafb; border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+.present footer { margin-top: 28px; }

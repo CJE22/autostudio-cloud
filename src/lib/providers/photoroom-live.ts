@@ -20,20 +20,21 @@ export class LiveTrialError extends Error {
   constructor(message: string, public status?: number) { super(message); this.name = "LiveTrialError"; }
 }
 
-function liveKey(): string {
-  const k = secret("PHOTOROOM_LIVE_TRIAL_KEY");
-  if (!k) throw new LiveTrialError("No live-trial key is saved.");
-  if (k.startsWith("sandbox_")) throw new LiveTrialError("The live-trial setting holds a sandbox key.");
+export type LiveMode = "trial" | "production";
+function liveKey(mode: LiveMode = "trial"): string {
+  const k = secret(mode === "production" ? "PHOTOROOM_PRODUCTION_KEY" : "PHOTOROOM_LIVE_TRIAL_KEY");
+  if (!k) throw new LiveTrialError(mode === "production" ? "No paid production key is saved." : "No live-trial key is saved.");
+  if (k.startsWith("sandbox_")) throw new LiveTrialError(`The ${mode === "production" ? "production" : "live-trial"} setting holds a sandbox key.`);
   return k;
 }
 
 export interface TrialAccount { plan: string | null; available: number | null; subscription: number | null; raw: Record<string, unknown>; unexpected?: string[] }
 
 /** Reads the account's image balance and plan. Processes no image and uses no credit. */
-export async function getAccount(f: typeof fetch): Promise<TrialAccount> {
+export async function getAccount(f: typeof fetch, mode: LiveMode = "trial"): Promise<TrialAccount> {
   let res: Response;
   try {
-    res = await f(accountUrl(), { headers: { "x-api-key": liveKey() }, signal: AbortSignal.timeout(30_000) });
+    res = await f(accountUrl(), { headers: { "x-api-key": liveKey(mode) }, signal: AbortSignal.timeout(30_000) });
   } catch (e) {
     throw new LiveTrialError(`Could not reach Photoroom: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -98,14 +99,14 @@ export function assertAllowedRequest(r: Pick<LiveEditRequest, "fields" | "header
 }
 
 /** One live call, sent exactly once. Any failure is final (the caller stops the batch). */
-export async function liveEdit(f: typeof fetch, r: LiveEditRequest): Promise<{ png: Buffer; headers: Record<string, string> }> {
+export async function liveEdit(f: typeof fetch, r: LiveEditRequest, mode: LiveMode = "trial"): Promise<{ png: Buffer; headers: Record<string, string> }> {
   assertAllowedRequest(r);
   const form = new FormData();
   form.append("imageFile", new Blob([new Uint8Array(r.image)]), r.filename);
   for (const [k, v] of Object.entries(r.fields)) form.append(k, v);
   let res: Response;
   try {
-    res = await f(editUrl(), { method: "POST", headers: { "x-api-key": liveKey(), ...r.headers }, body: form, signal: AbortSignal.timeout(240_000) });
+    res = await f(editUrl(), { method: "POST", headers: { "x-api-key": liveKey(mode), ...r.headers }, body: form, signal: AbortSignal.timeout(240_000) });
   } catch (e) {
     throw new LiveTrialError(`No answer from Photoroom (${e instanceof Error ? e.message : String(e)}). Not retried: the call may or may not have used a credit.`);
   }

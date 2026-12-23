@@ -35,8 +35,9 @@ function wrapPhotoroom(e: unknown): never {
 
 const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.live_trial": (ctx) => runLiveTrial(ctx),
-  "photo.native_compose": async ({ db, job }) => { const { batchId, photoId, padId } = job.payload as { batchId: string; photoId: string; padId: string };
-    return runNativeCompose(db, photoId, padId, (batchId ? await nativeBackground(db, batchId) : null) ?? "light_gray"); },
+  "photo.native_compose": async ({ db, job }) => { const { batchId, photoId, padId, background } = job.payload as { batchId: string; photoId: string; padId: string; background?: string };
+    return runNativeCompose(db, photoId, padId, background ?? (batchId ? await nativeBackground(db, batchId) : null) ?? "light_gray"); },
+  "photo.production": async (ctx) => (await import("@/lib/photo/production")).runProduction(ctx),
   "photo.live_analysis": async (ctx) => {
     const r = await runLiveAnalysis(ctx);
     // the primary independent inspector (RF-DETR-Seg, local, about 2 s) checks every new exterior studio result;
