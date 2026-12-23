@@ -68,8 +68,10 @@ export const HANDLERS: Record<string, Handler> = {
   /** Website check of one dealership (robots.txt and terms first). Only runs when website checks are switched on. */
   async "research.check_site"({ db, job, fetch: f }) {
     const { verifyDealer } = await import("@/lib/research");
-    const { jobAuthorized } = await import("@/lib/research/control");
+    const { jobAuthorized, takeDailySlot } = await import("@/lib/research/control");
     const why = await jobAuthorized(db, "research.check_site", job.payload); if (why) return { skipped: why };
+    const { researchSettings } = await import("@/lib/research");
+    if (!(await takeDailySlot(db, (await researchSettings(db)).sites_per_day))) return { skipped: "today's website-check cap is used up" };
     const { localConvertedModel } = await import("@/lib/photo/independent");
     return verifyDealer(db, String(job.payload.id), f, { modelPath: localConvertedModel(), batch: job.payload.batch ? String(job.payload.batch) : undefined });
   },

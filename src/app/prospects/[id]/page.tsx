@@ -25,6 +25,8 @@ export default async function Prospect({ params, searchParams }: { params: Promi
   const cautions = (x.recommendation as { cautions?: string[] })?.cautions ?? [];
   const facts = problemFacts(dealer);
   const phones = ((x.phones as Array<{ number: string; label: string | null; source_url: string | null }>) ?? []).filter((v, i, a) => a.findIndex((w) => w.number === v.number) === i);
+  const invHistory = await d.query<{ count: number | null; method: string; at: string }>("SELECT count, method, observed_at::text at FROM inventory_history WHERE dealership_id = $1 ORDER BY observed_at, id", [id]);
+  const invFlag = x.inventory_flag as { status: string; note: string } | null;
   const inv = inventoryKind(x.inventory_size as number | null, x.inventory_source as string | null);
   const acc = ACCESS_LABELS[(x.access_status as string) ?? "unknown"] ?? ACCESS_LABELS.unknown;
   const sources = (x.sources as string[]) ?? [];
@@ -57,7 +59,9 @@ export default async function Prospect({ params, searchParams }: { params: Promi
           <p className="small">{x.website ? <a href={String(x.website)} target="_blank" rel="noreferrer noopener">{String(x.website)}</a> : <span className="muted">No website recorded</span>}</p>
           {x.address ? <p className="small">{String(x.address)}{x.zip ? `, ${x.zip}` : ""}</p> : null}
           <p className="small">Inventory: {inv === "counted" ? <>{String(x.inventory_size)} vehicles <Badge tone="info">counted on website</Badge></> : inv === "estimate" ? <>about {String(x.inventory_size)} <Badge>estimate</Badge></> : <span className="muted">unknown</span>}
-            {p.listingCount ? <span className="muted"> · {p.listingCount} listings recorded</span> : null}</p>
+            {p.listingCount ? <span className="muted"> · {p.listingCount} listings recorded</span> : null}
+            {invFlag && <> <Badge tone={invFlag.status === "uncertain" ? "warn" : invFlag.status === "confirmed" ? "ok" : "info"}>{invFlag.status === "uncertain" ? "large change: uncertain" : invFlag.status === "confirmed" ? "change confirmed" : "large change"}</Badge><span className="muted"> {invFlag.note}</span></>}</p>
+          {invHistory.length > 1 && <p className="small muted">Earlier counts: {invHistory.slice(0, -1).map((h) => `${h.count ?? "?"} (${h.method}, ${new Date(h.at).toLocaleDateString()})`).join(" → ")}</p>}
           <p className="small">Original photo size: {pa?.photo_source?.best_width ? `${pa.photo_source.best_width} px (measured)` : <span className="muted">unknown</span>}</p>
           <p className="small"><Badge tone={acc.tone}>{acc.label}</Badge></p>
           <p className="small muted">Information from {x.researched_at ? new Date(String(x.researched_at)).toLocaleDateString() : "an unknown date"} · evidence score {x.score != null ? String(x.score) : "none"}</p>

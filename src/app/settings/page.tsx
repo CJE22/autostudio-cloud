@@ -63,7 +63,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <div><button className="primary">Save business preferences</button></div>
         </form>
       </Card>}
-      {tab === "research" && <ResearchCard r={research} runs={runs} />}
+      {tab === "research" && <><ResearchCard r={research} runs={runs} /><AutoLearnCard /></>}
       {tab === "permissions" && <Card title="Permissions recorded">
         {perms.length ? <table><thead><tr><th>Dealership</th><th>Permission</th><th>Status</th><th>Based on</th><th>Recorded</th></tr></thead><tbody>{perms.map((p) => (
           <tr key={p.id}><td><a href={`/prospects/${p.dealership_id}`}>{p.name}</a></td><td>{p.scope.replace(/_/g, " ")}</td><td>{p.granted ? <Badge tone="ok">granted</Badge> : <Badge tone="bad">refused</Badge>}</td><td className="small">{p.evidence}</td><td className="small">{new Date(p.recorded_at).toLocaleDateString()}</td></tr>))}</tbody></table>
@@ -238,4 +238,26 @@ function ResearchCard({ r, runs }: { r: ResearchSettings; runs: Array<{ region: 
       {runs.length > 0 && <><h3>Recent searches</h3><ul className="small plain">{runs.map((x, i) => <li key={i}>{new Date(x.created_at).toLocaleDateString()} · {x.region} · {x.status}{x.added ? ` · ${x.added} added` : ""}</li>)}</ul></>}
     </Card>
   );
+}
+
+async function AutoLearnCard() {
+  const { evaluate, PROFILE, PROFILE_LABELS } = await import("@/lib/autolearn");
+  const ev = await evaluate(await db());
+  const pct = (a: { auc: number; low: number; high: number } | null) => (a ? `${Math.round(a.auc * 100)}% (${Math.round(a.low * 100)}–${Math.round(a.high * 100)}%)` : "—");
+  const label = (k: string) => PROFILE_LABELS[k] ?? k.replace(/^tag:/, "").replace(/_/g, " ");
+  return (
+    <Card title="AutoLearn: does it put the right dealerships first?" id="autolearn">
+      <p className="small"><b>{ev.verdict}</b></p>
+      <p className="small muted">Tested on {ev.n} dealerships you decided on ({ev.saved} saved or liked, {ev.rejected} rejected or passed). Each one is scored using only your other decisions (leave-one-out). The figure is how often a saved dealership ranks above a rejected one: 50% is chance, 100% perfect; the range is a 95% interval.</p>
+      <table className="list small"><tbody>
+        <tr><td>Your stated profile alone</td><td>{pct(ev.profile)}</td></tr>
+        <tr><td>Learned from your decisions alone</td><td>{pct(ev.learned)}</td></tr>
+        <tr><td>Profile + learned</td><td>{pct(ev.combined)}</td></tr>
+        <tr><td className="muted">For comparison: the evidence score</td><td className="muted">{pct(ev.evidence)}</td></tr>
+        {ev.topHalf != null && <tr><td>Saved, among the top half by profile + learned</td><td>{Math.round(ev.topHalf * 100)}% vs {Math.round((ev.bottomHalf ?? 0) * 100)}% in the bottom half</td></tr>}
+      </tbody></table>
+      <p className="small muted">Your profile: {Object.entries(PROFILE).map(([k, v]) => `${v > 0 ? "+" : "−"} ${label(k)}`).join(" · ")}.</p>
+      {ev.weights.length > 0 && <p className="small muted">What your decisions lean towards: {ev.weights.filter(([k, v]) => Math.abs(v) >= 0.3 && !k.startsWith("state:")).slice(0, 8).map(([k, v]) => `${v > 0 ? "more" : "less"} ${label(k)}`).join(" · ") || "nothing clear yet"}.</p>}
+      <p className="small muted">Your Visual Review decisions are added automatically. AutoLearn only changes the order; it never qualifies or rejects a dealership.</p>
+    </Card>);
 }

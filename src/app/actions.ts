@@ -439,6 +439,10 @@ export async function recordVisualReview(form: FormData) {
     const inv = x.inventory_size == null ? null : x.inventory_size < 20 ? "<20" : x.inventory_size < 40 ? "20-39" : x.inventory_size <= 100 ? "40-100" : x.inventory_size <= 150 ? "101-150" : ">150";
     const features = [inv && `inv:${inv}`, photoClass && `bg:${photoClass}`, x.best && `res:${x.best >= 1000 ? "large" : x.best >= 700 ? "standard" : "small"}`, x.state && `state:${x.state}`, ...(x.tags ?? []).map((g) => `tag:${g}`)].filter(Boolean);
     await t.query("INSERT INTO dealer_feedback (dealership_id, action, features, note) VALUES ($1, $2, $3, 'visual review')", [id, `review_${decision}`, JSON.stringify(features)]);
+    if (decision === "maybe") { // a dealership you passed on earlier and now reconsider goes back to the open list
+      const back = await t.query("UPDATE dealerships SET stage = 'discovered', updated_at = now() WHERE id = $1 AND stage = 'rejected' RETURNING id", [id]);
+      if (back.length) await t.query("INSERT INTO dealership_decisions (dealership_id, decision, reason) VALUES ($1, 'restored', 'visual review: reconsider after new information')", [id]);
+    }
     if (decision === "pass") {
       await t.query("UPDATE dealerships SET stage = 'rejected', updated_at = now() WHERE id = $1 AND stage IN ('discovered', 'qualified')", [id]);
       await t.query("INSERT INTO dealership_decisions (dealership_id, decision, reason) VALUES ($1, 'rejected', $2)", [id, `visual review${photoClass ? `: ${photoClass}` : ""}`]);

@@ -91,9 +91,19 @@ export async function discoverRegion(db: Db, region: string, f: Http = fetch, li
 }
 
 // ------------------------------------------------------------------ website check of one dealership
+/** A significant change (below 60% or above 167% of the earlier figure, at least 10 vehicles apart) is flagged:
+ *  a total stated on the dealer's own inventory page is likely current; anything else stays uncertain. */
+export function inventoryFlag(prev: number | null, next: number, method: string) {
+  if (!prev || Math.abs(next - prev) < 10 || (next >= prev * 0.6 && next <= prev * 1.67)) return null;
+  const stated = /stated/.test(method);
+  return { status: stated ? "stated" : "uncertain", from: prev, to: next, at: new Date().toISOString(),
+    note: stated ? "The dealer's own inventory page states this total. Not yet confirmed by hand." : "Uncertain: the reading may be incomplete. Check by hand." };
+}
+
 const SNAP = `SELECT name, website, phone, phone_verified, email, inventory_size, inventory_source, access_status, score, stage,
   (photo_assessment->>'cluttered_fraction')::float cluttered, (photo_assessment->>'studio_fraction')::float studio, (photo_assessment->>'vehicles_analyzed')::int analyzed,
-  (photo_assessment->'photo_source'->>'best_width')::int best_width, photo_assessment->'measured_tags' tags, photo_assessment->>'clutter_method' method
+  (photo_assessment->'photo_source'->>'best_width')::int best_width, (photo_assessment->'photo_source'->>'photos')::int photos_measured,
+  photo_assessment->'photo_source'->>'measured_at' measured_at, photo_assessment->'measured_tags' tags, photo_assessment->>'clutter_method' method
   FROM dealerships WHERE id = $1`;
 
 /** Website check with a verification record: what was known before, what the website shows now, what changed, time taken. */
@@ -193,6 +203,12 @@ export async function checkSite(db: Db, id: string, f: Http = fetch, opts: { mod
       [id, policy.policy, JSON.stringify(policy), policy.platform ?? null, JSON.stringify(allPhones), best ? fmtPhone(best) : null, phoneVerified, email,
        JSON.stringify(contacts.emails), inv, invSource, assessment ? JSON.stringify(assessment) : null, JSON.stringify(sources), sc.score,
        JSON.stringify({ reasons: sc.reasons.filter((r) => r.points > 0).map((r) => r.reason), cautions: sc.reasons.filter((r) => r.points < 0).map((r) => r.reason), source: "AutoStudio website check" }), sc.qualified]);
+    if (inv != null && inv !== d.inventory_size) {
+      const method = /number stated/.test(invSource ?? "") ? "stated on the dealer's inventory page" : "vehicles on the first inventory page (may be more)";
+      await t.query("INSERT INTO inventory_history (dealership_id, count, source, method) VALUES ($1, $2, $3, $4)", [id, inv, invSource, method]);
+      const flag = inventoryFlag(d.inventory_size, inv, method);
+      if (flag) await t.query("UPDATE dealerships SET inventory_flag = $2 WHERE id = $1", [id, JSON.stringify(flag)]);
+    }
     for (const l of listings) {
       const ex = await t.query("SELECT 1 FROM dealer_listings WHERE dealership_id = $1 AND listing_url = $2", [id, l.url]);
       if (!ex.length) await t.query("INSERT INTO dealer_listings (dealership_id, listing_url, title, photo_urls, photo_count) VALUES ($1, $2, $3, $4, $5)", [id, l.url, l.title, JSON.stringify(l.photos), l.photos.length]);
@@ -210,7 +226,8 @@ async function dailyCount(db: Db, kind: string): Promise<number> {
 /** Today's website checks against the daily cap, for the screens. The day resets at midnight UTC. */
 export async function verificationToday(db: Db) {
   const s = await researchSettings(db);
-  const today = await dailyCount(db, "research.check_site");
+  const { slotsUsed } = await import("./control");
+  const today = Math.max(await dailyCount(db, "research.check_site"), await slotsUsed(db));
   const reset = new Date(); reset.setUTCHours(24, 0, 0, 0);
   return { today, cap: s.sites_per_day, left: Math.max(0, s.sites_per_day - today), resetsAt: reset.toISOString() };
 }

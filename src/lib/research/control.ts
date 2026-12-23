@@ -59,6 +59,24 @@ export async function queueCheck(db: Db, id: string, o: { batch?: string; priori
   return "queued";
 }
 
+/** Takes one of today's website-check slots (UTC day) in a single atomic statement, so no number of concurrent
+ *  workers can run more checks than the daily cap. Returns false when today's cap is used up. */
+export async function takeDailySlot(db: Db, cap: number, day = new Date().toISOString().slice(0, 10)): Promise<boolean> {
+  if (!(cap > 0)) return false;
+  const r = await db.query(
+    `INSERT INTO app_settings (key, value) VALUES ('research_day', jsonb_build_object('day', $1::text, 'n', 1))
+     ON CONFLICT (key) DO UPDATE SET updated_at = now(), value = CASE WHEN app_settings.value->>'day' = $1::text
+         THEN jsonb_build_object('day', $1::text, 'n', (app_settings.value->>'n')::int + 1) ELSE jsonb_build_object('day', $1::text, 'n', 1) END
+     WHERE app_settings.value->>'day' IS DISTINCT FROM $1::text OR (app_settings.value->>'n')::int < $2::int
+     RETURNING value`, [day, cap]);
+  return r.length > 0;
+}
+
+export async function slotsUsed(db: Db, day = new Date().toISOString().slice(0, 10)): Promise<number> {
+  const r = await db.query<{ value: { day?: string; n?: number } }>("SELECT value FROM app_settings WHERE key = 'research_day'");
+  return r[0]?.value?.day === day ? Number(r[0].value.n ?? 0) : 0;
+}
+
 /** Only the holder of the scheduler lease may queue automatic research. Returns true when `holder` holds it. */
 export async function holdLease(db: Db, holder: string, now = Date.now()): Promise<boolean> {
   const until = new Date(now + LEASE_MS).toISOString();

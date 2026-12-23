@@ -65,37 +65,30 @@ export const PIPELINE: Array<[string, string]> = [
   ["proposal_sent", "Proposal sent"], ["follow_up", "Follow-up needed"], ["converted", "Converted to client"], ["not_interested", "Not interested"],
 ];
 
-/** Learned preferences: +1 for every feature of a dealership or photo you liked or saved, -1 for dislikes and rejections. */
+/** What "Best match for me" uses: your stated profile, plus what AutoLearn counted from your decisions, but only
+ *  when its leave-one-out test shows it measurably improves the order (see lib/autolearn.ts). */
 export async function preferenceWeights(db: Db): Promise<Map<string, number>> {
-  const rows = await db.query<{ action: string; features: string[] }>("SELECT action, features FROM dealer_feedback");
-  const dec = await db.query<{ decision: string; tags: string[] | null; inv: number | null }>(
-    `SELECT d.decision, ARRAY(SELECT jsonb_array_elements_text(COALESCE(x.photo_assessment->'measured_tags', '[]'))) tags, x.inventory_size inv
-     FROM dealership_decisions d JOIN dealerships x ON x.id = d.dealership_id WHERE d.reason IS NULL OR d.reason NOT LIKE 'original AutoStudio%'`);
-  const w = new Map<string, number>();
-  const add = (f: string, v: number) => w.set(f, (w.get(f) ?? 0) + v);
-  const sign = (a: string) => (/^(photo_|review_)?(like|more_like|save)$/.test(a) ? 1 : /^(photo_|review_)?(dislike|not_interested|unsave|pass)$/.test(a) ? -1 : 0);
-  for (const r of rows) { const v = sign(r.action); if (v) for (const f of r.features ?? []) add(f, v); }
-  for (const r of dec) {
-    const v = r.decision === "saved" ? 1 : r.decision === "rejected" ? -1 : 0;
-    if (!v) continue;
-    for (const t of r.tags ?? []) add(`tag:${t}`, v);
-    if (r.inv != null) for (const [k, [a, b]] of Object.entries(INVENTORY_BUCKETS)) if (r.inv >= a && r.inv <= b) add(`inv:${k}`, v);
-  }
+  const { PROFILE, evaluate } = await import("@/lib/autolearn");
+  const w = new Map(Object.entries(PROFILE));
+  const ev = await evaluate(db);
+  if (ev.mode === "combined") for (const [k, v] of ev.weights) w.set(k, (w.get(k) ?? 0) + v);
   return w;
 }
 
 /** SQL expression scoring how well each dealership matches the learned preferences (shown separately from the evidence score). */
 function matchSql(w: Map<string, number>, params: unknown[]): string {
   const parts: string[] = [];
-  for (const [f, v] of w) {
+  for (const [f, raw] of w) {
+    const v = Math.round(Math.max(-3, Math.min(3, raw)) * 10) / 10;
     if (!v) continue;
+    if (f === "bg:clean_measured") { parts.push(`CASE WHEN (x.photo_assessment->>'studio_fraction')::float >= 0.8 OR (x.photo_assessment->>'cluttered_fraction')::float < 0.25 THEN ${v} ELSE 0 END`); continue; }
     const [kind, val] = [f.slice(0, f.indexOf(":")), f.slice(f.indexOf(":") + 1)];
-    if (kind === "tag") { params.push(val); parts.push(`CASE WHEN COALESCE(x.photo_assessment->'measured_tags', '[]') ? $${params.length} THEN ${Math.sign(v) * Math.min(3, Math.abs(v))} ELSE 0 END`); }
-    else if (kind === "inv" && INVENTORY_BUCKETS[val]) { const [a, b] = INVENTORY_BUCKETS[val]; parts.push(`CASE WHEN x.inventory_size BETWEEN ${a} AND ${b} THEN ${Math.sign(v) * Math.min(3, Math.abs(v))} ELSE 0 END`); }
-    else if (f === "contact:verified") parts.push(`CASE WHEN x.phone_verified THEN ${Math.sign(v)} ELSE 0 END`);
+    if (kind === "tag") { params.push(val); parts.push(`CASE WHEN COALESCE(x.photo_assessment->'measured_tags', '[]') ? $${params.length} THEN ${v} ELSE 0 END`); }
+    else if (kind === "inv" && INVENTORY_BUCKETS[val]) { const [a, b] = INVENTORY_BUCKETS[val]; parts.push(`CASE WHEN x.inventory_size BETWEEN ${a} AND ${b} THEN ${v} ELSE 0 END`); }
+    else if (f === "contact:verified") parts.push(`CASE WHEN x.phone_verified THEN ${v} ELSE 0 END`);
     else if (kind === "res") { const w = "(x.photo_assessment->'photo_source'->>'best_width')::int"; const cond = val === "large" ? `${w} >= 1000` : val === "standard" ? `${w} BETWEEN 700 AND 999` : val === "small" ? `${w} < 700` : null;
-      if (cond) parts.push(`CASE WHEN ${cond} THEN ${Math.sign(v) * Math.min(3, Math.abs(v))} ELSE 0 END`); }
-    else if (kind === "state" && /^[A-Z]{2}$/.test(val)) parts.push(`CASE WHEN upper(x.state) = '${val}' THEN ${Math.sign(v) * Math.min(2, Math.abs(v))} ELSE 0 END`);
+      if (cond) parts.push(`CASE WHEN ${cond} THEN ${v} ELSE 0 END`); }
+    else if (kind === "state" && /^[A-Z]{2}$/.test(val)) parts.push(`CASE WHEN upper(x.state) = '${val}' THEN ${Math.max(-2, Math.min(2, v))} ELSE 0 END`);
   }
   return parts.length ? `(${parts.join(" + ")})` : "0";
 }
@@ -131,7 +124,7 @@ export async function discoverList(db: Db, f: DiscoverFilters) {
   const filterParams = [...params];
   const match = matchSql(weights, params);
   const notCar = "(CASE WHEN x.name ~* '(motorcycle|powersport|harley|camper|\\mrv\\M|marine|boat|trailer|golf cart)' THEN 1 ELSE 0 END)";
-  const order = f.sort === "match" ? `${notCar}, (${match}) * 8 + COALESCE(x.score, 0) DESC, x.score DESC NULLS LAST` : f.sort === "newest" ? "x.created_at DESC" : f.sort === "inventory" ? "x.inventory_size DESC NULLS LAST" : `CASE ${TIER_SQL} WHEN 'strong' THEN 0 WHEN 'potential' THEN 1 WHEN 'awaiting' THEN 2 ELSE 3 END, x.score DESC NULLS LAST, x.updated_at DESC`;
+  const order = f.sort === "match" ? `${notCar}, (${match}) DESC, x.score DESC NULLS LAST, x.score DESC NULLS LAST` : f.sort === "newest" ? "x.created_at DESC" : f.sort === "inventory" ? "x.inventory_size DESC NULLS LAST" : `CASE ${TIER_SQL} WHEN 'strong' THEN 0 WHEN 'potential' THEN 1 WHEN 'awaiting' THEN 2 ELSE 3 END, x.score DESC NULLS LAST, x.updated_at DESC`;
   const page = Math.max(1, Number(f.page) || 1);
   const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const [rows, total, states] = await Promise.all([

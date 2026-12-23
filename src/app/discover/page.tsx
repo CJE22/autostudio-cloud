@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { ACCESS_LABELS, discoverList, inventoryKind, TAG_LABELS, TIERS, tierWhy, type DiscoverFilters, type DiscoverRow } from "@/lib/discover";
 import { addDealershipManually, decideDealership, startVerificationPlan, stopResearch } from "../actions";
 import { researchSettings, verificationToday } from "@/lib/research";
+import { evaluate } from "@/lib/autolearn";
 import { Badge, Card, Empty, Page } from "../ui";
 
 const FEATURE_LABELS: Record<string, string> = { "contact:verified": "verified phone numbers", "transformation:high": "big before/after potential", "bg:outdoor": "outdoor lots",
@@ -24,6 +25,7 @@ export default async function Discover({ searchParams }: { searchParams: Promise
   const { rows, tierCounts, total, page, pages, states, liked } = await discoverList(d, f);
   const rs = await researchSettings(d);
   const vt = await verificationToday(d);
+  const learn = await evaluate(d);
   const stages = Object.fromEntries((await d.query<{ k: string; n: number }>(
     `SELECT CASE WHEN stage IN ('discovered', 'qualified') THEN 'open' WHEN stage = 'rejected' THEN 'passed' WHEN stage IN ('lost') THEN 'not_interested'
        WHEN stage = 'client' THEN 'client' ELSE 'saved' END k, count(*)::int n FROM dealerships WHERE NOT is_test GROUP BY 1`)).map((r) => [r.k, Number(r.n)])) as Record<string, number>;
@@ -58,7 +60,7 @@ export default async function Discover({ searchParams }: { searchParams: Promise
           <select name="sort" defaultValue={f.sort ?? ""}><option value="">Best opportunities first</option><option value="match">Best match for me</option><option value="inventory">Largest inventory</option><option value="newest">Newest</option></select>
           <button className="primary">Apply</button> <Link href="/discover" className="small">Clear</Link>
         </form>
-        {liked.length > 0 && <p className="small muted">Your preferences (learned from your likes, saves and rejections): {liked.map(featureLabel).filter(Boolean).join(", ")}. Shown as &ldquo;fits your preferences&rdquo; and used by &ldquo;Best match for me&rdquo;. The opportunity tiers use measured facts only.</p>}
+        <p className="small muted">&ldquo;Best match for me&rdquo; and the Visual Review order use your profile: busy or inconsistent backgrounds, large original photos, 20–150 vehicles, confirmed phone. {learn.verdict} <Link href="/settings?tab=research#autolearn">Details</Link>. The opportunity tiers use measured facts only.</p>
         <p className="small muted">{total.toLocaleString()} dealerships · page {page} of {pages}</p>
         {rows.length ? (
           <div className="dlist">{rows.map((r) => {
@@ -69,7 +71,7 @@ export default async function Discover({ searchParams }: { searchParams: Promise
                 <div className="dhead">
                   <div>
                     <Link href={`/prospects/${r.id}`} className="dname">{r.name}</Link> <Badge tone={r.tier === "strong" ? "ok" : r.tier === "potential" ? "info" : r.tier === "low" ? "" : "warn"}>{tierLabel[r.tier]}</Badge>
-                    {r.match >= 3 && <> <Badge tone="info">fits your preferences</Badge></>}{r.match <= -2 && <> <Badge>unlike what you usually save</Badge></>}
+                    {r.match >= 6 && <> <Badge tone="info">fits your profile</Badge></>}{r.match <= -2 && <> <Badge>unlike what you look for</Badge></>}
                     <div className="small muted">{[r.city, r.state].filter(Boolean).join(", ") || "Location unknown"}
                       {r.website && <> · <a href={r.website} target="_blank" rel="noreferrer noopener">{r.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}</a></>}
                       {r.phone && <> · {r.phone} {r.phone_verified ? <Badge tone="ok">verified</Badge> : <Badge>unverified</Badge>}</>}</div>
