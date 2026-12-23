@@ -44,6 +44,6 @@ export async function reviewQueue(db: Db, o: { tier?: string; maybe?: boolean } 
   const photos = d ? (await db.query<{ url: string; listing_url: string | null; title: string | null }>(
     `SELECT photo_urls->>0 url, listing_url, title FROM dealer_listings WHERE dealership_id = $1 AND jsonb_array_length(photo_urls) > 0 ORDER BY found_at DESC LIMIT 6`, [d.id])) : [];
   const timing = await db.query<{ n: number; med: number | null }>(
-    "SELECT count(*)::int n, percentile_cont(0.5) WITHIN GROUP (ORDER BY ms)::int med FROM (SELECT ms FROM visual_reviews WHERE ms IS NOT NULL ORDER BY created_at DESC LIMIT 50) t");
+    "SELECT (SELECT count(*)::int FROM visual_reviews) n, (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY ms)::int FROM (SELECT ms FROM visual_reviews WHERE ms IS NOT NULL ORDER BY created_at DESC LIMIT 50) t) med");
   return { d, photos, remaining: Number(count[0].n), waiting: Number(waiting[0].n), reviewed: Number(timing[0].n), medianMs: timing[0].med };
 }

@@ -53,7 +53,7 @@ export default async function Home() {
           <p className="muted small">Onboarding or active service.</p>
         </Card>
 
-        <Card title="Photography" right={<Link href="/studio">Studio →</Link>}>
+        <Card title="Photography" right={<Link href="/studio/simple">Studio →</Link>}>
           <div className="row"><div><div className="stat">{processing}</div><div className="muted small">processing</div></div>
             <div><div className="stat">{inReview}</div><div className="muted small">awaiting review</div></div>
             <div><div className="stat">{h.approvedPhotos}</div><div className="muted small">approved, ready to deliver</div></div></div>

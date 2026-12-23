@@ -41,7 +41,7 @@ export default async function Discover({ searchParams }: { searchParams: Promise
       </div>
       {f.tier && <p className="small muted">{TIERS.find(([k]) => k === f.tier)?.[2]}</p>}
       <Card>
-        <div className="spread"><div><b>Visual review</b> <span className="small muted">{rq.remaining} dealerships ready (best researched first) · {rq.waiting} waiting for website verification</span></div>
+        <div className="spread"><div><b>Visual review</b> <span className="small muted">{rq.remaining} dealerships ready (best fit first) · {rq.waiting} waiting for website verification{rq.reviewed ? ` · ${rq.reviewed} reviewed${rq.medianMs ? `, median ${Math.round(rq.medianMs / 1000)} s each` : ""}` : ""}</span></div>
           <Link className="btn primary" href="/discover/review">Start visual review</Link></div>
         <p className="small muted">All {Object.values(stages).reduce((a, b) => a + b, 0)} dealerships: {stages.open ?? 0} not yet decided (the tabs above) · {stages.saved ?? 0} saved as prospects · {stages.not_interested ?? 0} not interested · {stages.passed ?? 0} passed · {stages.client ?? 0} clients.</p>
       </Card>

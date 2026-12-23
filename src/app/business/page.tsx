@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { addExpense } from "../business-actions";
+import { efficiency, MIN_N } from "@/lib/efficiency";
 import { Badge, Card, Empty, Page, usd } from "../ui";
 
 const n = (v: unknown) => Number(v ?? 0);
@@ -27,6 +28,7 @@ export default async function Business() {
     d.query<{ name: string; paid: number; open: number }>(`SELECT x.name, COALESCE(sum(i.amount_usd) FILTER (WHERE i.paid_at IS NOT NULL), 0)::float paid, COALESCE(sum(i.amount_usd) FILTER (WHERE i.paid_at IS NULL), 0)::float open
        FROM invoices i JOIN clients c ON c.id = i.client_id JOIN dealerships x ON x.id = c.dealership_id WHERE NOT x.is_test GROUP BY x.name ORDER BY 2 DESC LIMIT 10`),
   ]);
+  const eff = await efficiency(d);
   const m = money[0], apiCost = api.reduce((a, u) => a + u.cost, 0);
   const p = Object.fromEntries(pipe.map((r) => [r.pipeline, n(r.n)])) as Record<string, number>;
   const contacted = ["contacted", "interested", "proposal_sent", "follow_up", "converted", "not_interested"].reduce((a, k) => a + (p[k] ?? 0), 0);
@@ -62,6 +64,18 @@ export default async function Business() {
         </Card>
       </div>
       <p className="small muted">Payments are recorded by hand. No payment service (such as Stripe) is connected; that needs your separate authorization.</p>
+      <Card title="Photography efficiency">
+        <table className="list small"><tbody>
+          {([["Processing time per photo", eff.processing, (v: number) => `${(v / 1000).toFixed(1)} s`], ["Photoroom calls per photo", eff.callsPerPhoto, (v: number) => v.toFixed(2)],
+            ["Your review time per result", eff.reviewTime, (v: number) => `${Math.round(v / 1000)} s`], ["Review time when a correction is needed", eff.correctionTime, (v: number) => `${Math.round(v / 1000)} s`],
+            ["Acceptable without correction", eff.acceptable, (v: number) => `${Math.round(v * 100)}%`]] as const).map(([label, mt, f]) => (
+            <tr key={label}><td>{label}</td><td>{mt.measured && mt.value != null ? <><b>{f(mt.value)}</b> <Badge tone="info">measured</Badge> <span className="muted">n = {mt.n}</span></> : <span className="muted">not enough results yet ({mt.n} of {MIN_N} needed)</span>}</td></tr>))}
+          <tr><td>Estimated Photoroom cost per completed vehicle</td><td><b>{usd(eff.estimate.perVehicle)}</b> <Badge>estimate</Badge></td></tr>
+          <tr><td>Estimated cost per dealership inventory</td><td>{eff.estimate.perInventory != null ? <><b>{usd(eff.estimate.perInventory)}</b> <Badge>estimate</Badge></> : <span className="muted">unknown</span>}</td></tr>
+          {eff.estimate.reviewMinutesPerVehicle != null && <tr><td>Your review time per vehicle</td><td><b>{eff.estimate.reviewMinutesPerVehicle.toFixed(1)} min</b> <Badge>estimate</Badge></td></tr>}
+        </tbody></table>
+        <p className="small muted">Estimates are based on {eff.estimate.basis.join("; ")}. Sandbox tests are watermarked and cost $0; they are never counted as deliverables.</p>
+      </Card>
     </Page>
   );
 }
