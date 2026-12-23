@@ -68,7 +68,7 @@ export default async function Business() {
         <table className="list small"><tbody>
           <tr><td>Photos supplied by clients</td><td><b>{eff.supplied}</b></td></tr>
           <tr><td>Needed editing (background replaced)</td><td><b>{eff.edited}</b>{eff.waiting ? <span className="muted"> · {eff.waiting} exteriors still to process</span> : null}</td></tr>
-          <tr><td>Correctly left unchanged (interiors, details)</td><td><b>{eff.unchanged}</b> <span className="muted">no API call</span></td></tr>
+          <tr><td>Correctly left unchanged (close-ups, nothing outside to replace)</td><td><b>{eff.unchanged}</b> <span className="muted">no API call</span></td></tr>
           <tr><td>Paid Photoroom calls</td><td><b>{eff.paidCallsMonth}</b> this month <span className="muted">({eff.paidCalls} in total; {eff.sandboxCallsMonth} free sandbox tests this month, never delivered)</span></td></tr>
           <tr><td>Photoroom subscription</td><td>{eff.subscription.confirmed ? <><b>{usd(eff.subscription.monthly)}</b>/month for {eff.subscription.included} calls</> : <span className="muted">not bought yet</span>}
             {eff.subscription.recordedThisMonth ? <span className="muted"> · {usd(eff.subscription.recordedThisMonth)} recorded in expenses this month</span> : eff.subscription.confirmed ? <span className="muted"> · add the payment under Expenses</span> : null}</td></tr>
@@ -78,7 +78,7 @@ export default async function Business() {
         </tbody></table>
         <h3 style={{ marginTop: 14 }}>Pricing test: {usd(eff.pricingTest.pricePerVehicle)} per vehicle, up to {eff.pricingTest.photosPerVehicle} photos</h3>
         <table className="list small"><tbody>
-          <tr><td>Paid calls per vehicle</td><td><b>{eff.pricingTest.callsPerVehicle.toFixed(0)}</b> of {eff.pricingTest.photosPerVehicle} photos <Badge>{eff.pricingTest.exteriorShare.measured ? "measured share" : "estimate"}</Badge></td></tr>
+          <tr><td>Paid calls per vehicle</td><td><b>{eff.pricingTest.callsPerVehicle.toFixed(0)}</b> for {eff.pricingTest.photosPerVehicle} photos <Badge>{eff.pricingTest.exteriorShare.measured ? "measured share" : "estimate"}</Badge></td></tr>
           <tr><td>Subscription used per vehicle</td><td><b>{usd(eff.pricingTest.apiPerVehicle)}</b> · one subscription covers about <b>{eff.pricingTest.vehiclesPerSubscription}</b> vehicles a month</td></tr>
           <tr><td>Your review time per vehicle</td><td><b>{eff.pricingTest.reviewMinPerVehicle.toFixed(0)} min</b> <Badge>{eff.labor.reviewTime.measured ? "measured" : "estimate"}</Badge></td></tr>
           <tr><td>Vehicles a month to cover the subscription</td><td><b>{eff.pricingTest.breakEvenVehicles}</b>; after that each vehicle adds {usd(eff.pricingTest.pricePerVehicle)} (until the {eff.subscription.included} calls are used)</td></tr>
