@@ -568,7 +568,7 @@ export async function queueInteriorRenders(db: Db, photoId: string, studios?: st
 }
 
 async function runInteriorRender({ db, job }: Ctx) {
-  const { photoId, background, profileVersion, production, batchId } = job.payload as { photoId: string; background: string; profileVersion: number | null; production?: boolean; batchId?: string };
+  const { photoId, background, profileVersion, production, batchId, env } = job.payload as { photoId: string; background: string; profileVersion: number | null; production?: boolean; batchId?: string; env?: string };
   const p = await photo(db, photoId) as PhotoRow & { shot_type: string | null; tags: string[] };
   if (!p.shot_type || p.shot_type === "exterior") throw new PermanentPhotoError("Not an interior photo.");
   // paid production uses only the paid (unwatermarked) outlines; sandbox tests only the sandbox ones
@@ -589,12 +589,20 @@ async function runInteriorRender({ db, job }: Ctx) {
     if (hs.length) galleryHorizon = hs[Math.floor(hs.length / 2)];
   }
   const versionId = crypto.randomUUID(), outDir = resultDir(photoId, versionId);
+  // the customer's environment through the windows (its own scene), when one is chosen
+  let scene: { path: string; horizon: number } | null = null;
+  if (env) {
+    const { sceneForInteriors } = await import("@/lib/photo/env-compose");
+    const { envState } = await import("@/lib/photo/environments");
+    scene = await sceneForInteriors(env, path.join(DIRS.work(), "scenes"), (await envState(db)).plateHorizon[env]);
+  }
   const report = await engineCall<{ verdict: string; flags: string[]; files: { result: string; unchanged?: boolean } }>("runInterior", {
     originalPath: abs(p.original_path), primaryPath: primary ?? secondary ? abs((primary ?? secondary)!.path) : null, secondaryPath: primary && secondary ? abs(secondary.path) : null,
-    shotType: p.shot_type, studio: bg.params, outDir, galleryHorizon, ruleOpts: await (await import("@/lib/photo/rules")).interiorRuleOptions(db) });
+    shotType: p.shot_type, studio: bg.params, outDir, galleryHorizon, ruleOpts: await (await import("@/lib/photo/rules")).interiorRuleOptions(db),
+    scenePath: scene?.path ?? null, sceneHorizon: scene?.horizon ?? 0.5 });
   await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
     VALUES ($1, $2, 'composite', $3, 'interior-background', $6, $4, $5, 'flagged')`,
-    [versionId, photoId, rel(path.join(outDir, report.files.result)), JSON.stringify({ background, shotType: p.shot_type, profileVersion, galleryHorizon, engine: (report as { engine?: string }).engine ?? "interior-background", production: !!production, batchId: batchId ?? null }), JSON.stringify(report), !production]);
+    [versionId, photoId, rel(path.join(outDir, report.files.result)), JSON.stringify({ background: env ?? background, studio: background, shotType: p.shot_type, profileVersion, galleryHorizon, engine: (report as { engine?: string }).engine ?? "interior-background", production: !!production, batchId: batchId ?? null }), JSON.stringify(report), !production]);
   return { verdict: report.verdict, flags: report.flags };
 }
 

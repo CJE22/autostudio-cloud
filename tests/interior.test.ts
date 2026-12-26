@@ -218,3 +218,17 @@ describe("independent outline comparison (local ISNet check)", () => {
     expect(compareOutlines(used, ind, w, h).flags).toEqual([]);
   });
 });
+
+describe("interiors in the customer's environment", () => {
+  it("shows the environment's own scene through the glass and still keeps every vehicle pixel", () => {
+    const d = dashboard();
+    // a green "landscape" scene, 200x150, horizon in the middle
+    const sw = 200, sh = 150, data = new Uint8Array(sw * sh * 3);
+    for (let i = 0; i < sw * sh; i++) { data[i * 3] = 40; data[i * 3 + 1] = 160; data[i * 3 + 2] = 60; }
+    const r = interior.processInterior(d, { primary: d.vehicle, secondary: d.vehicle }, "dashboard", STUDIO, { scene: { data, w: sw, h: sh, horizon: 0.5 } });
+    expect(r.preservation.changed).toBe(0);
+    const o = (10 * d.w + 60) * 3;
+    expect(r.out[o + 1]).toBeGreaterThan(r.out[o] + 40);        // green scenery through the windshield, not grey studio
+    expect(r.out[(80 * d.w + 5) * 3]).toBe(d.rgb[(80 * d.w + 5) * 3]);
+  });
+});

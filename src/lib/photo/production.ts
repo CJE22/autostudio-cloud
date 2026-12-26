@@ -112,9 +112,15 @@ export async function runProduction({ db, job, fetch: f }: Ctx): Promise<unknown
       for (const bg of flats) await enqueue(db, "photo.native_compose", { batchId, photoId, padId, background: bg }, { key: `native_compose:${batchId}:${photoId}:${bg}`, maxAttempts: 2, priority: 9 });
       for (const e of envs) await enqueue(db, "photo.environment_compose", { photoId, padId, env: e }, { key: `env_compose:${padId}:${e}`, maxAttempts: 2, priority: 9 });
     } else if (kind === "interior") {
-      const studio = ENV[background]?.interiorStudio ?? INTERIOR_STUDIO[background] ?? "soft-gray-booth";
-      for (const bg of b.purpose === "portfolio_test" ? [...new Set([...Object.values(INTERIOR_STUDIO), ...ENVIRONMENTS.map((e) => e.interiorStudio)])] : [studio])
-        await enqueue(db, "photo.interior_render", { photoId, background: bg, profileVersion: null, production: true, batchId }, { key: `interior_render:${batchId}:${photoId}:${bg}`, maxAttempts: 2, priority: 9 });
+      // interiors show the chosen environment through the windows (its own scene); plain colours use the studio
+      const jobsFor: { bg: string; env?: string }[] = [];
+      if (b.purpose === "portfolio_test") {
+        for (const st of new Set(Object.values(INTERIOR_STUDIO))) jobsFor.push({ bg: st });
+        for (const e of ENVIRONMENTS) if (plateReady(e.key)) jobsFor.push({ bg: e.interiorStudio, env: e.key });
+      } else if (ENV[background]) jobsFor.push({ bg: ENV[background].interiorStudio, env: background });
+      else jobsFor.push({ bg: INTERIOR_STUDIO[background] ?? "soft-gray-booth" });
+      for (const j of jobsFor)
+        await enqueue(db, "photo.interior_render", { photoId, background: j.bg, env: j.env, profileVersion: null, production: true, batchId }, { key: `interior_render:${batchId}:${photoId}:${j.env ?? j.bg}`, maxAttempts: 2, priority: 9 });
     }
   };
   try {

@@ -88,10 +88,17 @@ export async function composeSixForGallery(form: FormData) {
   const d = await db();
   const pads = await d.query<{ photo_id: string; id: string }>(`SELECT DISTINCT ON (v.photo_id) v.photo_id, v.id FROM photo_versions v JOIN photos p ON p.id = v.photo_id
      WHERE $1 = ANY(p.tags) AND p.shot_type IN ('exterior', 'mixed') AND v.provider LIKE 'photoroom-%hd-shadow-padded' ORDER BY v.photo_id, v.sandbox, v.created_at DESC`, [tag]);
-  if (!pads.length) back("This vehicle has no Photoroom cutout yet.");
+  if (!pads.length) back("This vehicle has no Photoroom cutout yet.");   // (interiors are added below when they have paid outlines)
   const { plateReady } = await import("@/lib/photo/environments");
   let n = 0;
   for (const p of pads) for (const e of ENVIRONMENTS) if (plateReady(e.key)) { await enqueue(d, "photo.environment_compose", { photoId: p.photo_id, padId: p.id, env: e.key }, { key: `env_compose:${p.id}:${e.key}`, maxAttempts: 2, priority: 8 }); n++; }
+  // interiors with both paid outlines: the same environments through the windows ($0)
+  const interiors = await d.query<{ id: string }>(`SELECT p.id FROM photos p WHERE $1 = ANY(p.tags) AND p.shot_type NOT IN ('exterior', 'mixed')
+     AND EXISTS (SELECT 1 FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom-live' AND NOT m.sandbox)
+     AND EXISTS (SELECT 1 FROM masks m WHERE m.photo_id = p.id AND m.provider = 'photoroom-interior-live' AND NOT m.sandbox)`, [tag]);
+  for (const p of interiors) for (const e of ENVIRONMENTS) if (plateReady(e.key)) {
+    await enqueue(d, "photo.interior_render", { photoId: p.id, background: e.interiorStudio, env: e.key, profileVersion: null, production: true }, { key: `interior_render:collection:${p.id}:${e.key}:${Date.now() >> 20}`, maxAttempts: 2, priority: 8 }); n++;
+  }
   await audit("environment.compose_gallery", tag, { jobs: n });
   back(`Making ${n} environment versions on this PC ($0). Refresh in a minute.`);
 }

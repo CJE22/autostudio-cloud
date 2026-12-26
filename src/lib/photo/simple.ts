@@ -21,5 +21,5 @@ export async function simpleGallery(d: Db, tag: string, preferred = "light_gray"
     FROM photos p LEFT JOIN LATERAL (SELECT id, path, provider, sandbox, checks, params->>'background' background FROM photo_versions
       WHERE photo_id = p.id AND provider IN ('photoroom-native', 'hybrid-photoroom-shadow', 'original-unchanged', 'simulated', 'interior-background', 'environment')
       ORDER BY sandbox, (COALESCE(params->>'background', '') IN ($2, $3)) DESC, created_at DESC LIMIT 1) v ON true
-    WHERE $1 = ANY(p.tags) ORDER BY p.original_name`, [tag, preferred, ENV[preferred]?.interiorStudio ?? INTERIOR_STUDIO[preferred] ?? "soft-gray-booth"]);
+    WHERE $1 = ANY(p.tags) ORDER BY p.original_name`, [tag, preferred, ENV[preferred] ? preferred : INTERIOR_STUDIO[preferred] ?? "soft-gray-booth"]);
 }

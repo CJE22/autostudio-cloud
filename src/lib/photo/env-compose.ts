@@ -107,3 +107,21 @@ export async function composeEnvironment(paddedPath: string, originalWidth: numb
   const buf = await sharp(bg).composite(layers).jpeg({ quality: 92, chromaSubsampling: "4:4:4" }).toBuffer();
   return { buf, box, size: { W, H } };
 }
+
+/** The environment as an empty scene image for interiors (seen through the windows): the plate itself, or the studio
+ *  drawn without a vehicle (no turntable). Returns its file and where its horizon is (0 top .. 1 bottom). */
+export async function sceneForInteriors(key: string, workDir: string, plateHorizon?: number): Promise<{ path: string; horizon: number }> {
+  const env = ENV[key];
+  if (!env) throw new Error(`Unknown environment ${key}`);
+  if (env.kind === "plate") {
+    if (!fs.existsSync(platePath(key))) throw new Error(`${env.name}: the empty environment image has not been generated yet.`);
+    return { path: platePath(key), horizon: plateHorizon ?? env.plateHorizon ?? 0.5 };
+  }
+  const file = `${workDir}/scene-${key.slice(4)}.png`;
+  if (!fs.existsSync(file)) {
+    fs.mkdirSync(workDir, { recursive: true });
+    const W = 2400, H = 1800, hy = H * 0.5;
+    await sharp(Buffer.from(studioSvg(key, W, H, hy, { x0: 0, y0: H * 3, x1: 1, y1: H * 4 }))).flatten({ background: "#888" }).png().toFile(file);
+  }
+  return { path: file, horizon: 0.5 };
+}

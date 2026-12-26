@@ -263,6 +263,23 @@ export function interiorHorizon(accepted, w, h, shotType, galleryHorizon) {
  * Builds the result. `rgb` original (w x h), `accepted` outside alpha (0..255) from verifyRegions, `studio` the
  * gallery's studio parameters. Returns { out, unchanged, preservation, report }.
  */
+/** The scene image scaled to cover the photo, with the scene's horizon placed at horizonFrac. RGB, w x h. */
+export function sampleScene(scene, w, h, horizonFrac) {
+  const yh = horizonFrac * h, sh = scene.h, sw = scene.w, hz = scene.horizon ?? 0.5;
+  const k = Math.max(w / sw, yh / (hz * sh), (h - yh) / ((1 - hz) * sh));
+  const top = yh - hz * sh * k, left = (w - sw * k) / 2;
+  const out = new Uint8Array(w * h * 3);
+  for (let y = 0; y < h; y++) {
+    const sy = Math.min(sh - 1, Math.max(0, Math.round((y - top) / k)));
+    for (let x = 0; x < w; x++) {
+      const sx = Math.min(sw - 1, Math.max(0, Math.round((x - left) / k)));
+      const si = (sy * sw + sx) * 3, o = (y * w + x) * 3;
+      out[o] = scene.data[si]; out[o + 1] = scene.data[si + 1]; out[o + 2] = scene.data[si + 2];
+    }
+  }
+  return out;
+}
+
 export function composeInterior({ rgb, w, h }, accepted, studio, opts = {}) {
   const n = w * h;
   let outsidePx = 0; for (let i = 0; i < n; i++) if (accepted[i] >= 128) outsidePx++;
@@ -272,7 +289,9 @@ export function composeInterior({ rgb, w, h }, accepted, studio, opts = {}) {
   const horizonFrac = opts.horizonFrac ?? 0.5;
   const frame = { ox: 0, oy: 0, W: w, H: h };
   const geo = { bbox: { x0: w * 0.05, x1: w * 0.95, bw: w * 0.9, y0: h * 0.5, y1: h, bh: h * 0.5 }, feet: [{ x: w / 2, y: h }] };
-  const { bg } = renderStudio(frame, geo, null, { ...studio, horizonFrac, horizonBlend: 1, pool: 0 }, opts.seed ?? 7);
+  // the customer's environment as seen through the glass: its own scene image when given (aligned on its horizon),
+  // otherwise the rendered studio preset
+  const bg = opts.scene ? sampleScene(opts.scene, w, h, horizonFrac) : renderStudio(frame, geo, null, { ...studio, horizonFrac, horizonBlend: 1, pool: 0 }, opts.seed ?? 7).bg;
   // exposure match of the NEW pixels only: the studio is scaled to the brightness the original surroundings had
   // through this glass (tint and exposure of the photo stay as they were); gain limited to 0.55..1.6
   let so = 0, sn = 0, cnt = 0; const sc = [0, 0, 0];
@@ -342,14 +361,16 @@ export function processInterior({ rgb, w, h }, { primary, secondary }, shotType,
 }
 
 /** Files in, files out (runs in the engine worker). If nothing may change, the ORIGINAL FILE is copied byte for byte. */
-export async function runInterior({ originalPath, primaryPath, secondaryPath, shotType, studio, outDir, galleryHorizon, ruleOpts = {} }) {
+export async function runInterior({ originalPath, primaryPath, secondaryPath, shotType, studio, outDir, galleryHorizon, ruleOpts = {}, scenePath = null, sceneHorizon = 0.5 }) {
   const t0 = Date.now();
   fs.mkdirSync(outDir, { recursive: true });
   const img = await loadRgb(originalPath);
   // close-ups need no outline: they are never edited (the original file is returned)
   const primary = primaryPath ? (await loadMask(primaryPath, img.w, img.h)).alpha : new Uint8Array(img.w * img.h).fill(255);
   const secondary = secondaryPath ? (await loadMask(secondaryPath, img.w, img.h)).alpha : null;
-  const r = processInterior(img, { primary, secondary }, shotType, studio, { ...ruleOpts, galleryHorizon });
+  let scene = null;
+  if (scenePath) { const { data, info } = await sharp(scenePath).removeAlpha().raw().toBuffer({ resolveWithObject: true }); scene = { data, w: info.width, h: info.height, horizon: sceneHorizon }; }
+  const r = processInterior(img, { primary, secondary }, shotType, studio, { ...ruleOpts, galleryHorizon, scene });
   const report = { ...r.report, ms: 0, original: { w: img.w, h: img.h }, files: {} };
   if (r.unchanged) {
     const ext = path.extname(originalPath) || ".jpg";
