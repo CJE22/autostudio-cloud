@@ -17,25 +17,17 @@ async function audit(action: string, target: string, details: Record<string, unk
 const GENERATING = new Set<string>();
 const back = (msg: string): never => redirect(`/portfolio?collection=1&msg=${encodeURIComponent(msg)}#collection`);
 
-/** Free sandbox preview of one empty scene (watermarked; for judging the prompt only, never used in results). */
+/** Free sandbox preview of one empty scene (watermarked; for judging the prompt only, never used in results). It
+ *  runs as the first Photoroom job as soon as the free sandbox allowance is available (ahead of test batches). */
 export async function previewPlate(form: FormData) {
   const key = String(form.get("env"));
   const env = ENV[key];
   if (!env || env.kind !== "plate") back("Unknown environment.");
   if (form.get("confirm") !== "on") back("Tick the box to approve one free sandbox preview.");
-  const { sandboxImageFromPrompt } = await import("@/lib/providers/photoroom");
   const d = await db();
-  try {
-    const png = await sandboxImageFromPrompt(fetch, env.prompt!, env.seed!);
-    await recordUsage(d, { provider: "photoroom", operation: "environment_preview", ok: true, sandbox: true, units: 1, costUsd: 0, detail: key });
-    const file = platePath(key).replace(/\.png$/, "-sandbox-preview.png");
-    fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, png);
-  } catch (e) {
-    await recordUsage(d, { provider: "photoroom", operation: "environment_preview", ok: false, sandbox: true, units: 0, costUsd: 0, detail: String(e).slice(0, 300) });
-    back(`Preview failed: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  await audit("environment.preview", key);
-  back(`Sandbox preview of ${env.name} made (watermarked, free).`);
+  await enqueue(d, "photo.environment_preview", { env: key }, { key: `env_preview:${key}:${Date.now()}`, maxAttempts: 2, priority: 10 });
+  await audit("environment.preview_requested", key);
+  back(`Sandbox preview of ${env.name} queued (free, watermarked). It runs as soon as Photoroom's free allowance is available.`);
 }
 
 /** ONE paid call: the empty scene image for one environment, reused for every vehicle afterwards. */

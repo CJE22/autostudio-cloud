@@ -38,6 +38,20 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.native_compose": async ({ db, job }) => { const { batchId, photoId, padId, background } = job.payload as { batchId: string; photoId: string; padId: string; background?: string };
     return runNativeCompose(db, photoId, padId, background ?? (batchId ? await nativeBackground(db, batchId) : null) ?? "light_gray"); },
   "photo.production": async (ctx) => (await import("@/lib/photo/production")).runProduction(ctx),
+  /** Free SANDBOX preview of an environment's empty scene (watermarked; approved by you on the Portfolio page). */
+  "photo.environment_preview": async ({ db, job, fetch: f }) => {
+    const { env } = job.payload as { env: string };
+    const { ENV, platePath } = await import("@/lib/photo/environments");
+    const e = ENV[env]; if (!e || e.kind !== "plate") throw new PermanentPhotoError("Unknown environment.");
+    await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
+    const { sandboxImageFromPrompt } = await import("@/lib/providers/photoroom");
+    let png: Buffer;
+    try { png = await sandboxImageFromPrompt(f, e.prompt!, e.seed!); await recordUsage(db, { provider: "photoroom", operation: "environment_preview", ok: true, sandbox: true, units: 1, costUsd: 0, jobId: job.id, detail: env }); }
+    catch (err) { await recordUsage(db, { provider: "photoroom", operation: "environment_preview", ok: false, sandbox: true, units: 0, costUsd: 0, jobId: job.id, detail: String(err).slice(0, 300) }); wrapPhotoroom(err); }
+    const file = platePath(env).replace(/\.png$/, "-sandbox-preview.png");
+    fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, png!);
+    return { file };
+  },
   /** $0, local: one of the six signature environments from an existing Photoroom cutout (no call). */
   "photo.environment_compose": async ({ db, job }) => {
     const { photoId, padId, env } = job.payload as { photoId: string; padId: string; env: string };
