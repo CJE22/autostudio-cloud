@@ -11,6 +11,7 @@ export type SimpleRow = { id: string; name: string; original_path: string; shot_
  *  before sandbox tests. */
 export async function simpleGallery(d: Db, tag: string, preferred = "light_gray"): Promise<SimpleRow[]> {
   const { INTERIOR_STUDIO } = await import("@/lib/photo/production");
+  const { ENV } = await import("@/lib/photo/environments");
   return d.query<SimpleRow>(`
     SELECT p.id, p.original_name name, p.original_path, p.shot_type, p.shot_type_source, p.shot_type_confidence, p.width, p.height, v.id version_id, v.path, v.provider, v.sandbox, v.checks, v.background,
       (SELECT r.verdict FROM version_reviews r WHERE r.version_id = v.id ORDER BY r.created_at DESC LIMIT 1) verdict,
@@ -18,7 +19,7 @@ export async function simpleGallery(d: Db, tag: string, preferred = "light_gray"
         (SELECT pv.params->>'uncertainty' FROM photo_versions pv WHERE pv.photo_id = p.id AND pv.provider LIKE 'photoroom-%-hd-shadow-padded' AND pv.params ? 'uncertainty' ORDER BY pv.created_at DESC LIMIT 1)) uncertainty,
       (SELECT c.flags FROM outline_checks c WHERE c.photo_id = p.id AND c.model = 'rfdetr-seg-medium') rf_flags
     FROM photos p LEFT JOIN LATERAL (SELECT id, path, provider, sandbox, checks, params->>'background' background FROM photo_versions
-      WHERE photo_id = p.id AND provider IN ('photoroom-native', 'hybrid-photoroom-shadow', 'original-unchanged', 'simulated', 'interior-background')
+      WHERE photo_id = p.id AND provider IN ('photoroom-native', 'hybrid-photoroom-shadow', 'original-unchanged', 'simulated', 'interior-background', 'environment')
       ORDER BY sandbox, (COALESCE(params->>'background', '') IN ($2, $3)) DESC, created_at DESC LIMIT 1) v ON true
-    WHERE $1 = ANY(p.tags) ORDER BY p.original_name`, [tag, preferred, INTERIOR_STUDIO[preferred] ?? "soft-gray-booth"]);
+    WHERE $1 = ANY(p.tags) ORDER BY p.original_name`, [tag, preferred, ENV[preferred]?.interiorStudio ?? INTERIOR_STUDIO[preferred] ?? "soft-gray-booth"]);
 }

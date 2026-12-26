@@ -225,3 +225,11 @@ export async function interiorOutline(f: typeof fetch, image: Buffer, filename: 
   const res = await post(f, editUrl(), form);
   return Buffer.from(await res.arrayBuffer());
 }
+
+/** SANDBOX (free, watermarked) preview of an empty environment image from one of our fixed prompts. No photo is sent. */
+export async function sandboxImageFromPrompt(f: typeof fetch, prompt: string, seed: number): Promise<Buffer> {
+  const form = new FormData();
+  for (const [k, v] of Object.entries({ removeBackground: "false", "imageFromPrompt.prompt": prompt, "imageFromPrompt.seed": String(seed), "imageFromPrompt.size": "LANDSCAPE_4_3", "export.format": "png" })) form.append(k, v);
+  const res = await post(f, editUrl(), form);
+  return Buffer.from(await res.arrayBuffer());
+}

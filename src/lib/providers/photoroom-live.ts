@@ -176,3 +176,17 @@ export function stepRequest(step: TrialStep, photo: { width: number; height: num
   }
   return { fields: { ...common }, headers };
 }
+
+/** PAID: one empty environment image from one of AutoStudio's fixed prompts (no photo is sent). Exactly once. */
+export async function liveImageFromPrompt(f: typeof fetch, prompt: string, seed: number, allowed: string[]): Promise<Buffer> {
+  if (!allowed.includes(prompt)) throw new LiveTrialError("Only AutoStudio's fixed environment prompts may be sent.");
+  const form = new FormData();
+  for (const [k, v] of Object.entries({ removeBackground: "false", "imageFromPrompt.prompt": prompt, "imageFromPrompt.seed": String(seed), "imageFromPrompt.size": "LANDSCAPE_4_3", "export.format": "png" })) form.append(k, v);
+  let res: Response;
+  try { res = await f(editUrl(), { method: "POST", headers: { "x-api-key": liveKey("production") }, body: form, signal: AbortSignal.timeout(240_000) }); }
+  catch (e) { throw new LiveTrialError(`No answer from Photoroom (${e instanceof Error ? e.message : String(e)}). Not retried: the call may or may not have used a credit.`); }
+  if (!res.ok) { let d = ""; try { d = (await res.text()).slice(0, 300); } catch { /* ignore */ } throw new LiveTrialError(`Photoroom answered HTTP ${res.status}${d ? `: ${d}` : ""}. Not retried.`, res.status); }
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length < 8 || buf.readUInt32BE(0) !== 0x89504e47) throw new LiveTrialError("Unexpected answer from Photoroom (not a PNG). Not retried.");
+  return buf;
+}

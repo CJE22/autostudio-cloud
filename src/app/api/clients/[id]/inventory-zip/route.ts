@@ -32,7 +32,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       const data = fs.readFileSync(abs(r.path!)), base = path.parse(r.name).name;
       if (which !== "branded") files.push({ name: `${brand && which === "both" ? "unbranded/" : ""}${folder}/${base}.jpg`, data });
       if (brand && which !== "unbranded") {
-        const out = await brandedCopy(data, cb.b, cb.logo, flatBackground(r.provider, r.background, r.shot_type));
+        const out = await brandedCopy(data, cb.b, cb.logo, flatBackground(r.provider, r.background, r.shot_type, r.checks as never));
         files.push({ name: `${which === "both" ? "branded/" : ""}${folder}/${base}.jpg`, data: out.buf });
         if (!out.applied && out.note) notes.push(`${folder}/${base}: ${out.note}`);
       }

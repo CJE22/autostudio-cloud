@@ -38,6 +38,28 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.native_compose": async ({ db, job }) => { const { batchId, photoId, padId, background } = job.payload as { batchId: string; photoId: string; padId: string; background?: string };
     return runNativeCompose(db, photoId, padId, background ?? (batchId ? await nativeBackground(db, batchId) : null) ?? "light_gray"); },
   "photo.production": async (ctx) => (await import("@/lib/photo/production")).runProduction(ctx),
+  /** $0, local: one of the six signature environments from an existing Photoroom cutout (no call). */
+  "photo.environment_compose": async ({ db, job }) => {
+    const { photoId, padId, env } = job.payload as { photoId: string; padId: string; env: string };
+    const { composeEnvironment } = await import("@/lib/photo/env-compose");
+    const { ENV, envState } = await import("@/lib/photo/environments");
+    if (!ENV[env]) throw new PermanentPhotoError(`Unknown environment ${env}`);
+    const pad = (await db.query<{ path: string; sandbox: boolean }>("SELECT path, sandbox FROM photo_versions WHERE id = $1 AND photo_id = $2", [padId, photoId]))[0];
+    if (!pad) throw new PermanentPhotoError("Cutout not found.");
+    const p = await photo(db, photoId);
+    const t0 = Date.now();
+    const r = await composeEnvironment(abs(pad.path), Number(p.width), env, (await envState(db)).plateHorizon[env]);
+    const versionId = crypto.randomUUID(), dir = resultDir(photoId, versionId);
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `environment-${env.slice(4)}.jpg`);
+    fs.writeFileSync(file, r.buf);
+    const flags = pad.sandbox ? [{ code: "sandbox_watermark", severity: "critical", label: "Photoroom sandbox output (watermarked): test only" }] : [];
+    await db.query(`INSERT INTO photo_versions (id, photo_id, kind, path, provider, sandbox, params, checks, review)
+       VALUES ($1, $2, 'composite', $3, 'environment', $4, $5, $6, 'pending')`,
+      [versionId, photoId, rel(file), pad.sandbox, JSON.stringify({ background: env, backgroundName: ENV[env].name, padId }),
+        JSON.stringify({ vehicleBox: r.box, size: r.size, flags, verdict: pad.sandbox ? "flagged" : "unreviewed", ms: Date.now() - t0 })]);
+    return { versionId };
+  },
   "photo.live_analysis": async (ctx) => {
     const r = await runLiveAnalysis(ctx);
     // the primary independent inspector (RF-DETR-Seg, local, about 2 s) checks every new exterior studio result;

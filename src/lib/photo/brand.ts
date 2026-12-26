@@ -41,7 +41,7 @@ export async function saveLogo(clientId: string, buf: Buffer, filename: string):
   return { width: m.width ?? 0, height: m.height ?? 0 };
 }
 
-type Box = { x0: number; y0: number; x1: number; y1: number };
+export type Box = { x0: number; y0: number; x1: number; y1: number };
 /** Bounding box of everything that is not the flat studio colour (the vehicle and its shadow), in image pixels. */
 export async function vehicleBox(image: Buffer, bgHex: string, W: number, H: number): Promise<Box | null> {
   const w = 400, h = Math.round((400 * H) / W);
@@ -71,8 +71,9 @@ function textSvg(width: number, height: number, text: string, colour: string, an
     font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="${font}" font-weight="600" fill="${colour}">${esc(text.slice(0, 120))}</text></svg>`);
 }
 
-/** A branded copy. bgHex: the flat studio colour of a native exterior result (null when unknown). */
-export async function brandedCopy(image: Buffer, b: Branding, logoFile: string | null, bgHex: string | null = null): Promise<{ buf: Buffer; applied: boolean; note?: string }> {
+/** A branded copy. geo: the flat studio colour of a native exterior result, or the vehicle box an environment result
+ *  recorded when it was made (null when the empty background is unknown). */
+export async function brandedCopy(image: Buffer, b: Branding, logoFile: string | null, geo: string | { box: Box; size?: { W: number; H: number } } | null = null): Promise<{ buf: Buffer; applied: boolean; note?: string }> {
   const base = sharp(image).rotate();
   const { width: W = 1600, height: H = 1200 } = await base.metadata();
   const src = await base.jpeg({ quality: 95 }).toBuffer();
@@ -93,9 +94,14 @@ export async function brandedCopy(image: Buffer, b: Branding, logoFile: string |
   }
 
   // wall or corner: only into measured empty studio background
-  if (!bgHex) return { buf: src, applied: false, note: "Logo left off: the empty background can't be measured on this photo (interior or unchanged original). Use the banner or frame for every photo." };
+  const bgHex = typeof geo === "string" ? geo : null;
+  if (!geo) return { buf: src, applied: false, note: "Logo left off: the empty background can't be measured on this photo (interior or unchanged original). Use the banner or frame for every photo." };
   if (!logoFile || !fs.existsSync(logoFile)) return { buf: src, applied: false, note: "No logo uploaded." };
-  const box = await vehicleBox(src, bgHex, W, H);
+  let box: Box | null;
+  if (typeof geo === "object" && geo) {                       // recorded at composition; scaled if the image was resized
+    const k = geo.size ? W / geo.size.W : 1;
+    box = { x0: geo.box.x0 * k, y0: geo.box.y0 * k, x1: geo.box.x1 * k, y1: geo.box.y1 * k };
+  } else box = await vehicleBox(src, bgHex!, W, H);
   if (!box) return { buf: src, applied: false, note: "Vehicle not found on the background." };
   const m = Math.round(Math.min(W, H) * 0.03);
   const keep = { x0: box.x0 - m, y0: box.y0 - m, x1: box.x1 + m, y1: box.y1 + m };

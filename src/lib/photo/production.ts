@@ -104,11 +104,16 @@ export async function runProduction({ db, job, fetch: f }: Ctx): Promise<unknown
   const correction = !!b.correction_reason;
   const { SIMPLE_BACKGROUNDS } = await import("@/lib/jobs/photo-handlers");
   const finish = async (photoId: string, kind: "exterior" | "interior", padId?: string) => {
+    const { ENVIRONMENTS, ENV, plateReady } = await import("@/lib/photo/environments");
     if (kind === "exterior" && padId) {
-      for (const bg of b.purpose === "portfolio_test" ? Object.keys(SIMPLE_BACKGROUNDS) : [background])
-        await enqueue(db, "photo.native_compose", { batchId, photoId, padId, background: bg }, { key: `native_compose:${batchId}:${photoId}:${bg}`, maxAttempts: 2 });
+      // the same paid cutout makes every background locally ($0): flat colours and the six environments
+      const flats = b.purpose === "portfolio_test" ? Object.keys(SIMPLE_BACKGROUNDS) : background in SIMPLE_BACKGROUNDS ? [background] : [];
+      const envs = b.purpose === "portfolio_test" ? ENVIRONMENTS.map((e) => e.key).filter(plateReady) : ENV[background] ? [background] : [];
+      for (const bg of flats) await enqueue(db, "photo.native_compose", { batchId, photoId, padId, background: bg }, { key: `native_compose:${batchId}:${photoId}:${bg}`, maxAttempts: 2 });
+      for (const e of envs) await enqueue(db, "photo.environment_compose", { photoId, padId, env: e }, { key: `env_compose:${padId}:${e}`, maxAttempts: 2 });
     } else if (kind === "interior") {
-      for (const bg of b.purpose === "portfolio_test" ? [...new Set(Object.values(INTERIOR_STUDIO))] : [INTERIOR_STUDIO[background] ?? "soft-gray-booth"])
+      const studio = ENV[background]?.interiorStudio ?? INTERIOR_STUDIO[background] ?? "soft-gray-booth";
+      for (const bg of b.purpose === "portfolio_test" ? [...new Set([...Object.values(INTERIOR_STUDIO), ...ENVIRONMENTS.map((e) => e.interiorStudio)])] : [studio])
         await enqueue(db, "photo.interior_render", { photoId, background: bg, profileVersion: null, production: true, batchId }, { key: `interior_render:${batchId}:${photoId}:${bg}`, maxAttempts: 2 });
     }
   };

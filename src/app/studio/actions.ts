@@ -933,7 +933,9 @@ export async function prepareProductionBatch(form: FormData) {
   const { SIMPLE_BACKGROUNDS } = await import("@/lib/jobs/photo-handlers");
   const d = await db();
   const ids = [...new Set(form.getAll("photo").map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x)))];
-  const background = SIMPLE_BACKGROUNDS[String(form.get("background"))] ? String(form.get("background")) : "light_gray";
+  const { ENV } = await import("@/lib/photo/environments");
+  const requested = String(form.get("background"));
+  const background = SIMPLE_BACKGROUNDS[requested] || ENV[requested] ? requested : "light_gray";
   const purpose = form.get("purpose") === "portfolio_test" ? "portfolio_test" : "client";
   const clientId = /^[0-9a-f-]{36}$/.test(String(form.get("client") ?? "")) ? String(form.get("client")) : null;
   const keepInteriors = form.get("interiors") === "unchanged";

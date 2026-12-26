@@ -1,7 +1,7 @@
 // A client's saved branding and the rules for using it.
 import fs from "node:fs";
 import type { Db } from "@/lib/db";
-import { DEFAULT_BRANDING, logoPath, type Branding } from "@/lib/photo/brand";
+import { DEFAULT_BRANDING, logoPath, type Box, type Branding } from "@/lib/photo/brand";
 import { SIMPLE_BACKGROUNDS } from "@/lib/jobs/photo-handlers";
 
 export async function clientBranding(db: Db, clientId: string) {
@@ -15,8 +15,12 @@ export async function clientBranding(db: Db, clientId: string) {
   return { b, logo, authorized: !!perm?.granted, dealershipId: r.dealership_id };
 }
 
-/** The flat studio colour of a native exterior result (where empty background can be measured), else null. */
-export function flatBackground(provider: string | null, background: string | null, shotType: string | null): string | null {
-  if (provider !== "photoroom-native" || !background || !(shotType === "exterior" || shotType === "mixed")) return null;
+/** Where logos may go: the flat studio colour of a native exterior result, or the vehicle box an environment result
+ *  recorded; null when the empty background is unknown (interiors, unchanged originals). */
+export function flatBackground(provider: string | null, background: string | null, shotType: string | null,
+  checks?: { vehicleBox?: Box; size?: { W: number; H: number } } | null): string | { box: Box; size?: { W: number; H: number } } | null {
+  if (!(shotType === "exterior" || shotType === "mixed")) return null;
+  if (provider === "environment" && checks?.vehicleBox) return { box: checks.vehicleBox, size: checks.size };
+  if (provider !== "photoroom-native" || !background) return null;
   return SIMPLE_BACKGROUNDS[background]?.color ?? null;
 }

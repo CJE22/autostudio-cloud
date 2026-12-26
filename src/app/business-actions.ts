@@ -33,7 +33,9 @@ export async function removePortfolioItem(form: FormData) {
 export async function saveClientPrefs(form: FormData) {
   const id = String(form.get("client")); const d = await db();
   const bg = String(form.get("background") ?? "");
-  const prefs = { background: bg in SIMPLE_BACKGROUNDS ? bg : "light_gray", turnaround: String(form.get("turnaround") ?? "").slice(0, 60), notes: String(form.get("notes") ?? "").slice(0, 2000),
+  const { ENV, envState } = await import("@/lib/photo/environments");
+  const validated = (await envState(d)).validated;
+  const prefs = { background: bg in SIMPLE_BACKGROUNDS || (ENV[bg] && validated[bg]) ? bg : "light_gray", turnaround: String(form.get("turnaround") ?? "").slice(0, 60), notes: String(form.get("notes") ?? "").slice(0, 2000),
     interiors: form.get("interiors") === "process" ? "process" : "unchanged" };
   const status = String(form.get("status") ?? "");
   await d.query("UPDATE clients SET preferences = $2, status = CASE WHEN $3 IN ('onboarding', 'active', 'paused', 'ended') THEN $3 ELSE status END WHERE id = $1",

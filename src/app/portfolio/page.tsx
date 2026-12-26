@@ -6,12 +6,14 @@ import { DEFAULT_BUSINESS, DEFAULT_PRICING, getSetting } from "@/lib/sales";
 import { addPortfolioGallery, addPortfolioItem, removePortfolioItem } from "../business-actions";
 import { Badge, Card, Empty, Page } from "../ui";
 import { PrintButton } from "./print";
+import { BackgroundCollection } from "./collection";
+import { ENVIRONMENTS, envState } from "@/lib/photo/environments";
 
 const img = (p: string, w = 600) => `/api/files/${p}?w=${w}`;
 const bgName = (b: string | null) => (b ? SIMPLE_BACKGROUNDS[b as keyof typeof SIMPLE_BACKGROUNDS]?.name ?? b : null);
 type Item = Awaited<ReturnType<typeof portfolioItems>>[number];
 
-export default async function Portfolio({ searchParams }: { searchParams: Promise<{ type?: string; view?: string; bg?: string; present?: string }> }) {
+export default async function Portfolio({ searchParams }: { searchParams: Promise<{ type?: string; view?: string; bg?: string; present?: string; gallery?: string; msg?: string; collection?: string }> }) {
   const f = await searchParams;
   const d = await db();
   if (f.present === "1") return <Presentation />;
@@ -25,6 +27,7 @@ export default async function Portfolio({ searchParams }: { searchParams: Promis
         {items.length > 0 && <a className="btn" href={`/api/portfolio-zip?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][])}`}>Download examples (ZIP)</a>}
         <span className="small muted">{items.length} example{items.length === 1 ? "" : "s"} in the portfolio</span>
       </div>
+      <BackgroundCollection gallery={f.gallery} msg={f.msg} />
       <Card>
         <form className="filters" method="get">
           <select name="type" defaultValue={f.type ?? ""}><option value="">All vehicle types</option>{VEHICLE_TYPES.map((t) => <option key={t} value={t}>{t === "suv" ? "SUV" : t[0].toUpperCase() + t.slice(1)}</option>)}</select>
@@ -84,6 +87,22 @@ async function Presentation() {
   for (const i of exteriors) byPhoto.set(i.photo_id, [...(byPhoto.get(i.photo_id) ?? []), i]);
   const options = [...byPhoto.values()].find((xs) => new Set(xs.map((x) => x.background)).size >= 3);
   const credits = [...new Set(items.map((i) => i.attribution).filter((a): a is string => !!a))];
+  // environments: one approved, unwatermarked vehicle shown in every environment you validated
+  const es = await envState(d);
+  const valid = ENVIRONMENTS.filter((e) => es.validated[e.key]);
+  let envShow: { original: string; items: { background: string; path: string; name: string }[] } | null = null;
+  if (valid.length) {
+    const rows = await d.query<{ photo_id: string; original_path: string; background: string; path: string; attribution: string | null }>(
+      `SELECT DISTINCT ON (v.photo_id, v.params->>'background') v.photo_id, p.original_path, v.params->>'background' background, v.path, p.attribution
+       FROM photo_versions v JOIN photos p ON p.id = v.photo_id WHERE v.provider = 'environment' AND NOT v.sandbox AND v.params->>'background' = ANY($1)
+         AND (p.authorization_basis = 'own_photos' OR (p.authorization_basis = 'test_image' AND p.attribution ~* '(CC BY|CC0|public domain)' AND p.attribution !~* '(\\mNC\\M|\\mND\\M)'))
+         AND EXISTS (SELECT 1 FROM version_reviews r WHERE r.version_id = v.id AND r.verdict = 'acceptable')
+       ORDER BY v.photo_id, v.params->>'background', v.created_at DESC`, [valid.map((e) => e.key)]);
+    const byP = new Map<string, typeof rows>(); for (const r of rows) byP.set(r.photo_id, [...(byP.get(r.photo_id) ?? []), r]);
+    const best = [...byP.values()].sort((a, b) => b.length - a.length)[0];
+    if (best && best.length >= 2) { envShow = { original: best[0].original_path, items: best.map((r) => ({ background: r.background, path: r.path, name: ENVIRONMENTS.find((e) => e.key === r.background)!.name })) };
+      for (const r of best) if (r.attribution) credits.push(r.attribution); }
+  }
   const one = (i: Item) => { const g = new Map(items.filter((x) => x.photo_id === i.photo_id).map((x) => [x.background, x])); return [...g.values()][0] ?? i; };
   return (
     <div className="present">
@@ -96,6 +115,12 @@ async function Presentation() {
           <div className="present-grid">{hero.slice(0, 6).map((i) => (
             <figure key={i.id} className="present-pair"><div><img src={img(i.before, 1200)} alt="Before" /><span>Before</span></div><div><img src={img(one(i).after, 1200)} alt="After" /><span>After</span></div></figure>))}</div>
         </section>
+        {envShow && <section><h2>Choose your environment</h2>
+          <div className="present-options">
+            <figure><img src={img(envShow.original, 900)} alt="Original" /><figcaption>The original photograph</figcaption></figure>
+            {envShow.items.map((r) => <figure key={r.background}><img src={img(r.path, 900)} alt={r.name} /><figcaption>{r.name}</figcaption></figure>)}</div>
+          <p className="small muted">The same real vehicle in each environment. Only the background changes; the vehicle and its shadow come from the original photo.</p>
+        </section>}
         {options && <section><h2>Choose your background</h2>
           <div className="present-options">{[...new Map(options.map((o) => [o.background, o])).values()].map((o) => (
             <figure key={o.id}><img src={img(o.after, 900)} alt={bgName(o.background) ?? ""} /><figcaption>{bgName(o.background)}</figcaption></figure>))}</div>
@@ -122,7 +147,7 @@ async function Presentation() {
           <p><b>${price.price_per_vehicle} per vehicle</b>, up to {price.photos_included} photos. Introductory offer: your first {price.intro_vehicles} vehicles for ${price.intro_price}. New arrivals every month: ${price.monthly_price}/month for up to {price.monthly_vehicle_allowance} vehicles.{biz.turnaround ? ` Turnaround ${biz.turnaround}.` : ""} Every photo is checked by a person before delivery.</p>
           {(biz.your_name || biz.your_phone || biz.your_email) && <p>{[biz.your_name, biz.your_phone, biz.your_email].filter(Boolean).join(" · ")}</p>}
         </section>
-        {credits.length > 0 && <footer className="small muted">Example photos: {credits.map((c) => c.replace(/\s+/g, " ")).join("; ")}. Edited versions of {[...new Set(credits.map(openLicence).filter(Boolean))].join(" / ")} photos are shared under the same licence.</footer>}
+        {credits.length > 0 && <footer className="small muted">Example photos: {[...new Set(credits.map((c) => c.replace(/\s+/g, " ")))].join("; ")}. Edited versions of {[...new Set(credits.map(openLicence).filter(Boolean))].join(" / ")} photos are shared under the same licence.</footer>}
       </>)}
       <p className="noprint small"><Link href="/portfolio">← Back to managing the portfolio</Link> · <PrintButton /></p>
     </div>);

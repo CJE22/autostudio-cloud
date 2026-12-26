@@ -7,6 +7,7 @@ import { BASES } from "@/lib/photo/library";
 import { addAgreement, addInvoice, markInvoicePaid, recordDelivery, saveClientBranding, saveClientPrefs } from "../../business-actions";
 import { clientBranding } from "@/lib/branding";
 import { STYLES } from "@/lib/photo/brand";
+import { ENV, ENVIRONMENTS, envState } from "@/lib/photo/environments";
 import { processClientNew } from "../../studio/actions";
 import { Badge, Card, Empty, Page, usd } from "../../ui";
 
@@ -16,6 +17,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   const { id } = await params;
   const { simulated, brand_error: brandError } = await searchParams;
   const brand = (await clientBranding(await db(), id))!;
+  const envs = await envState(await db());
   const w = await clientWorkspace(await db(), id);
   if (!w) notFound();
   const { c, galleries, deliveries, agreements, invoices, perms } = w;
@@ -27,7 +29,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       {c.is_test && <p className="small"><Badge tone="warn">TEST CLIENT</Badge> Photos are given SIMULATED results (stamped, nothing sent anywhere). Kept out of your real figures.</p>}
       {simulated && <p className="small"><Badge tone="info">done</Badge> {simulated} simulated result{simulated === "1" ? "" : "s"} created. Review them in the gallery.</p>}
       <p className="small"><Link href="/clients">← Clients</Link> · <Link href={`/prospects/${c.dealership_id}`}>Dealership profile, contacts and permissions</Link></p>
-      <Card title="Photography" right={waiting ? <form action={processClientNew}><input type="hidden" name="client" value={id} /><button className="primary">{c.is_test ? "Simulate" : "Process"} {waiting} new photo{waiting === 1 ? "" : "s"} ({SIMPLE_BACKGROUNDS[bg as keyof typeof SIMPLE_BACKGROUNDS]?.name ?? bg})</button></form> : null}>
+      <Card title="Photography" right={waiting ? <form action={processClientNew}><input type="hidden" name="client" value={id} /><button className="primary">{c.is_test ? "Simulate" : "Process"} {waiting} new photo{waiting === 1 ? "" : "s"} ({SIMPLE_BACKGROUNDS[bg as keyof typeof SIMPLE_BACKGROUNDS]?.name ?? ENV[bg]?.name ?? bg})</button></form> : null}>
         {w.galleries.some((g) => g.approved > 0) && <p className="small"><a className="btn" href={`/api/clients/${id}/inventory-zip`}>Download finished inventory (all vehicles)</a>
           {" "}{brand.b.style !== "none" && brand.authorized && <><a className="btn" href={`/api/clients/${id}/inventory-zip?which=branded`}>Branded only</a> <a className="btn" href={`/api/clients/${id}/inventory-zip?which=unbranded`}>Unbranded only</a></>}
           <span className="muted"> Approved, unwatermarked photos only, one folder per vehicle{brand.b.style !== "none" && brand.authorized ? "; the full download has branded and unbranded folders side by side" : ""}.</span></p>}
@@ -93,7 +95,9 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
           <form action={saveClientPrefs} className="stack">
             <input type="hidden" name="client" value={id} />
             <label className="small">Status <select name="status" defaultValue={c.status}>{["onboarding", "active", "paused", "ended"].map((s) => <option key={s}>{s}</option>)}</select></label>
-            <label className="small">Background <select name="background" defaultValue={bg}>{Object.entries(SIMPLE_BACKGROUNDS).map(([k, b]) => <option key={k} value={k}>{b.name}</option>)}</select></label>
+            <label className="small">Background <select name="background" defaultValue={bg}>
+              <optgroup label="Signature environments">{ENVIRONMENTS.map((e) => <option key={e.key} value={e.key} disabled={!envs.validated[e.key]}>{e.name}{envs.validated[e.key] ? "" : " (not validated yet)"}</option>)}</optgroup>
+              <optgroup label="Plain colour">{Object.entries(SIMPLE_BACKGROUNDS).map(([k, b]) => <option key={k} value={k}>{b.name}</option>)}</optgroup></select></label>
             <label className="small">Interiors <select name="interiors" defaultValue={c.preferences.interiors ?? "process"}><option value="process">Replace outside scenery through the windows where safe (2 calls each)</option><option value="unchanged">Deliver unchanged</option></select></label>
             <label className="small">Turnaround <input type="text" name="turnaround" defaultValue={c.preferences.turnaround ?? ""} placeholder="only once measured" /></label>
             <label className="small">Notes <textarea name="notes" rows={2} defaultValue={c.preferences.notes ?? ""} /></label>
