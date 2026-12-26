@@ -110,3 +110,10 @@ body:has(.present) .shell { display: block; }
 .present-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
 .present-offer { background: #f9fafb; border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
 .present footer { margin-top: 28px; }
+@media print {
+  body:has(.present) { background: #fff; }
+  .present .noprint { display: none; }
+  .present section { break-inside: avoid; }
+  .present-pair, .present-options figure, .present-gallery img { break-inside: avoid; }
+}
+.present-steps { font-size: 15px; line-height: 1.5; padding-left: 20px; } .present-steps li { margin-bottom: 6px; }

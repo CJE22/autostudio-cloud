@@ -8,7 +8,7 @@ export const DEFAULT_PRICING = {
   intro_vehicles: 10, intro_price: 100, price_per_vehicle: 15, photos_included: 20, extra_photo_price: 2,
   monthly_price: 149, monthly_vehicle_allowance: 12, monthly_extra_vehicle: 12, monthly_turnover: 0.6, avg_exterior_photos: 6,
 };
-export const DEFAULT_BUSINESS = { your_name: "", business_name: "", your_phone: "", your_email: "", turnaround: "48 hours" };
+export const DEFAULT_BUSINESS = { your_name: "", business_name: "", your_phone: "", your_email: "", turnaround: "" };   // left empty until turnaround is measured: nothing unvalidated is promised
 export type Pricing = typeof DEFAULT_PRICING;
 export type Business = typeof DEFAULT_BUSINESS;
 
@@ -38,7 +38,7 @@ export function quote(vehicles: number | null, s: Pricing) {
 }
 
 interface Dealer { name: string; city: string | null; state: string | null; phone: string | null; phone_verified: boolean; decision_maker: string | null;
-  decision_maker_title: string | null; inventory_size: number | null; photo_assessment: { evidence?: string[]; measured_tags?: string[] } | null;
+  decision_maker_title: string | null; inventory_size: number | null; photo_assessment: { evidence?: string[]; measured_tags?: string[]; visual_class?: string; clutter_method?: string } | null;
   research: { photo_problem_tags?: string[]; photo_observations?: string[] } | null }
 
 /** Measured problems (verified) first, then research notes (unverified). */
@@ -57,7 +57,12 @@ export function salesPackage(d: Dealer, b: Business, s: Pricing, portfolioReady:
   const dm = d.decision_maker?.split(/\s+/)[0] ?? null;
   const area = d.city || d.state || "your area";
   const verified = problemFacts(d).filter((p) => p.verified).map((p) => p.text);
-  const prob = verified.length ? `Looking at your online listings, I noticed that ${verified[0][0].toLowerCase() + verified[0].slice(1).replace(/\.$/, "")}` : "I took a look at how your cars are presented online";
+  // only your own look at their photos (Visual Review) is stated as an observation; older automatic measurements are not
+  const vc = d.photo_assessment?.visual_class;
+  const prob = vc === "busy" ? "Looking at your online listings, a lot of your cars are photographed with busy backgrounds behind them"
+    : vc === "mixed" ? "Looking at your online listings, your cars are shown against a mix of different backgrounds"
+    : "I took a look at how your cars are presented online";
+  void verified;
   const q = quote(d.inventory_size, s);
   const script = `CALL – ${d.name}
 Number: ${d.phone ?? "[no number found]"}${d.phone && !d.phone_verified ? "  (not verified – confirm first)" : ""}
@@ -71,7 +76,7 @@ Ask for: ${d.decision_maker ?? "the owner or the person who handles online listi
 
 3. The ask
 "Would you be OK with me making a free sample from the photos of one of your cars? Or you could email me the photos of any car you choose at ${contact}."
-   If yes: "Could you send a one-line email to ${contact} saying it's OK to use those photos? I like to have it in writing. You'll have it back within ${b.turnaround}."
+   If yes: "Could you send a one-line email to ${contact} saying it's OK to use those photos? I like to have it in writing. ${b.turnaround ? `You'll have it back within ${b.turnaround}.` : "I'll send it back as soon as it's ready."}"
    → Record the permission on this prospect's page.
 
 4. If they ask about price
@@ -92,7 +97,7 @@ ${prob}. I help independent dealers put their cars on a clean, consistent backgr
 
 I'd like to make you a free sample. Could I use the photos of one of the cars from your listings? Or reply with the photos of any car you choose.
 
-A one-line "yes, go ahead" reply is all I need. You'll have the before-and-after within ${b.turnaround}.${portfolioReady ? "\n\nI've included a few examples from other vehicles so you can see the style (they're not from your lot)." : ""}
+A one-line "yes, go ahead" reply is all I need. ${b.turnaround ? `You'll have the before-and-after within ${b.turnaround}.` : "I'll send you the before-and-after as soon as it's ready."}${portfolioReady ? "\n\nI've included a few examples from other vehicles so you can see the style (they're not from your lot)." : ""}
 
 ${[me, b.business_name, b.your_phone, b.your_email].filter(Boolean).join("\n")}`;
   const day = (n: number) => { const x = new Date(today); x.setDate(x.getDate() + n); while ([0, 6].includes(x.getDay())) x.setDate(x.getDate() + 1); return x.toISOString().slice(0, 10); };

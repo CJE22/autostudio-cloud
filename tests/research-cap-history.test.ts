@@ -36,3 +36,15 @@ describe("inventory changes", () => {
     expect(rows.map((r) => r.count)).toEqual([90]);
   });
 });
+
+describe("verification snapshot", () => {
+  it("reads every stored photo_source shape (regression: an array of photos broke every check on 23 Dec)", async () => {
+    const { SNAP } = await import("@/lib/research");
+    for (const photos of [[{ width: 640, height: 480 }], [], 7, null]) {
+      const id = (await db.query<{ id: string }>("INSERT INTO dealerships (name, domain, website, photo_assessment) VALUES ('Snap', $1, 'https://s.test', $2) RETURNING id",
+        [`snap${Math.random()}.test`, JSON.stringify({ photo_source: { best_width: 640, photos } })]))[0].id;
+      const r = (await db.query<{ photos_measured: number | null }>(SNAP, [id]))[0];
+      expect(r.photos_measured).toBe(Array.isArray(photos) ? photos.length : photos);
+    }
+  });
+});

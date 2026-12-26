@@ -5,6 +5,7 @@ import { SIMPLE_BACKGROUNDS } from "@/lib/jobs/photo-handlers";
 import { DEFAULT_BUSINESS, DEFAULT_PRICING, getSetting } from "@/lib/sales";
 import { addPortfolioGallery, addPortfolioItem, removePortfolioItem } from "../business-actions";
 import { Badge, Card, Empty, Page } from "../ui";
+import { PrintButton } from "./print";
 
 const img = (p: string, w = 600) => `/api/files/${p}?w=${w}`;
 const bgName = (b: string | null) => (b ? SIMPLE_BACKGROUNDS[b as keyof typeof SIMPLE_BACKGROUNDS]?.name ?? b : null);
@@ -99,17 +100,29 @@ async function Presentation() {
           <div className="present-options">{[...new Map(options.map((o) => [o.background, o])).values()].map((o) => (
             <figure key={o.id}><img src={img(o.after, 900)} alt={bgName(o.background) ?? ""} /><figcaption>{bgName(o.background)}</figcaption></figure>))}</div>
         </section>}
+        {hero[0] && <section><h2>Your branding, if you want it</h2>
+          <div className="present-options"><figure><img src={img(one(hero[0]).after, 900)} alt="Without branding" /><figcaption>Without branding</figcaption></figure>
+            <figure><img src={`/api/portfolio/brand-example?item=${one(hero[0]).id}`} alt="With a branding bar (example text)" /><figcaption>With your name and phone as a separate layer (example text). The photo itself is unchanged and always delivered without it too.</figcaption></figure></div>
+        </section>}
         {galleries.slice(0, 3).map(([tag, xs]) => { const uniq = [...new Map(xs.map((x) => [x.photo_id, x])).values()]; return (
           <section key={tag}><h2>Complete vehicle: {tag.slice(8).replace(/-/g, " ")}</h2>
             <div className="present-gallery">{uniq.map((x) => <img key={x.id} src={img(x.after, 700)} alt={x.view ?? ""} />)}</div>
             <p className="small muted">{uniq.filter((x) => x.view === "exterior").length} exterior views on a consistent studio background; interiors delivered as photographed.</p>
           </section>); })}
+        <section><h2>How it works</h2>
+          <ol className="present-steps">
+            <li><b>Send your photos.</b> The photos you already take on the lot, or we work from your existing listing photos with your permission.</li>
+            <li><b>We replace only the background.</b> Exteriors go on a consistent studio background with a natural shadow. For interiors, only the scenery seen through the windows is replaced. Paint, wheels, scratches, dents, upholstery and screens stay exactly as photographed.</li>
+            <li><b>A person checks every photo.</b> Anything that can&apos;t be edited safely is left as it was and flagged, never guessed.</li>
+            <li><b>Download your finished inventory.</b> One folder per vehicle, ready for your website and listing sites. New arrivals can be done every month.</li>
+          </ol>
+        </section>
         <section className="present-offer"><h2>Simple pricing</h2>
-          <p><b>${price.price_per_vehicle} per vehicle</b>, up to {price.photos_included} photos. Turnaround {biz.turnaround}. Every photo is checked by a person before delivery.</p>
+          <p><b>${price.price_per_vehicle} per vehicle</b>, up to {price.photos_included} photos. Introductory offer: your first {price.intro_vehicles} vehicles for ${price.intro_price}. New arrivals every month: ${price.monthly_price}/month for up to {price.monthly_vehicle_allowance} vehicles.{biz.turnaround ? ` Turnaround ${biz.turnaround}.` : ""} Every photo is checked by a person before delivery.</p>
           {(biz.your_name || biz.your_phone || biz.your_email) && <p>{[biz.your_name, biz.your_phone, biz.your_email].filter(Boolean).join(" · ")}</p>}
         </section>
         {credits.length > 0 && <footer className="small muted">Example photos: {credits.map((c) => c.replace(/\s+/g, " ")).join("; ")}. Edited versions of {[...new Set(credits.map(openLicence).filter(Boolean))].join(" / ")} photos are shared under the same licence.</footer>}
       </>)}
-      <p className="noprint small"><Link href="/portfolio">← Back to managing the portfolio</Link></p>
+      <p className="noprint small"><Link href="/portfolio">← Back to managing the portfolio</Link> · <PrintButton /></p>
     </div>);
 }

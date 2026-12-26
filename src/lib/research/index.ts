@@ -100,9 +100,9 @@ export function inventoryFlag(prev: number | null, next: number, method: string)
     note: stated ? "The dealer's own inventory page states this total. Not yet confirmed by hand." : "Uncertain: the reading may be incomplete. Check by hand." };
 }
 
-const SNAP = `SELECT name, website, phone, phone_verified, email, inventory_size, inventory_source, access_status, score, stage,
+export const SNAP = `SELECT name, website, phone, phone_verified, email, inventory_size, inventory_source, access_status, score, stage,
   (photo_assessment->>'cluttered_fraction')::float cluttered, (photo_assessment->>'studio_fraction')::float studio, (photo_assessment->>'vehicles_analyzed')::int analyzed,
-  (photo_assessment->'photo_source'->>'best_width')::int best_width, (photo_assessment->'photo_source'->>'photos')::int photos_measured,
+  (photo_assessment->'photo_source'->>'best_width')::int best_width, (CASE jsonb_typeof(photo_assessment->'photo_source'->'photos') WHEN 'array' THEN jsonb_array_length(photo_assessment->'photo_source'->'photos') WHEN 'number' THEN (photo_assessment->'photo_source'->>'photos')::int END) photos_measured,
   photo_assessment->'photo_source'->>'measured_at' measured_at, photo_assessment->'measured_tags' tags, photo_assessment->>'clutter_method' method
   FROM dealerships WHERE id = $1`;
 

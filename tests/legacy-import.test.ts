@@ -77,7 +77,10 @@ describe("original AutoStudio import", () => {
   it("sales package uses only recorded facts and labels gaps", () => {
     const pkg = salesPackage({ name: "Alpha", city: "Williston", state: "VT", phone: "802", phone_verified: false, decision_maker: null, decision_maker_title: null,
       inventory_size: 29, photo_assessment: { evidence: ["8 of 8 analysed vehicles have busy backgrounds behind the car"] }, research: null }, DEFAULT_BUSINESS, DEFAULT_PRICING, false);
-    expect(pkg.script).toContain("8 of 8 analysed vehicles have busy backgrounds");
+    // an old automatic measurement is never stated to the dealer as an observation; only your own visual review is
+    expect(pkg.script).not.toContain("8 of 8 analysed");
+    expect(pkg.script).toContain("I took a look at how your cars are presented online");
+    expect(pkg.script).not.toMatch(/48 hours/);
     expect(pkg.script).toContain("not verified");
     expect(pkg.warnings.join(" ")).toContain("Add your name");
     expect(quote(29, DEFAULT_PRICING).full).toBe(100 + 19 * 15);   // $15 per vehicle, up to 20 photos included

@@ -187,9 +187,16 @@ export async function prospectList(db: Db, step?: string, q?: string, test = fal
   if (step) { params.push(step); where.push(`x.pipeline = $${params.length}`); }
   else where.push("x.pipeline NOT IN ('converted', 'not_interested')");
   if (q) { params.push(`%${q}%`); where.push(`(x.name ILIKE $${params.length} OR x.city ILIKE $${params.length})`); }
+  // call priority (facts only): verified phone, your own look at their photos, a useful inventory size, large originals
+  const PRIORITY = `(CASE WHEN x.phone_verified THEN 3 ELSE 0 END)
+    + (CASE x.photo_assessment->>'visual_class' WHEN 'busy' THEN 3 WHEN 'mixed' THEN 2 WHEN 'professional' THEN -5 WHEN 'unsuitable' THEN -5 ELSE 0 END)
+    + (CASE WHEN x.inventory_size BETWEEN 20 AND 150 THEN 2 WHEN x.inventory_size > 150 THEN 1 WHEN x.inventory_size < 20 THEN -1 ELSE 0 END)
+    + (CASE WHEN (x.photo_assessment->'photo_source'->>'best_width')::int >= 1000 THEN 1 ELSE 0 END)`;
   return db.query<{ id: string; name: string; city: string | null; state: string | null; phone: string | null; phone_verified: boolean; pipeline: string;
-    next_follow_up: string | null; last_contact: string | null; score: number | null }>(
-    `SELECT x.id, x.name, x.city, x.state, x.phone, x.phone_verified, x.pipeline, x.next_follow_up, x.score,
+    next_follow_up: string | null; last_contact: string | null; score: number | null; inventory_size: number | null; visual_class: string | null; best_width: number | null; priority: number; website: string | null }>(
+    `SELECT x.id, x.name, x.city, x.state, x.phone, x.phone_verified, x.pipeline, x.next_follow_up, x.score, x.inventory_size, x.website,
+       x.photo_assessment->>'visual_class' visual_class, (x.photo_assessment->'photo_source'->>'best_width')::int best_width, ${PRIORITY} priority,
        (SELECT max(created_at) FROM contact_log c WHERE c.dealership_id = x.id) last_contact
-     FROM dealerships x WHERE ${where.join(" AND ")} ORDER BY x.next_follow_up NULLS LAST, x.score DESC NULLS LAST LIMIT 200`, params);
+     FROM dealerships x WHERE ${where.join(" AND ")}
+     ORDER BY (x.next_follow_up IS NOT NULL AND x.next_follow_up <= now()) DESC, ${PRIORITY} DESC, x.score DESC NULLS LAST LIMIT 200`, params);
 }

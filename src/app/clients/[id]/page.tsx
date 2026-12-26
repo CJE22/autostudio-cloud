@@ -25,6 +25,8 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       {simulated && <p className="small"><Badge tone="info">done</Badge> {simulated} simulated result{simulated === "1" ? "" : "s"} created. Review them in the gallery.</p>}
       <p className="small"><Link href="/clients">← Clients</Link> · <Link href={`/prospects/${c.dealership_id}`}>Dealership profile, contacts and permissions</Link></p>
       <Card title="Photography" right={waiting ? <form action={processClientNew}><input type="hidden" name="client" value={id} /><button className="primary">{c.is_test ? "Simulate" : "Process"} {waiting} new photo{waiting === 1 ? "" : "s"} ({SIMPLE_BACKGROUNDS[bg as keyof typeof SIMPLE_BACKGROUNDS]?.name ?? bg})</button></form> : null}>
+        {w.galleries.some((g) => g.approved > 0) && <p className="small"><a className="btn" href={`/api/clients/${id}/inventory-zip`}>Download finished inventory (all vehicles)</a>
+          <span className="muted"> Approved, unwatermarked photos only, one folder per vehicle{c.branding.text ? "; branded copies included in each vehicle's branded folder" : ""}.</span></p>}
         {!externalOk && <p className="small"><Badge tone="warn">permission</Badge> No recorded permission to send this client&apos;s photos to Photoroom yet. Record it on the dealership profile.</p>}
         <form action="/api/studio/upload" method="post" encType="multipart/form-data" className="row">
           <input type="hidden" name="client_id" value={id} />
