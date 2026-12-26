@@ -91,7 +91,7 @@ export async function composeSixForGallery(form: FormData) {
   if (!pads.length) back("This vehicle has no Photoroom cutout yet.");
   const { plateReady } = await import("@/lib/photo/environments");
   let n = 0;
-  for (const p of pads) for (const e of ENVIRONMENTS) if (plateReady(e.key)) { await enqueue(d, "photo.environment_compose", { photoId: p.photo_id, padId: p.id, env: e.key }, { key: `env_compose:${p.id}:${e.key}`, maxAttempts: 2 }); n++; }
+  for (const p of pads) for (const e of ENVIRONMENTS) if (plateReady(e.key)) { await enqueue(d, "photo.environment_compose", { photoId: p.photo_id, padId: p.id, env: e.key }, { key: `env_compose:${p.id}:${e.key}`, maxAttempts: 2, priority: 8 }); n++; }
   await audit("environment.compose_gallery", tag, { jobs: n });
   back(`Making ${n} environment versions on this PC ($0). Refresh in a minute.`);
 }

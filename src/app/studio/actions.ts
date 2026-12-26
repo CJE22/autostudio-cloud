@@ -1021,7 +1021,7 @@ export async function approveProductionBatch(form: FormData) {
   }
   if (b.photo_ids.length) {
     try { await arm(d, id); } catch { refuse("Another paid or live batch is still running. Wait for it to finish."); }
-    await enqueue(d, "photo.production", { batchId: id }, { key: `production:${id}`, maxAttempts: 1 });
+    await enqueue(d, "photo.production", { batchId: id }, { key: `production:${id}`, maxAttempts: 1, priority: 10 });
   } else await d.query("UPDATE photo_batches SET status = 'done', finished_at = now(), stop_reason = 'No paid calls needed.' WHERE id = $1", [id]);
   await audit("production.approved", id, { text });
   revalidatePath("/studio"); redirect(`/studio/batches/${id}`);
