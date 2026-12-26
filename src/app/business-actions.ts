@@ -35,11 +35,25 @@ export async function saveClientPrefs(form: FormData) {
   const bg = String(form.get("background") ?? "");
   const prefs = { background: bg in SIMPLE_BACKGROUNDS ? bg : "light_gray", turnaround: String(form.get("turnaround") ?? "").slice(0, 60), notes: String(form.get("notes") ?? "").slice(0, 2000),
     interiors: form.get("interiors") === "process" ? "process" : "unchanged" };
-  const branding = { text: String(form.get("brand_text") ?? "").slice(0, 120), colour: String(form.get("brand_colour") ?? "").slice(0, 20), placement: String(form.get("brand_placement") ?? "none").slice(0, 20) };
   const status = String(form.get("status") ?? "");
-  await d.query("UPDATE clients SET preferences = $2, branding = $3, status = CASE WHEN $4 IN ('onboarding', 'active', 'paused', 'ended') THEN $4 ELSE status END WHERE id = $1",
-    [id, JSON.stringify(prefs), JSON.stringify(branding), status]);
+  await d.query("UPDATE clients SET preferences = $2, status = CASE WHEN $3 IN ('onboarding', 'active', 'paused', 'ended') THEN $3 ELSE status END WHERE id = $1",
+    [id, JSON.stringify(prefs), status]);
   await audit("client.preferences", id);
+  revalidatePath(`/clients/${id}`);
+}
+
+/** The dealer's branding: style, colours, contact line, logo placement. Applied locally at download (no API call). */
+export async function saveClientBranding(form: FormData) {
+  const id = String(form.get("client")); const d = await db();
+  const style = String(form.get("style") ?? "none");
+  const colour = (k: string, dflt: string) => { const v = String(form.get(k) ?? ""); return /^#[0-9a-f]{6}$/i.test(v) ? v : dflt; };
+  const num = (k: string, lo: number, hi: number, dflt: number) => { const n = Number(form.get(k)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : dflt; };
+  const pos = String(form.get("position") ?? "center");
+  const b = { style: ["none", "wall", "corner", "banner", "frame"].includes(style) ? style : "none", primary: colour("primary", "#101828"), secondary: colour("secondary", "#ffffff"),
+    phone: String(form.get("phone") ?? "").slice(0, 40), website: String(form.get("website") ?? "").slice(0, 80), location: String(form.get("location") ?? "").slice(0, 80),
+    position: ["left", "center", "right", "tl", "tr", "bl", "br"].includes(pos) ? pos : "center", size: num("size", 5, 40, 18), opacity: num("opacity", 20, 100, 85) };
+  await d.query("UPDATE clients SET branding = $2 WHERE id = $1", [id, JSON.stringify(b)]);
+  await audit("client.branding", id, b);
   revalidatePath(`/clients/${id}`);
 }
 

@@ -101,8 +101,9 @@ async function Presentation() {
             <figure key={o.id}><img src={img(o.after, 900)} alt={bgName(o.background) ?? ""} /><figcaption>{bgName(o.background)}</figcaption></figure>))}</div>
         </section>}
         {hero[0] && <section><h2>Your branding, if you want it</h2>
-          <div className="present-options"><figure><img src={img(one(hero[0]).after, 900)} alt="Without branding" /><figcaption>Without branding</figcaption></figure>
-            <figure><img src={`/api/portfolio/brand-example?item=${one(hero[0]).id}`} alt="With a branding bar (example text)" /><figcaption>With your name and phone as a separate layer (example text). The photo itself is unchanged and always delivered without it too.</figcaption></figure></div>
+          <p className="small muted">Examples with a fictional dealership&apos;s logo. Your own logo is used exactly as you supply it, added after editing, and never placed over the vehicle. You always get the unbranded photos too.</p>
+          <div className="present-options">{(["wall", "corner", "banner", "frame"] as const).map((st) => (
+            <figure key={st}><img src={`/api/portfolio/brand-example?item=${one(hero[0]).id}&style=${st}`} alt={`Example: ${st}`} /><figcaption>Example: {({ wall: "logo on the studio wall", corner: "corner logo", banner: "bottom banner", frame: "branded frame" })[st]}</figcaption></figure>))}</div>
         </section>}
         {galleries.slice(0, 3).map(([tag, xs]) => { const uniq = [...new Map(xs.map((x) => [x.photo_id, x])).values()]; return (
           <section key={tag}><h2>Complete vehicle: {tag.slice(8).replace(/-/g, " ")}</h2>

@@ -4,15 +4,18 @@ import { db } from "@/lib/db";
 import { clientWorkspace } from "@/lib/clients";
 import { SIMPLE_BACKGROUNDS } from "@/lib/jobs/photo-handlers";
 import { BASES } from "@/lib/photo/library";
-import { addAgreement, addInvoice, markInvoicePaid, recordDelivery, saveClientPrefs } from "../../business-actions";
+import { addAgreement, addInvoice, markInvoicePaid, recordDelivery, saveClientBranding, saveClientPrefs } from "../../business-actions";
+import { clientBranding } from "@/lib/branding";
+import { STYLES } from "@/lib/photo/brand";
 import { processClientNew } from "../../studio/actions";
 import { Badge, Card, Empty, Page, usd } from "../../ui";
 
 const BASIS_TEXT: Record<string, string> = { own_photos: "My own photos", dealer_written_permission: "Dealer gave written permission", dealer_provided_folder: "Dealer provided the folder", test_image: "Licensed test image" };
 
-export default async function ClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ simulated?: string }> }) {
+export default async function ClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ simulated?: string; brand_error?: string }> }) {
   const { id } = await params;
-  const { simulated } = await searchParams;
+  const { simulated, brand_error: brandError } = await searchParams;
+  const brand = (await clientBranding(await db(), id))!;
   const w = await clientWorkspace(await db(), id);
   if (!w) notFound();
   const { c, galleries, deliveries, agreements, invoices, perms } = w;
@@ -26,7 +29,8 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       <p className="small"><Link href="/clients">← Clients</Link> · <Link href={`/prospects/${c.dealership_id}`}>Dealership profile, contacts and permissions</Link></p>
       <Card title="Photography" right={waiting ? <form action={processClientNew}><input type="hidden" name="client" value={id} /><button className="primary">{c.is_test ? "Simulate" : "Process"} {waiting} new photo{waiting === 1 ? "" : "s"} ({SIMPLE_BACKGROUNDS[bg as keyof typeof SIMPLE_BACKGROUNDS]?.name ?? bg})</button></form> : null}>
         {w.galleries.some((g) => g.approved > 0) && <p className="small"><a className="btn" href={`/api/clients/${id}/inventory-zip`}>Download finished inventory (all vehicles)</a>
-          <span className="muted"> Approved, unwatermarked photos only, one folder per vehicle{c.branding.text ? "; branded copies included in each vehicle's branded folder" : ""}.</span></p>}
+          {" "}{brand.b.style !== "none" && brand.authorized && <><a className="btn" href={`/api/clients/${id}/inventory-zip?which=branded`}>Branded only</a> <a className="btn" href={`/api/clients/${id}/inventory-zip?which=unbranded`}>Unbranded only</a></>}
+          <span className="muted"> Approved, unwatermarked photos only, one folder per vehicle{brand.b.style !== "none" && brand.authorized ? "; the full download has branded and unbranded folders side by side" : ""}.</span></p>}
         {!externalOk && <p className="small"><Badge tone="warn">permission</Badge> No recorded permission to send this client&apos;s photos to Photoroom yet. Record it on the dealership profile.</p>}
         <form action="/api/studio/upload" method="post" encType="multipart/form-data" className="row">
           <input type="hidden" name="client_id" value={id} />
@@ -52,14 +56,46 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
         {deliveries.length > 0 && <><h3>Deliveries</h3><ul className="small plain">{deliveries.map((x) => <li key={x.id}>{new Date(x.delivered_at).toLocaleDateString()} · {x.gallery_tag.slice(8).replace(/-/g, " ")} · {x.photos} photos{x.note ? ` · ${x.note}` : ""}</li>)}</ul></>}
       </Card>
       <div className="grid">
+        <Card title="Branding" id="branding">
+          {brandError && <p className="small"><Badge tone="bad">Logo not saved</Badge> {brandError}</p>}
+          {!brand.authorized && <p className="small"><Badge tone="warn">permission</Badge> Record &ldquo;Use their branding&rdquo; on the <Link href={`/prospects/${c.dealership_id}`}>dealership profile</Link> before branded photos can be downloaded. Use only a logo the dealer gave you.</p>}
+          <form action={`/api/clients/${id}/logo`} method="post" encType="multipart/form-data" className="row small">
+            {brand.logo ? <img src={`/api/clients/${id}/logo?v=${Date.now()}`} alt="Dealer logo" style={{ height: 40, background: "#f2f4f7", padding: 4, borderRadius: 4 }} /> : <span className="muted">No logo yet.</span>}
+            <input type="file" name="logo" accept=".png,.svg,.jpg,.jpeg,image/png,image/svg+xml,image/jpeg" required />
+            <button>{brand.logo ? "Replace logo" : "Upload logo"}</button>
+          </form>
+          <form action={saveClientBranding} className="stack" style={{ marginTop: 8 }}>
+            <input type="hidden" name="client" value={id} />
+            <label className="small">Style <select name="style" defaultValue={brand.b.style}>{Object.entries(STYLES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+            <div className="row small">
+              <label>Placement <select name="position" defaultValue={brand.b.position}>
+                <optgroup label="Studio wall"><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></optgroup>
+                <optgroup label="Corner"><option value="tl">Top left</option><option value="tr">Top right</option><option value="bl">Bottom left</option><option value="br">Bottom right</option></optgroup></select></label>
+              <label>Size <input type="number" name="size" min={5} max={40} defaultValue={brand.b.size} style={{ width: 60 }} />% of width</label>
+              <label>Opacity <input type="number" name="opacity" min={20} max={100} defaultValue={brand.b.opacity} style={{ width: 60 }} />%</label>
+            </div>
+            <div className="row small">
+              <label>Main colour <input type="color" name="primary" defaultValue={brand.b.primary} /></label>
+              <label>Second colour <input type="color" name="secondary" defaultValue={brand.b.secondary} /></label>
+            </div>
+            <label className="small">Phone <input name="phone" defaultValue={brand.b.phone ?? c.phone ?? ""} /></label>
+            <label className="small">Website <input name="website" defaultValue={brand.b.website ?? (c.website ?? "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")} /></label>
+            <label className="small">Location <input name="location" defaultValue={brand.b.location ?? [c.city, c.state].filter(Boolean).join(", ")} /></label>
+            <button>Save branding</button>
+          </form>
+          {brand.b.style !== "none" && <div className="row" style={{ marginTop: 8, alignItems: "flex-start" }}>
+            <figure style={{ margin: 0, flex: 1 }}><img src={`/api/clients/${id}/brand-preview?kind=exterior&v=${Date.now()}`} alt="Preview: exterior" style={{ width: "100%" }} /><figcaption className="small muted">Preview: exterior</figcaption></figure>
+            <figure style={{ margin: 0, flex: 1 }}><img src={`/api/clients/${id}/brand-preview?kind=interior&v=${Date.now()}`} alt="Preview: interior" style={{ width: "100%" }} /><figcaption className="small muted">Preview: interior</figcaption></figure>
+          </div>}
+          <p className="small muted">Added on this PC to copies of finished photos when you download (no Photoroom credits). It applies to the whole inventory and to every future vehicle. The logo is only scaled, never redrawn. Wall and corner logos go only on empty studio background, never on the vehicle; where that isn&apos;t possible (interiors, tight framing) the logo is left off that photo and noted. The banner and frame add space around the photo instead.</p>
+        </Card>
         <Card title="Preferences">
           <form action={saveClientPrefs} className="stack">
             <input type="hidden" name="client" value={id} />
             <label className="small">Status <select name="status" defaultValue={c.status}>{["onboarding", "active", "paused", "ended"].map((s) => <option key={s}>{s}</option>)}</select></label>
             <label className="small">Background <select name="background" defaultValue={bg}>{Object.entries(SIMPLE_BACKGROUNDS).map(([k, b]) => <option key={k} value={k}>{b.name}</option>)}</select></label>
-            <label className="small">Interiors <select name="interiors" defaultValue={c.preferences.interiors ?? "unchanged"}><option value="unchanged">Deliver unchanged</option><option value="process">Ask me per gallery</option></select></label>
-            <label className="small">Turnaround <input type="text" name="turnaround" defaultValue={c.preferences.turnaround ?? ""} placeholder="e.g. 48 hours" /></label>
-            <label className="small">Branding text (separate layer) <input type="text" name="brand_text" defaultValue={c.branding.text ?? ""} placeholder="none" /></label>
+            <label className="small">Interiors <select name="interiors" defaultValue={c.preferences.interiors ?? "process"}><option value="process">Replace outside scenery through the windows where safe (2 calls each)</option><option value="unchanged">Deliver unchanged</option></select></label>
+            <label className="small">Turnaround <input type="text" name="turnaround" defaultValue={c.preferences.turnaround ?? ""} placeholder="only once measured" /></label>
             <label className="small">Notes <textarea name="notes" rows={2} defaultValue={c.preferences.notes ?? ""} /></label>
             <button>Save preferences</button>
           </form>

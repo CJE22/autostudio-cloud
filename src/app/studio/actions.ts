@@ -883,8 +883,9 @@ export async function processClientNew(form: FormData) {
       AND NOT EXISTS (SELECT 1 FROM photo_versions v WHERE v.photo_id = p.id AND (v.provider = 'photoroom-native' OR v.provider LIKE 'photoroom-%-padded' OR v.provider IN ('original-unchanged', 'simulated')))
     ORDER BY created_at`, [clientId]);
   const ok: PhotoRow[] = []; for (const p of photos) if ((await eligible(d, "exterior", p)).ok) ok.push(p);
-  if (!ok.length) throw new Error("No new exterior photos are waiting for this client (or their photo types still need confirming).");
+  const none = () => { if (!ok.length) throw new Error("No new exterior photos are waiting for this client (or their photo types still need confirming)."); };
   if (cl?.is_test) {
+    none();
     // test client: simulated results only (no API call, stamped SIMULATED TEST)
     const { simulateResult } = await import("@/lib/photo/simulate");
     const { SIMPLE_BACKGROUNDS } = await import("@/lib/jobs/photo-handlers");
@@ -894,17 +895,28 @@ export async function processClientNew(form: FormData) {
   }
   // with a confirmed paid subscription the batch is a PAID batch (still waits for your approval); otherwise a free
   // sandbox test (watermarked). Photos already processed in paid production are never sent again.
-  const { productionPlan } = await import("@/lib/photo/production");
+  const { productionPlan, stepsFor, PRODUCTION_BATCH_MAX } = await import("@/lib/photo/production");
   if (await productionPlan(d)) {
-    const done = new Set((await d.query<{ photo_id: string }>("SELECT photo_id FROM production_calls WHERE photo_id = ANY($1::uuid[])", [ok.map((p) => p.id)])).map((x) => x.photo_id));
-    const send = ok.filter((p) => !done.has(p.id)).map((p) => p.id);
-    if (!send.length) throw new Error("These photos were already processed in paid production.");
-    const pr = await d.query<{ id: string }>(`INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox, mode, shadow_style, purpose, client_id, steps)
-      VALUES ('photoroom', $1, $2, $3, false, 'production', $4, 'client', $5, $6) RETURNING id`, [send, ["hd_shadow_padded", `native:${background}`], send.length, await currentShadowStyle(d), clientId,
-      JSON.stringify(Object.fromEntries(send.map((x) => [x, ["hd_shadow_padded"]])))]);
-    await audit("production.prepared", pr[0].id, { kind: "client_new", background, calls: send.length });
-    redirect(`/studio/batches/${pr[0].id}`);
+    // every new photo of the client: exteriors (1 call), interiors with outside scenery (2 calls, unless the client
+    // wants interiors unchanged), close-ups (no call). Photos already done in paid production are never sent again.
+    const all = await d.query<{ id: string; shot_type: string | null }>(`SELECT p.id, p.shot_type FROM photos p WHERE p.client_id = $1 AND p.shot_type IS NOT NULL
+        AND (p.shot_type_source = 'manual' OR COALESCE(p.shot_type_confidence, 0) >= 0.8)
+        AND NOT EXISTS (SELECT 1 FROM production_calls c WHERE c.photo_id = p.id)
+        AND NOT EXISTS (SELECT 1 FROM photo_versions v WHERE v.photo_id = p.id AND NOT v.sandbox AND v.provider IN ('photoroom-native', 'interior-background', 'original-unchanged'))
+      ORDER BY p.created_at`, [clientId]);
+    const keepInteriors = (cl?.preferences as { interiors?: string } | undefined)?.interiors === "unchanged";
+    const f = new FormData(); let calls = 0;
+    for (const p of all) {
+      const st = await stepsFor(p.shot_type);
+      const n = keepInteriors && st[0] !== "hd_shadow_padded" ? 0 : st.length;
+      if (calls + n > PRODUCTION_BATCH_MAX) break;     // the rest goes in the next batch
+      calls += n; f.append("photo", p.id);
+    }
+    f.set("background", background); f.set("purpose", "client"); f.set("client", clientId);
+    if (keepInteriors) f.set("interiors", "unchanged");
+    return prepareProductionBatch(f);
   }
+  none();
   const r = await d.query<{ id: string }>("INSERT INTO photo_batches (provider, photo_ids, operations, calls_planned, sandbox) VALUES ('photoroom', $1, $2, $3, $4) RETURNING id",
     [ok.map((p) => p.id), ["full_test", `native:${background}`], ok.length, photoroomIsSandbox()]);
   await audit("batch.prepared", clientId, { kind: "client_new", background, photos: ok.length });
@@ -924,6 +936,7 @@ export async function prepareProductionBatch(form: FormData) {
   const background = SIMPLE_BACKGROUNDS[String(form.get("background"))] ? String(form.get("background")) : "light_gray";
   const purpose = form.get("purpose") === "portfolio_test" ? "portfolio_test" : "client";
   const clientId = /^[0-9a-f-]{36}$/.test(String(form.get("client") ?? "")) ? String(form.get("client")) : null;
+  const keepInteriors = form.get("interiors") === "unchanged";
   const photos = await d.query<PhotoRow & { shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null }>("SELECT * FROM photos WHERE id = ANY($1::uuid[])", [ids]);
   const paid = await d.query<{ photo_id: string; step: string }>("SELECT DISTINCT photo_id, step FROM production_calls WHERE photo_id = ANY($1::uuid[])", [ids]);
   const send: string[] = [], unchanged: string[] = [], steps: Record<string, string[]> = {};
@@ -933,7 +946,7 @@ export async function prepareProductionBatch(form: FormData) {
     const confirmed = p.shot_type_source === "manual" || (p.shot_type_confidence ?? 0) >= 0.8;
     if (!confirmed) throw new Error(`${p.original_name}: confirm its photo type first (exterior, mixed or which interior view).`);
     const all = await stepsFor(p.shot_type);
-    if (!all.length) { unchanged.push(id); continue; }
+    if (!all.length || (keepInteriors && all[0] !== "hd_shadow_padded")) { unchanged.push(id); continue; }
     const todo = all.filter((st) => !paid.some((x) => x.photo_id === id && x.step === st));
     if (!todo.length) continue;                       // already processed in paid production
     if (todo.length !== all.length) throw new Error(`${p.original_name} was partly processed before; use "Reprocess" on its page.`);
