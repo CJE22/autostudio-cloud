@@ -38,6 +38,26 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.native_compose": async ({ db, job }) => { const { batchId, photoId, padId, background } = job.payload as { batchId: string; photoId: string; padId: string; background?: string };
     return runNativeCompose(db, photoId, padId, background ?? (batchId ? await nativeBackground(db, batchId) : null) ?? "light_gray"); },
   "photo.production": async (ctx) => (await import("@/lib/photo/production")).runProduction(ctx),
+  /** Research: Photoroom's own AI background guided by our environment image (SANDBOX, free, watermarked). */
+  "photo.guided_bg_test": async ({ db, job, fetch: f }) => {
+    const { photoId, env, scale } = job.payload as { photoId: string; env: string; scale: number };
+    const { ENV, platePath } = await import("@/lib/photo/environments");
+    const e = ENV[env]; if (!e || e.kind !== "plate") throw new PermanentPhotoError("Unknown environment.");
+    const p = (await db.query<{ original_path: string; original_name: string; width: number; height: number }>(
+      "SELECT original_path, original_name, width, height FROM photos WHERE id = $1", [photoId]))[0];
+    if (!p) throw new PermanentPhotoError("Photo not found.");
+    await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
+    const { sandboxGuidedBackground } = await import("@/lib/providers/photoroom");
+    let png: Buffer;
+    try {
+      png = await sandboxGuidedBackground(f, fs.readFileSync(abs(p.original_path)), p.original_name, { width: Number(p.width), height: Number(p.height) },
+        fs.readFileSync(platePath(env)), { prompt: e.prompt!, seed: e.seed!, scale });
+      await recordUsage(db, { provider: "photoroom", operation: "sandbox.guided_bg_test", ok: true, sandbox: true, units: 1, costUsd: 0, jobId: job.id, detail: `${env} ${scale}` });
+    } catch (err) { await recordUsage(db, { provider: "photoroom", operation: "sandbox.guided_bg_test", ok: false, sandbox: true, units: 0, costUsd: 0, jobId: job.id, detail: String(err).slice(0, 300) }); wrapPhotoroom(err); }
+    const file = path.join(DIRS.work(), "guided-tests", `${photoId}-${env.slice(4)}-${scale}.png`);
+    fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, png!);
+    return { file };
+  },
   /** Free SANDBOX preview of an environment's empty scene (watermarked; approved by you on the Portfolio page). */
   "photo.environment_preview": async ({ db, job, fetch: f }) => {
     const { env } = job.payload as { env: string };
@@ -254,7 +274,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
  *  not exterior (dashboard, seats, cargo, engine...): those go through the interior background-only process. A photo
  *  with an unsettled automatic type is refused too, so a guess can never send an interior through extraction. */
 export const EXTERIOR_ONLY = new Set(["photo.live_trial", "photo.live_analysis", "photo.shadow_style", "photo.sandbox_full", "photo.style_test",
-  "photo.environment", "photo.screen", "photo.composite", "photo.pr_edit"]);
+  "photo.environment", "photo.screen", "photo.composite", "photo.pr_edit", "photo.guided_bg_test"]);
 export async function assertExterior(db: Db, photoId: string | undefined): Promise<void> {
   if (!photoId) return;
   const p = (await db.query<{ shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null }>(

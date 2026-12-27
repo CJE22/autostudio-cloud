@@ -183,6 +183,24 @@ export async function sandboxPadded(f: typeof fetch, image: Buffer, filename: st
   return { png: Buffer.from(await res.arrayBuffer()), padding: p, uncertainty: u === null || u === "" ? null : Number(u) };
 }
 
+/** Research (SANDBOX, free, watermarked): Photoroom's own AI background for one photo, guided by one of our approved
+ *  environment images, on the photo's own frame (no crop, no padding, no relight, no other operation). Used only to
+ *  compare Photoroom's native perspective/lighting matching with our local renderer; never delivered. */
+export async function sandboxGuidedBackground(f: typeof fetch, image: Buffer, filename: string, dims: { width: number; height: number },
+  guidance: Buffer, o: { prompt: string; seed: number; scale: number }): Promise<Buffer> {
+  const sc = Math.min(1, 4999 / Math.max(dims.width, dims.height));
+  const form = new FormData();
+  form.append("imageFile", new Blob([new Uint8Array(image)]), filename);
+  form.append("background.guidance.imageFile", new Blob([new Uint8Array(guidance)]), "guidance.png");
+  const fields: Record<string, string> = { removeBackground: "true", referenceBox: "originalImage", padding: "0",
+    outputSize: `${Math.floor(dims.width * sc)}x${Math.floor(dims.height * sc)}`, "export.format": "png",
+    "background.prompt": o.prompt, "background.seed": String(o.seed), "background.guidance.scale": String(o.scale),
+    "background.expandPrompt.mode": "ai.never", "shadow.mode": "ai.soft" };
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  const res = await post(f, editUrl(), form, { "pr-ai-background-model-version": "background-studio-beta-2025-03-17", "pr-ai-shadows-model-version": "2026-04-15", "pr-hd-background-removal": "auto" });
+  return Buffer.from(await res.arrayBuffer());
+}
+
 // ------------------------------------------------------------------------------------------- interiors
 /** What the interior outline keeps (Photoroom text-guided segmentation, documented as a preview feature: singular
  *  forms, comma-separated). Everything belonging to the vehicle is listed; the scenery seen through the glass is the
