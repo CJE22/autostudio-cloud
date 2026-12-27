@@ -21,7 +21,8 @@ const PLAN = { plan: "plus", subscription: 1000, fields: ["images", "plan"], mon
 function fake(o: { plan?: string; subscription?: number; available?: number; decrement?: number } = {}) {
   let available = o.available ?? 1000; let edits = 0;
   const f = (async (url: string) => {
-    if (String(url).endsWith("/v1/segment")) { edits++; available -= o.decrement ?? 1; const png = await sharp({ create: { width: 40, height: 30, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 1 } } }).png().toBuffer(); return new Response(new Uint8Array(png), { status: 200, headers: { "content-type": "image/png", "x-uncertainty-score": "0.05" } }); }
+    if (String(url).endsWith("/v1/segment")) { edits++; available = Math.round((available - (o.decrement ?? 0.2)) * 10) / 10; // Plus plan: Remove Background = 0.2 image
+      const png = await sharp({ create: { width: 40, height: 30, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 1 } } }).png().toBuffer(); return new Response(new Uint8Array(png), { status: 200, headers: { "content-type": "image/png", "x-uncertainty-score": "0.05" } }); }
     if (String(url).endsWith("/v2/account")) return new Response(JSON.stringify({ plan: o.plan ?? "plus", images: { available, subscription: o.subscription ?? 1000 } }), { status: 200 });
     edits++; available -= o.decrement ?? 1;
     const png = await sharp({ create: { width: 40, height: 30, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();

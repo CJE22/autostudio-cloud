@@ -8,7 +8,8 @@
 //     its approved maximum, not even after a crash.
 //  4. A photo's step is never paid twice by accident: its earlier result is reused. Reprocessing (a correction) is
 //     possible only in a correction batch you approve explicitly, with its reason, as attempt 2, 3, ...
-//  5. No retries. After every call the balance must drop by exactly one image, otherwise the batch stops.
+//  5. No retries. After every call the balance must drop by exactly the images that call uses (1, or 0.2 for the
+//     Remove Background outline), otherwise the batch stops.
 //  6. Only background removal and Photoroom's shadow are requested (the same fixed field list as the live trial).
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -67,6 +68,9 @@ interface ProdBatch { id: string; status: string; mode: string; photo_ids: strin
   steps: Record<string, Step[]>; correction_reason: string | null }
 
 export type Step = "hd_shadow_padded" | "interior_segment" | "interior_outline";
+/** Images Photoroom takes per successful call on the Plus plan: the Image Editing API (v2/edit) uses 1; the Remove
+ *  Background API (v1/segment) uses 0.2 (docs.photoroom.com, "How are API calls billed"). */
+export const IMAGES_PER_CALL: Record<Step, number> = { hd_shadow_padded: 1, interior_segment: 0.2, interior_outline: 1 };
 export const STEP_LABEL: Record<Step, string> = { hd_shadow_padded: "exterior: background and shadow", interior_segment: "interior: outline 1", interior_outline: "interior: outline 2" };
 
 /** Paid steps for a photo type. Exteriors (and open-door/tailgate views): one call. Interiors: two outlines, so the
@@ -197,13 +201,14 @@ export async function runProduction({ db, job, fetch: f }: Ctx): Promise<unknown
           await stop(db, batchId, `${p.original_name}: ${msg}`, "stopped"); return { stopped: true };
         }
         const price = plan ? plan.monthly_price_usd / plan.subscription : 0;
-        await recordUsage(db, { provider: "photoroom", operation: "production.edit", ok: true, sandbox: false, units: 1, costUsd: price, jobId: job.id, detail: `paid batch ${batchId.slice(0, 8)} · ${step}` });
+        await recordUsage(db, { provider: "photoroom", operation: "production.edit", ok: true, sandbox: false, units: 1, costUsd: price * IMAGES_PER_CALL[step], jobId: job.id, detail: `paid batch ${batchId.slice(0, 8)} · ${step}` });
         await db.query("UPDATE production_calls SET version_id = $4, mask_id = $5, done_at = now() WHERE photo_id = $1 AND step = $2 AND attempt = $3",
           [photoId, step, attempt, saved.version_id ?? null, saved.mask_id ?? null]);
         await db.query("UPDATE photo_batches SET calls_done = calls_done + 1 WHERE id = $1", [batchId]);
         const after = await getAccount(f, "production");
-        if (account.available === null || after.available === null || account.available - after.available !== 1) {
-          await stop(db, batchId, `After ${p.original_name} (${STEP_LABEL[step]}) the balance went from ${account.available} to ${after.available}, not down by exactly 1. Stopped as a precaution.`, "stopped");
+        const expected = IMAGES_PER_CALL[step];
+        if (account.available === null || after.available === null || Math.abs(account.available - after.available - expected) > 0.001) {
+          await stop(db, batchId, `After ${p.original_name} (${STEP_LABEL[step]}) the balance went from ${account.available} to ${after.available}, not down by exactly ${expected}. Stopped as a precaution.`, "stopped");
           return { stopped: true };
         }
       }

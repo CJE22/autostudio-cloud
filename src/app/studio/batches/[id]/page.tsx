@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { freeCallsToday } from "@/lib/spend";
-import { approveBatch, approveLiveTrialBatch, approveProductionBatch, declineBatch, rerunLiveAnalysis, rerunStyleAnalysis, stopProductionBatch, prepareCorrection } from "../../actions";
+import { approveBatch, approveLiveTrialBatch, approveProductionBatch, resumeProductionBatch, declineBatch, rerunLiveAnalysis, rerunStyleAnalysis, stopProductionBatch, prepareCorrection } from "../../actions";
 import { liveState, plannedCalls } from "@/lib/photo/live-trial";
 import { limits } from "@/lib/spend";
 import { UNKNOWN_PLAN_EXCEPTION_BATCHES } from "@/lib/providers/photoroom-live";
@@ -254,7 +254,7 @@ async function ProductionBatch({ id, err }: { id: string; err?: string }) {
             <li><b>{b.unchanged_ids.length}</b> close-up(s) of vehicle parts delivered unchanged: no call.</li>
             <li>Background: <b>{SIMPLE_BACKGROUNDS[bg]?.name ?? bg}</b>{b.purpose === "portfolio_test" ? <>; the other backgrounds ({Object.values(SIMPLE_BACKGROUNDS).map((x) => x.name).join(", ")}) are made on this PC from the same result at no cost</> : null}.</li>
             <li>Not requested (refused by the app): relighting, beautify, AI backgrounds, expansion, upscaling or any change to the vehicle.</li>
-            <li>Before every call your plan, allocation and balance are checked; after it, the balance must drop by exactly 1. No retries. A photo already processed in paid production is reused, never paid twice.</li>
+            <li>Before every call your plan, allocation and balance are checked; after it, the balance must drop by exactly what that call uses (1 image, or 0.2 for the Remove Background outline). No retries. A photo already processed in paid production is reused, never paid twice.</li>
             <li>Every result waits for your approval before delivery or the portfolio.</li>
           </ul>
         </Card>
@@ -275,6 +275,10 @@ async function ProductionBatch({ id, err }: { id: string; err?: string }) {
             <p className="small">Paid calls: {b.calls_done} done of at most {b.calls_planned}.</p>
             {["approved", "running"].includes(b.status) && <form action={stopProductionBatch}><input type="hidden" name="id" value={b.id} /><button>Stop now</button></form>}
             {b.stop_reason && <p className="small">{b.stop_reason}</p>}
+            {b.status === "stopped" && b.approved_at && b.calls_used < b.calls_planned && plan && (
+              <form action={resumeProductionBatch} style={{ marginTop: 8 }}><input type="hidden" name="id" value={b.id} />
+                <label className="row small"><input type="checkbox" name="confirm" required /> Continue within this approval: at most {b.calls_planned - b.calls_used} more call(s); photos already done are reused.</label>
+                <button className="primary">Continue batch</button></form>)}
             {results.length > 0 && <p className="small"><Link href="/studio/simple#review">Review the results →</Link></p>}
           </>)}
           <p><Link href="/studio/simple">← Studio</Link></p>

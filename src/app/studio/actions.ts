@@ -1027,6 +1027,34 @@ export async function approveProductionBatch(form: FormData) {
   revalidatePath("/studio"); redirect(`/studio/batches/${id}`);
 }
 
+/** Continues a stopped paid batch within the SAME approval: the call counter carries over, so the total can never pass
+ *  the maximum you approved, and photos already processed are reused (never paid twice). Needs your tick. */
+export async function resumeProductionBatch(form: FormData) {
+  const { getAccount } = await import("@/lib/providers/photoroom-live");
+  const { evaluateProduction, productionPlan, productionCallsThisMonth } = await import("@/lib/photo/production");
+  const { arm } = await import("@/lib/photo/live-trial");
+  const id = String(form.get("id"));
+  const refuse = (msg: string): never => redirect(`/studio/batches/${id}?error=${encodeURIComponent(msg)}`);
+  if (form.get("confirm") !== "on") refuse("Tick the box to continue.");
+  if (!isSet("PHOTOROOM_PRODUCTION_KEY")) refuse("Save your paid production key in Settings first.");
+  const d = await db();
+  const b = (await d.query<{ status: string; mode: string; calls_planned: number; calls_used: number; approved_at: string | null }>(
+    "SELECT status, mode, calls_planned, calls_used, approved_at FROM photo_batches WHERE id = $1", [id]))[0];
+  if (!b || b.mode !== "production" || b.status !== "stopped" || !b.approved_at) refuse("Only an approved paid batch that stopped can be continued.");
+  const left = b.calls_planned - b.calls_used;
+  if (left <= 0) refuse("This batch has used all the calls you approved.");
+  const plan = await productionPlan(d);
+  let a; try { a = await getAccount(fetch, "production"); } catch (e) { refuse(`Could not check your Photoroom account: ${e instanceof Error ? e.message : String(e)}`); }
+  const reasons = evaluateProduction(a!, plan, left, await productionCallsThisMonth(d));
+  if (reasons.length) refuse(`Not continued: ${reasons.join(" ")}`);
+  try { await arm(d, id); } catch { refuse("Another paid or live batch is still running. Wait for it to finish."); }
+  await d.query("UPDATE photo_batches SET status = 'approved', finished_at = NULL, stop_reason = NULL, account_check = $2 WHERE id = $1",
+    [id, JSON.stringify({ plan: a!.plan, subscription: a!.subscription, available: a!.available })]);
+  await enqueue(d, "photo.production", { batchId: id }, { key: `production:${id}:resume:${Date.now()}`, maxAttempts: 1, priority: 10 });
+  await audit("production.resumed", id, { left });
+  revalidatePath("/studio"); redirect(`/studio/batches/${id}`);
+}
+
 /** Stops a running paid batch immediately (the call in progress, if any, finishes; nothing after it is sent). */
 export async function stopProductionBatch(form: FormData) {
   const id = String(form.get("id")); const d = await db();
