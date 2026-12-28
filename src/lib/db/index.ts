@@ -38,6 +38,9 @@ function lockDir(dir: string): () => void {
   throw new Error("Could not lock the local database.");
 }
 
+/** Optional diagnostics: AUTOSTUDIO_SLOW_QUERY_MS=50 logs every query that takes at least that long. Off by default. */
+const SLOW_MS = Number(process.env.AUTOSTUDIO_SLOW_QUERY_MS) || 0;
+
 async function embedded(dir?: string): Promise<Db> {
   const { PGlite } = await import("@electric-sql/pglite");
   const where = dir === ":memory:" ? undefined : dir ?? path.join(dataDir(), "pglite");
@@ -48,7 +51,9 @@ async function embedded(dir?: string): Promise<Db> {
   const make = (q: { query: typeof pg.query }): Db => ({
     mode: "embedded",
     async query<T>(text: string, params: unknown[] = []) {
+      const t0 = SLOW_MS ? performance.now() : 0;
       const r = await q.query<T>(text, params as never[]);
+      if (SLOW_MS) { const ms = performance.now() - t0; if (ms >= SLOW_MS) console.log(`[slow-query] ${ms.toFixed(1)} ms rows=${r.rows.length} ${text.replace(/\s+/g, " ").slice(0, process.env.AUTOSTUDIO_SLOW_QUERY_FULL ? 100000 : 240)}${process.env.AUTOSTUDIO_SLOW_QUERY_FULL ? " PARAMS=" + JSON.stringify(params) : ""}`); }
       return r.rows;
     },
     async tx<T>(fn: (db: Db) => Promise<T>) {
@@ -90,7 +95,8 @@ export function db(): Promise<Db> {
     g.__asDb = (async () => {
       const d = await openDb();
       const { migrate } = await import("@/lib/db/migrate");
-      await migrate(d);
+      // if setup fails, close (and unlock) the database so the next attempt can open it instead of reporting a lock
+      try { await migrate(d); } catch (e) { await d.close().catch(() => {}); throw e; }
       return d;
     })();
     g.__asDb.catch(() => { g.__asDb = undefined; });

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { checkGallery, galleries, galleryInteriors, galleryItems } from "@/lib/photo/gallery";
 import { CONFIDENT, SHOT_LABELS, SHOT_TYPES } from "@/lib/photo/classify";
-import { Badge, Card, Empty, Page } from "../../ui";
+import { Badge, Card, Empty, Page, Pager, pageOf } from "../../ui";
 import { applyReviewedLabels, harmonizeGallery, prepareExteriorValidation, prepareGalleryTest, prepareInteriorBatch, renderInteriors, setConsistentEnvironment, setShotTypes, triageAll } from "../actions";
 import { TRIAGE_LABEL, type TriageDecision } from "@/lib/photo/triage";
 
@@ -11,12 +11,20 @@ export const dynamic = "force-dynamic";
 const STUDIOS = ["soft-gray-booth", "bright-white-studio", "charcoal-studio", "warm-concrete-loft"];
 
 /** Complete vehicle sets: every angle of one vehicle side by side in one studio, with the consistency check. */
-export default async function Galleries({ searchParams }: { searchParams: Promise<{ studio?: string; v?: string }> }) {
+export default async function Galleries({ searchParams }: { searchParams: Promise<{ studio?: string; v?: string; page?: string; q?: string }> }) {
   const sp = await searchParams;
   const studio = STUDIOS.includes(sp.studio ?? "") ? sp.studio! : "soft-gray-booth";
   const version = sp.v ? Number(sp.v) : null;
   const d = await db();
-  const tags = await galleries(d);
+  const allTags = await galleries(d);
+  // Long libraries are shown a page at a time (each set renders every photo), with a name filter to find one vehicle.
+  const q = (sp.q ?? "").trim().toLowerCase();
+  const matching = q ? allTags.filter((t) => t.slice(8).replace(/-/g, " ").includes(q)) : allTags;
+  const SIZE = 8;
+  const pages = Math.max(1, Math.ceil(matching.length / SIZE));
+  const page = pageOf(sp.page, pages);
+  const tags = matching.slice((page - 1) * SIZE, page * SIZE);
+  const base = (p: number) => `?studio=${studio}${version ? `&v=${version}` : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}&page=${p}`;
   const consistent = (await d.query<{ value: { consistent_environment?: boolean } }>("SELECT value FROM app_settings WHERE key = 'triage'"))[0]?.value.consistent_environment !== false;
   const tri = await d.query<{ decision: string | null; n: number }>("SELECT triage->>'decision' decision, count(*)::int n FROM photos GROUP BY 1 ORDER BY 2 DESC");
   return (
@@ -36,7 +44,13 @@ export default async function Galleries({ searchParams }: { searchParams: Promis
       </Card>
       <p className="small">Studio: {STUDIOS.map((s) => <Link key={s} href={`?studio=${s}${version ? `&v=${version}` : ""}`} style={{ marginRight: 10, fontWeight: s === studio ? 700 : 400 }}>{s}</Link>)}
         {" · "}Version: <Link href={`?studio=${studio}`}>newest</Link>{[5, 6].map((v) => <Link key={v} href={`?studio=${studio}&v=${v}`} style={{ marginLeft: 8 }}>v{v}</Link>)}</p>
-      {!tags.length && <Empty>No complete sets in the library yet.</Empty>}
+      <form className="row small" style={{ gap: 8, margin: "8px 0" }}>
+        <input type="hidden" name="studio" value={studio} />{version ? <input type="hidden" name="v" value={version} /> : null}
+        <input name="q" defaultValue={sp.q ?? ""} placeholder="Find a vehicle set" aria-label="Find a vehicle set" />
+        <button>Find</button>{q && <Link href={`?studio=${studio}${version ? `&v=${version}` : ""}`}>Clear</Link>}
+      </form>
+      <Pager page={page} pages={pages} total={matching.length} size={SIZE} href={base} noun="vehicle sets" />
+      {!tags.length && <Empty>{q ? "No vehicle set matches that name." : "No complete sets in the library yet."}</Empty>}
       {await Promise.all(tags.map(async (t) => {
         const items = await galleryItems(d, t, studio, version);
         const checks = checkGallery(items);
@@ -98,5 +112,6 @@ export default async function Galleries({ searchParams }: { searchParams: Promis
             </>)}
           </Card>);
       }))}
+      <Pager page={page} pages={pages} total={matching.length} size={SIZE} href={base} noun="vehicle sets" />
     </Page>);
 }

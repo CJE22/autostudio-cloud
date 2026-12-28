@@ -68,20 +68,22 @@ export async function galleries(db: Db): Promise<string[]> {
 }
 
 export async function galleryItems(db: Db, tag: string, studio: string, profileVersion: number | null): Promise<GalleryItem[]> {
-  const photos = await db.query<{ id: string; original_name: string; tags: string[] }>(
-    "SELECT id, original_name, tags FROM photos WHERE $1 = ANY(tags) AND (shot_type IS NULL OR shot_type = 'exterior') ORDER BY original_name", [tag]);
-  const out: GalleryItem[] = [];
-  for (const p of photos) {
-    const v = (await db.query<{ id: string; path: string; sandbox: boolean; params: { background?: string; shadowStyle?: string; flags?: string[] }; shadow: GalleryItem["shadow"] }>(
-      `SELECT id, path, sandbox, params, checks->'analysis'->'shadowStats' shadow FROM photo_versions WHERE photo_id = $1 AND provider = 'hybrid-photoroom-shadow'
-         AND params->>'background' = $2 ${profileVersion ? "AND (params->>'profileVersion')::int = $3" : ""} ORDER BY created_at DESC LIMIT 1`,
-      profileVersion ? [p.id, studio, profileVersion] : [p.id, studio]))[0];
+  // One query for the whole gallery (each photo with its newest result in this studio) instead of one query per photo.
+  const rows = await db.query<{ id: string; original_name: string; tags: string[]; vid: string | null; path: string | null; sandbox: boolean | null;
+    params: { background?: string; shadowStyle?: string; flags?: string[] } | null; shadow: GalleryItem["shadow"] }>(
+    `SELECT p.id, p.original_name, p.tags, v.id vid, v.path, v.sandbox, v.params, v.shadow FROM photos p
+     LEFT JOIN LATERAL (SELECT id, path, sandbox, params, checks->'analysis'->'shadowStats' shadow FROM photo_versions
+       WHERE photo_id = p.id AND provider = 'hybrid-photoroom-shadow' AND params->>'background' = $2
+       ${profileVersion ? "AND (params->>'profileVersion')::int = $3" : ""} ORDER BY created_at DESC LIMIT 1) v ON true
+     WHERE p.tags @> ARRAY[$1]::text[] AND (p.shot_type IS NULL OR p.shot_type = 'exterior') ORDER BY p.original_name`,
+    profileVersion ? [tag, studio, profileVersion] : [tag, studio]);
+  return rows.map((p) => {
+    const has = !!p.vid;
     const angle = p.tags.find((t) => /^(front|rear|angle |side|left|right)/.test(t)) ?? p.original_name;
-    out.push({ photoId: p.id, name: p.original_name, angle, versionId: v?.id ?? null, path: v?.path ?? null, studio: v ? studio : null,
-      shadowStyle: v?.params.shadowStyle ?? null, sandbox: !!v?.sandbox,
-      m: v ? measure(path.join(path.dirname(abs(v.path)), "report.json")) : null, flags: v?.params.flags ?? [], shadow: v?.shadow ?? null });
-  }
-  return out;
+    return { photoId: p.id, name: p.original_name, angle, versionId: p.vid ?? null, path: p.path ?? null, studio: has ? studio : null,
+      shadowStyle: p.params?.shadowStyle ?? null, sandbox: !!p.sandbox,
+      m: has && p.path ? measure(path.join(path.dirname(abs(p.path)), "report.json")) : null, flags: p.params?.flags ?? [], shadow: has ? p.shadow ?? null : null };
+  });
 }
 
 export type InteriorItem = { photoId: string; name: string; originalPath: string; shotType: string | null; source: string | null; confidence: number | null; reason: string | null;
@@ -90,14 +92,12 @@ export type InteriorItem = { photoId: string; name: string; originalPath: string
 /** The vehicle's non-exterior photos (interior views, engine, cargo, details) with their newest interior result in
  *  this studio. Photos whose type is not confirmed are included so they can be confirmed from the set page. */
 export async function galleryInteriors(db: Db, tag: string, studio: string): Promise<InteriorItem[]> {
-  const photos = await db.query<{ id: string; original_name: string; original_path: string; shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null; shot_type_reason: string | null }>(
-    "SELECT id, original_name, original_path, shot_type, shot_type_source, shot_type_confidence, shot_type_reason FROM photos WHERE $1 = ANY(tags) AND (shot_type IS DISTINCT FROM 'exterior' OR shot_type_source IS DISTINCT FROM 'manual') ORDER BY original_name", [tag]);
-  const out: InteriorItem[] = [];
-  for (const p of photos) {
-    const v = (await db.query<{ id: string; path: string; checks: { verdict?: string; flags?: string[]; outsideShare?: number } }>(
-      `SELECT id, path, checks FROM photo_versions WHERE photo_id = $1 AND provider = 'interior-background' AND params->>'background' = $2 ORDER BY created_at DESC LIMIT 1`, [p.id, studio]))[0];
-    out.push({ photoId: p.id, name: p.original_name, originalPath: p.original_path, shotType: p.shot_type, source: p.shot_type_source, confidence: p.shot_type_confidence, reason: p.shot_type_reason,
-      versionId: v?.id ?? null, path: v?.path ?? null, verdict: v?.checks.verdict ?? null, flags: v?.checks.flags ?? [], outsideShare: v?.checks.outsideShare ?? null });
-  }
-  return out;
+  const rows = await db.query<{ id: string; original_name: string; original_path: string; shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null; shot_type_reason: string | null;
+    vid: string | null; path: string | null; checks: { verdict?: string; flags?: string[]; outsideShare?: number } | null }>(
+    `SELECT p.id, p.original_name, p.original_path, p.shot_type, p.shot_type_source, p.shot_type_confidence, p.shot_type_reason, v.id vid, v.path, v.checks FROM photos p
+     LEFT JOIN LATERAL (SELECT id, path, checks FROM photo_versions WHERE photo_id = p.id AND provider = 'interior-background' AND params->>'background' = $2
+       ORDER BY created_at DESC LIMIT 1) v ON true
+     WHERE p.tags @> ARRAY[$1]::text[] AND (p.shot_type IS DISTINCT FROM 'exterior' OR p.shot_type_source IS DISTINCT FROM 'manual') ORDER BY p.original_name`, [tag, studio]);
+  return rows.map((p) => ({ photoId: p.id, name: p.original_name, originalPath: p.original_path, shotType: p.shot_type, source: p.shot_type_source, confidence: p.shot_type_confidence, reason: p.shot_type_reason,
+    versionId: p.vid ?? null, path: p.path ?? null, verdict: p.checks?.verdict ?? null, flags: p.checks?.flags ?? [], outsideShare: p.checks?.outsideShare ?? null }));
 }

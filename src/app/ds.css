@@ -316,3 +316,15 @@
 [data-ui="v2"] th .small { font-size: 11px; }
 /* a disabled primary button marks the current step (pipeline): show it as selected, not unavailable */
 [data-ui="v2"] button.primary:disabled { opacity: 1; cursor: default; }
+
+/* ---------- loading state (all interfaces) ---------- */
+.ds-loading { padding: 4px 0; }
+.ds-skel { background: rgba(127,127,127,.12); border-radius: 8px; animation: ds-pulse 1.2s ease-in-out infinite; }
+.ds-skel-title { height: 26px; width: 240px; margin-bottom: 10px; }
+.ds-skel-line { height: 14px; width: 420px; max-width: 80%; margin-bottom: 22px; }
+.ds-skel-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 12px; }
+.ds-skel-card { height: 92px; }
+.ds-skel-block { height: 280px; }
+@keyframes ds-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .55 } }
+@media (prefers-reduced-motion: reduce) { .ds-skel { animation: none; } }
+@media (max-width: 640px) { .ds-skel-grid { grid-template-columns: 1fr; } }

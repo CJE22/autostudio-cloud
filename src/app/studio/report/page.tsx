@@ -1,23 +1,34 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { FLAWS } from "@/lib/photo/flaws";
-import { Badge, Card, Empty, Page } from "../../ui";
+import { Badge, Card, Empty, Page, Pager, pageOf } from "../../ui";
 import { resumeMixedViews, resumeThrottled, rebuildAllExteriors, runIndependentChecks, importAutoLearn, changeRuleStatus, downloadModelFiles, makeNativeForAll, rebuildEnvironments, resumeUnreachable } from "../actions";
 
-export default async function Report() {
+export default async function Report({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
+  const sp = await searchParams;
   const d = await db();
-  const rows = await d.query<{ photo_id: string; name: string; tags: string[]; version_id: string; provider: string; background: string | null;
+  // Summary over every result: only the small fields it needs (the full JSON is read only for the rows on screen).
+  const all = await d.query<{ provider: string; changed: number | null; review: string | null; flaws: string[] | null }>(
+    `SELECT v.provider, CASE WHEN v.provider = 'autostudio-compositor' THEN (v.checks->'preservation'->>'changed')::int END changed, r.verdict review, r.flaws
+     FROM photo_versions v JOIN photos p ON p.id = v.photo_id
+     LEFT JOIN LATERAL (SELECT verdict, flaws FROM version_reviews WHERE version_id = v.id ORDER BY created_at DESC LIMIT 1) r ON true`);
+  const SIZE = 100;
+  const pages = Math.max(1, Math.ceil(all.length / SIZE));
+  const page = pageOf(sp.page, pages);
+  const shown = await d.query<{ photo_id: string; name: string; tags: string[]; version_id: string; provider: string; background: string | null;
     verdict: string | null; nflags: number; critical: number; changed: number | null; ms: number | null; review: string | null; flaws: string[] | null }>(
     `SELECT p.id photo_id, p.original_name name, p.tags, v.id version_id, v.provider, v.params->>'backgroundName' background,
        v.checks->>'verdict' verdict, jsonb_array_length(COALESCE(v.checks->'flags', '[]'::jsonb)) nflags,
        (SELECT count(*)::int FROM jsonb_array_elements(COALESCE(v.checks->'flags', '[]'::jsonb)) f WHERE f->>'severity' = 'critical') critical,
-       (v.checks->'preservation'->>'changed')::int changed, (v.checks->>'ms')::int ms,
-       (SELECT r.verdict FROM version_reviews r WHERE r.version_id = v.id ORDER BY r.created_at DESC LIMIT 1) review,
-       (SELECT r.flaws FROM version_reviews r WHERE r.version_id = v.id ORDER BY r.created_at DESC LIMIT 1) flaws
-     FROM photo_versions v JOIN photos p ON p.id = v.photo_id ORDER BY p.original_name, v.created_at`);
+       (v.checks->'preservation'->>'changed')::int changed, (v.checks->>'ms')::int ms, r.verdict review, r.flaws
+     FROM photo_versions v JOIN photos p ON p.id = v.photo_id
+     LEFT JOIN LATERAL (SELECT verdict, flaws FROM version_reviews WHERE version_id = v.id ORDER BY created_at DESC LIMIT 1) r ON true
+     ORDER BY p.original_name, v.created_at, v.id LIMIT $1 OFFSET $2`, [SIZE, (page - 1) * SIZE]);
+  const rows = all;
   const autoCodes = await d.query<{ code: string; label: string; n: number }>(
     `SELECT f->>'code' code, max(f->>'label') label, count(*)::int n FROM photo_versions v, jsonb_array_elements(COALESCE(v.checks->'flags', '[]'::jsonb)) f
      WHERE v.provider = 'autostudio-compositor' GROUP BY 1 ORDER BY 3 DESC`);
+  // the summary counts use every result; the table shows them a page at a time (5,500+ rows made a 7 MB page)
   const reviewed = rows.filter((r) => r.review);
   const flawCounts = new Map<string, number>();
   for (const r of reviewed) for (const f of r.flaws ?? []) flawCounts.set(f, (flawCounts.get(f) ?? 0) + 1);
@@ -102,11 +113,12 @@ export default async function Report() {
         </Card>
       </div>
       <div style={{ marginTop: 16 }}>
-        <Card title="All results">
+        <Card title={`All results (${rows.length.toLocaleString()})`}>
+          <Pager page={page} pages={pages} total={rows.length} size={SIZE} href={(p) => `?page=${p}#results`} noun="results" />
           {rows.length ? (
-            <table>
+            <table id="results">
               <thead><tr><th>Photo</th><th>Tags</th><th>Method</th><th>Automatic</th><th>Pixels</th><th>Time</th><th>Review</th></tr></thead>
-              <tbody>{rows.map((r) => (
+              <tbody>{shown.map((r) => (
                 <tr key={r.version_id}>
                   <td className="small"><Link href={`/studio/photos/${r.photo_id}`}>{r.name}</Link></td>
                   <td className="small">{r.tags.join(", ")}</td>
@@ -117,6 +129,7 @@ export default async function Report() {
                   <td className="small">{r.review ? r.review.replace("_", " ") : <span className="muted">not reviewed</span>}</td>
                 </tr>))}</tbody>
             </table>) : <Empty>No results yet.</Empty>}
+          <Pager page={page} pages={pages} total={rows.length} size={SIZE} href={(p) => `?page=${p}#results`} noun="results" />
         </Card>
       </div>
     </Page>

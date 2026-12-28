@@ -54,7 +54,8 @@ export function compareFindings(draft: Map<string, Set<string>>, base: Map<strin
 /** Automatic findings of one profile's results (recurring = on at least 25% of them), per photo for comparisons. */
 export async function autoFindings(db: Db, version: number) {
   const rows = await db.query<{ photo_id: string; checks: { flags?: Flag[]; analysis?: { flags?: Flag[] } } }>(
-    `SELECT photo_id, checks FROM photo_versions WHERE provider = 'hybrid-photoroom-shadow' AND COALESCE((params->>'profileVersion')::int, 4) = $1`, [version]);
+    `SELECT photo_id, jsonb_build_object('flags', checks->'flags', 'analysis', jsonb_build_object('flags', checks->'analysis'->'flags')) checks
+     FROM photo_versions WHERE provider = 'hybrid-photoroom-shadow' AND COALESCE((params->>'profileVersion')::int, 4) = $1`, [version]);
   const perPhoto = new Map<string, Set<string>>(), counts: Record<string, number> = {};
   for (const r of rows) {
     const c = codesOf(r.checks);
