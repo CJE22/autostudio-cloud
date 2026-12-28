@@ -23,3 +23,12 @@ export async function POST(req: Request) {
     { key: `guided:${id}:${label ?? scale}:${Date.now()}`, maxAttempts: 2, priority });
   return NextResponse.json({ queued: ids.length });
 }
+
+/** Cancels queued guided tests that are not part of the labelled experiment (other photos). */
+export async function DELETE(req: Request) {
+  const host = new URL(req.url).hostname;
+  if (!["127.0.0.1", "localhost", "::1"].includes(host)) return NextResponse.json({ error: "local only" }, { status: 403 });
+  const d = await db();
+  const r = await d.query("UPDATE jobs SET status = 'cancelled', finished_at = now(), last_error = 'cancelled: not part of the one-photo experiment' WHERE kind = 'photo.guided_bg_test' AND status = 'queued' AND payload->>'label' IS NULL RETURNING id");
+  return NextResponse.json({ cancelled: r.length });
+}
