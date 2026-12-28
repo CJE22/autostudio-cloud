@@ -45,7 +45,7 @@ export async function productionCallsThisMonth(db: Db): Promise<number> {
   const calls = Number((await db.query<{ n: number }>("SELECT count(*)::int n FROM production_calls WHERE claimed_at >= date_trunc('month', now()) AND error IS NULL"))[0].n);
   // empty-scene generations are paid calls too (a failed one may still have used an image, so it counts as one)
   const plates = Number((await db.query<{ n: number }>(`SELECT COALESCE(sum(CASE WHEN ok THEN units ELSE 1 END), 0)::int n FROM usage_events
-    WHERE provider = 'photoroom' AND operation = 'environment_plate' AND NOT sandbox AND created_at >= date_trunc('month', now())`))[0].n);
+    WHERE provider = 'photoroom' AND operation IN ('environment_plate', 'production.guided_bg_test') AND NOT sandbox AND created_at >= date_trunc('month', now())`))[0].n);
   return calls + plates;
 }
 

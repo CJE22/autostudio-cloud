@@ -59,6 +59,54 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, png!);
     return { file };
   },
+  /** PAID run of one experiment you authorized (Dec 27, 2026: at most five calls, from the Plus subscription). The
+   *  request is identical to the free sandbox experiment it replaces. Each experiment is claimed BEFORE its call (an
+   *  interrupted call counts), can run only once, and is never retried; the account and monthly limits are checked first. */
+  "photo.guided_bg_paid": async ({ db, job, fetch: f }) => {
+    const pl = job.payload as { photoId: string; env: string; scale: number; prompt?: string; expand?: "auto" | "never"; model?: string; label: string };
+    const stop = (m: string): never => { throw new PermanentPhotoError(`Paid experiment ${pl.label}: ${m.replace(/HTTP 429/g, "status 429").replace(/^Could not reach/, "No connection to")} Not retried.`); };
+    const auth = (await db.query<{ value: { max: number; used: number; done: string[]; jobs: { label: string; payload: unknown }[] } }>(
+      "SELECT value FROM app_settings WHERE key = 'guided_paid_authorization'"))[0]?.value;
+    const spec = auth?.jobs.find((j) => j.label === pl.label);
+    if (!auth || !spec || JSON.stringify(spec.payload) !== JSON.stringify(pl)) stop("not covered by your authorization.");
+    const { ENV, platePath } = await import("@/lib/photo/environments");
+    const e = ENV[pl.env]; if (!e || e.kind !== "plate") stop("unknown environment.");
+    const out = path.join(DIRS.work(), "guided-tests", `${pl.photoId}-${pl.label.replace(/[^a-z0-9-]/gi, "")}-paid.png`);
+    if (fs.existsSync(out)) return { file: out, reused: true };
+    const p = (await db.query<PhotoRow>("SELECT * FROM photos WHERE id = $1", [pl.photoId]))[0];
+    if (!p) stop("photo not found.");
+    const allowed = await externalAllowed(db, p);
+    if (!allowed.ok) stop(`${allowed.reason}.`);
+    const { isSet } = await import("@/lib/env");
+    if (!isSet("PHOTOROOM_PRODUCTION_KEY")) stop("no paid key is saved.");
+    const { getAccount, liveGuidedBackground } = await import("@/lib/providers/photoroom-live");
+    const { evaluateProduction, productionPlan, productionCallsThisMonth } = await import("@/lib/photo/production");
+    const plan = await productionPlan(db);
+    const before = await getAccount(f, "production");
+    const reasons = evaluateProduction(before, plan, 1, await productionCallsThisMonth(db));
+    if (reasons.length) stop(reasons.join(" "));
+    // claim: one of the authorized calls, and this experiment only once (atomic)
+    const claimed = await db.query(`UPDATE app_settings SET value = jsonb_set(jsonb_set(value, '{used}', to_jsonb((value->>'used')::int + 1)),
+        '{done}', COALESCE(value->'done', '[]'::jsonb) || to_jsonb($1::text)), updated_at = now()
+      WHERE key = 'guided_paid_authorization' AND (value->>'used')::int < (value->>'max')::int AND NOT (COALESCE(value->'done', '[]'::jsonb) ? $1) RETURNING value`, [pl.label]);
+    if (!claimed.length) stop("the authorized number of calls is used up, or this experiment already ran.");
+    let r: { png: Buffer; headers: Record<string, string> };
+    try {
+      r = await liveGuidedBackground(f, fs.readFileSync(abs(p.original_path)), p.original_name, { width: Number(p.width), height: Number(p.height) },
+        pl.scale > 0 ? fs.readFileSync(platePath(pl.env)) : null, { prompt: pl.prompt ?? e.prompt!, seed: e.seed!, scale: pl.scale, expand: pl.expand, model: pl.model });
+    } catch (err) {
+      await recordUsage(db, { provider: "photoroom", operation: "production.guided_bg_test", ok: false, sandbox: false, units: 0, costUsd: 0, jobId: job.id, detail: `${pl.label}: ${String(err).slice(0, 280)}` });
+      stop(err instanceof Error ? err.message : String(err));
+    }
+    const after = await getAccount(f, "production").catch(() => null);
+    const used = after?.available != null && before.available != null ? Math.max(1, before.available - after.available) : 1;
+    const price = plan ? plan.monthly_price_usd / plan.subscription : 0;
+    await recordUsage(db, { provider: "photoroom", operation: "production.guided_bg_test", ok: true, sandbox: false, units: used, costUsd: price * used, jobId: job.id, detail: pl.label });
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, r!.png);
+    fs.writeFileSync(out.replace(/\.png$/, ".json"), JSON.stringify({ label: pl.label, payload: pl, response: r!.headers, balanceBefore: before.available, balanceAfter: after?.available ?? null, at: new Date().toISOString() }, null, 1));
+    return { file: out, balanceBefore: before.available, balanceAfter: after?.available ?? null };
+  },
   /** Free SANDBOX preview of an environment's empty scene (watermarked; approved by you on the Portfolio page). */
   "photo.environment_preview": async ({ db, job, fetch: f }) => {
     const { env } = job.payload as { env: string };
@@ -275,7 +323,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
  *  not exterior (dashboard, seats, cargo, engine...): those go through the interior background-only process. A photo
  *  with an unsettled automatic type is refused too, so a guess can never send an interior through extraction. */
 export const EXTERIOR_ONLY = new Set(["photo.live_trial", "photo.live_analysis", "photo.shadow_style", "photo.sandbox_full", "photo.style_test",
-  "photo.environment", "photo.screen", "photo.composite", "photo.pr_edit", "photo.guided_bg_test"]);
+  "photo.environment", "photo.screen", "photo.composite", "photo.pr_edit", "photo.guided_bg_test", "photo.guided_bg_paid"]);
 export async function assertExterior(db: Db, photoId: string | undefined): Promise<void> {
   if (!photoId) return;
   const p = (await db.query<{ shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null }>(

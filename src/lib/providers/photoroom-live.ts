@@ -190,3 +190,34 @@ export async function liveImageFromPrompt(f: typeof fetch, prompt: string, seed:
   if (buf.length < 8 || buf.readUInt32BE(0) !== 0x89504e47) throw new LiveTrialError("Unexpected answer from Photoroom (not a PNG). Not retried.");
   return buf;
 }
+
+/** PAID research, only for the experiment you authorized (Dec 27, 2026: five calls): exactly the request the free
+ *  sandbox experiment sends (photoroom.ts sandboxGuidedBackground), with your production key, sent once. AI background
+ *  around the photo's own vehicle; the vehicle itself is checked and re-pasted from the original before any use. */
+export async function liveGuidedBackground(f: typeof fetch, image: Buffer, filename: string, dims: { width: number; height: number },
+  guidance: Buffer | null, o: { prompt: string; seed: number; scale: number; expand?: "auto" | "never"; model?: string }): Promise<{ png: Buffer; headers: Record<string, string> }> {
+  const sc = Math.min(1, 4999 / Math.max(dims.width, dims.height));
+  const form = new FormData();
+  form.append("imageFile", new Blob([new Uint8Array(image)]), filename);
+  if (guidance && o.scale > 0) form.append("background.guidance.imageFile", new Blob([new Uint8Array(guidance)]), "guidance.png");
+  const fields: Record<string, string> = { removeBackground: "true", referenceBox: "originalImage", padding: "0",
+    outputSize: `${Math.floor(dims.width * sc)}x${Math.floor(dims.height * sc)}`, "export.format": "png",
+    "background.prompt": o.prompt, "background.seed": String(o.seed) };
+  if (guidance && o.scale > 0) fields["background.guidance.scale"] = String(o.scale);
+  if (o.expand !== "auto") fields["background.expandPrompt.mode"] = "ai.never";
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  let res: Response;
+  try {
+    res = await f(editUrl(), { method: "POST", headers: { "x-api-key": liveKey("production"), "pr-ai-background-model-version": o.model ?? "background-studio-beta-2025-03-17", "pr-hd-background-removal": "auto" },
+      body: form, signal: AbortSignal.timeout(240_000) });
+  } catch (e) {
+    throw new LiveTrialError(`No answer from Photoroom (${e instanceof Error ? e.message : String(e)}). Not retried: the call may or may not have used a credit.`);
+  }
+  if (!res.ok) { let d = ""; try { d = (await res.text()).slice(0, 300); } catch { /* ignore */ } throw new LiveTrialError(`Photoroom answered status ${res.status}${d ? `: ${d}` : ""}. Not retried.`, res.status); }
+  const ct = res.headers.get("content-type") ?? "";
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (!/^image\/png/.test(ct) || buf.length < 8 || buf.readUInt32BE(0) !== 0x89504e47) throw new LiveTrialError(`Unexpected answer from Photoroom (${ct || "no content type"}, ${buf.length} bytes). Not retried.`);
+  const keep: Record<string, string> = {};
+  res.headers.forEach((v, k) => { if (k.startsWith("pr-") || k === "x-uncertainty-score") keep[k] = v.slice(0, 200); });
+  return { png: buf, headers: keep };
+}
