@@ -16,28 +16,32 @@ $log = Join-Path $backup 'shortcut-log.txt'
 function Log($s) { $s | Out-File -LiteralPath $log -Append -Encoding utf8; Write-Host $s }
 
 $sh = New-Object -ComObject WScript.Shell
-$desks = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory')) | Where-Object { $_ } | Select-Object -Unique
+$desks = @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:USERPROFILE 'Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory')) | Where-Object { Test-Path -LiteralPath $_ } | Where-Object { $_ } | Select-Object -Unique
 Log "Desktops: $($desks -join ' | ')"
 
 function Describe($f) {
-  $o = [ordered]@{ Path = $f.FullName; Name = $f.Name; Kind = $f.Extension; Target = ''; Args = ''; WorkDir = ''; Icon = ''; Url = ''; Modified = $f.LastWriteTime }
+  $o = [ordered]@{ Path = $f.FullName; Name = $f.Name; Kind = $f.Extension; Target = ''; Args = ''; WorkDir = ''; Icon = ''; Url = ''; Content = ''; Modified = $f.LastWriteTime }
   if ($f.Extension -eq '.lnk') {
     $l = $sh.CreateShortcut($f.FullName)
     $o.Target = $l.TargetPath; $o.Args = $l.Arguments; $o.WorkDir = $l.WorkingDirectory; $o.Icon = $l.IconLocation
-  } else {
+  } elseif ($f.Extension -eq '.url') {
     $o.Url = ((Get-Content -LiteralPath $f.FullName -ErrorAction SilentlyContinue | Where-Object { $_ -like 'URL=*' }) -replace '^URL=', '') -join ' '
+  } elseif ($f.Extension -in '.cmd', '.bat', '.ps1', '.vbs' -and $f.Length -lt 65536) {
+    $o.Target = $f.FullName
+    $o.Content = (Get-Content -LiteralPath $f.FullName -Raw -ErrorAction SilentlyContinue)
   }
-  $text = "$($o.Target) $($o.Args) $($o.WorkDir) $($o.Url)"
-  $o.Cloud = ($text -match 'AutoStudioCloud') -or ($o.Url -match '127\.0\.0\.1:3000|localhost:3000')
-  $o.OldApp = ($text -match '\\AutoStudio(\\|"|\s|$)')
+  $text = "$($o.Target) $($o.Args) $($o.WorkDir) $($o.Url) $($o.Content)"
+  $o.Cloud = ($text -match 'AutoStudioCloud|AutoStudio Cloud|127\.0\.0\.1:3000|localhost:3000')
+  $o.OldApp = ($text -match '\\AutoStudio(\\|"|\s|$)') -and -not $o.Cloud
   return [pscustomobject]$o
 }
 
 # ---------- 1) inventory ----------
-$all = foreach ($d in $desks) {
-  Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.lnk', '.url' } | ForEach-Object { Describe $_ }
-}
-$items = @($all | Where-Object { $_.Name -match 'auto\s*studio' -or "$($_.Target) $($_.Args) $($_.WorkDir) $($_.Url)" -match 'AutoStudio' })
+$all = @(foreach ($d in $desks) { Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'desktop.ini' } })
+Log "Everything on the desktop ($($all.Count) items):"
+foreach ($f in $all) { Log ("    {0}  [{1}]" -f $f.Name, $(if ($f.PSIsContainer) { 'folder' } else { $f.Extension })) }
+$described = @($all | Where-Object { -not $_.PSIsContainer } | ForEach-Object { Describe $_ })
+$items = @($described | Where-Object { $_.Name -match 'auto\s*studio' -or $_.Cloud -or $_.OldApp })
 Log ""; Log "BEFORE: $($items.Count) AutoStudio shortcut(s) on the desktop"
 foreach ($i in $items) {
   Log "- $($i.Name)  [$($i.Path)]"
@@ -90,8 +94,8 @@ if (-not $keepIsLnkOnUserDesk -and (Test-Path -LiteralPath $keep.Path)) {
 }
 Start-Process -FilePath 'ie4uinit.exe' -ArgumentList '-show' -WindowStyle Hidden -ErrorAction SilentlyContinue
 
-$after = @(foreach ($d in $desks) { Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.lnk', '.url' } | ForEach-Object { Describe $_ } }) |
-  Where-Object { $_.Name -match 'auto\s*studio' -or "$($_.Target) $($_.Args) $($_.WorkDir) $($_.Url)" -match 'AutoStudio' }
+$after = @(foreach ($d in $desks) { Get-ChildItem -LiteralPath $d -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'desktop.ini' } | ForEach-Object { Describe $_ } }) |
+  Where-Object { $_.Name -match 'auto\s*studio' -or $_.Cloud -or $_.OldApp }
 Log ""; Log "AFTER: $(@($after).Count) AutoStudio shortcut(s) on the desktop"
 foreach ($i in $after) { Log "- $($i.Name): $($i.Target) $($i.Args)  icon: $($i.Icon)" }
 
