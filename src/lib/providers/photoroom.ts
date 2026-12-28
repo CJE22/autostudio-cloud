@@ -195,9 +195,9 @@ export async function sandboxGuidedBackground(f: typeof fetch, image: Buffer, fi
   const fields: Record<string, string> = { removeBackground: "true", referenceBox: "originalImage", padding: "0",
     outputSize: `${Math.floor(dims.width * sc)}x${Math.floor(dims.height * sc)}`, "export.format": "png",
     "background.prompt": o.prompt, "background.seed": String(o.seed), "background.guidance.scale": String(o.scale),
-    "background.expandPrompt.mode": "ai.never", "shadow.mode": "ai.soft" };
+    "background.expandPrompt.mode": "ai.never" };
   for (const [k, v] of Object.entries(fields)) form.append(k, v);
-  const res = await post(f, editUrl(), form, { "pr-ai-background-model-version": "background-studio-beta-2025-03-17", "pr-ai-shadows-model-version": "2026-04-15", "pr-hd-background-removal": "auto" });
+  const res = await post(f, editUrl(), form, { "pr-ai-background-model-version": "background-studio-beta-2025-03-17", "pr-hd-background-removal": "auto" });
   return Buffer.from(await res.arrayBuffer());
 }
 
