@@ -24,6 +24,16 @@ export async function POST(req: Request) {
   return NextResponse.json({ queued: ids.length });
 }
 
+/** Read-only status of the labelled experiment jobs (used to confirm they survive restarts). Local only. */
+export async function GET(req: Request) {
+  const host = new URL(req.url).hostname;
+  if (!["127.0.0.1", "localhost", "::1"].includes(host)) return NextResponse.json({ error: "local only" }, { status: 403 });
+  const d = await db();
+  const jobs = await d.query(
+    "SELECT id, payload->>'label' AS label, payload->>'photoId' AS photo, status, attempts, run_after, priority FROM jobs WHERE kind = 'photo.guided_bg_test' AND payload->>'label' IS NOT NULL ORDER BY id");
+  return NextResponse.json({ jobs });
+}
+
 /** Cancels queued guided tests that are not part of the labelled experiment (other photos). */
 export async function DELETE(req: Request) {
   const host = new URL(req.url).hostname;

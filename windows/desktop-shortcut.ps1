@@ -102,16 +102,28 @@ function Servers {
   $nexts = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -match 'next(\.js)?["\s]+start|next\\dist\\bin\\next.*start' })
   "listeners on port 3000: $($pids.Count); app server processes: $($nexts.Count)"
 }
+function Experiment {
+  try { $j = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 -Uri 'http://127.0.0.1:3000/api/environments/guided-test').Content | ConvertFrom-Json
+        return @($j.jobs | ForEach-Object { "$($_.id) $($_.label) $($_.status) attempts=$($_.attempts) run_after=$($_.run_after) priority=$($_.priority)" }) }
+  catch { return @("could not read the experiment jobs: $($_.Exception.Message)") }
+}
+$launchLog = Join-Path $env:TEMP 'AutoStudio-launcher.log'
+$launchStart = if (Test-Path $launchLog) { @(Get-Content -LiteralPath $launchLog).Count } else { 0 }
 function Click { Start-Process -FilePath $final }
+
 Log ""; Log "VERIFY"
+$bk = Get-ChildItem -LiteralPath (Join-Path $root 'data\backups') -Filter '*.tar.gz' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+Log "Latest database backup: $($bk.Name) ($([math]::Round($bk.Length/1MB,1)) MB, $($bk.LastWriteTime))"
+$expBefore = Experiment
+Log "Experiment jobs before the restart:"; $expBefore | ForEach-Object { Log "    $_" }
 Log "Running app, before clicks: healthy=$(Healthy); $(Servers)"
-Click; Start-Sleep 2; Click; Start-Sleep 8
+Click; Start-Sleep 6; Click; Start-Sleep 6
 Log "Running app, two clicks: healthy=$(Healthy); $(Servers)"
 
-Log "Stopping the app for the cold-start test..."
+Log "Stopping the app cleanly for the cold-start test..."
+$t0 = Get-Date
 & cmd.exe /c "`"$root\Stop AutoStudio Cloud.cmd`" quiet"
-Start-Sleep 3
-Log "Stopped: healthy=$(Healthy); $(Servers)"
+Log "Stopped in $([int]((Get-Date) - $t0).TotalSeconds) s: healthy=$(Healthy); $(Servers)"
 Click; Start-Sleep -Milliseconds 400; Click; Start-Sleep -Milliseconds 400; Click
 $t = 0; while (-not (Healthy) -and $t -lt 150) { Start-Sleep 1; $t++ }
 Start-Sleep 5
@@ -122,4 +134,10 @@ if (-not (Healthy)) {
   $t = 0; while (-not (Healthy) -and $t -lt 150) { Start-Sleep 1; $t++ }
   Log "Fallback: healthy=$(Healthy); $(Servers)"
 }
+Start-Sleep 5
+$expAfter = Experiment
+Log "Experiment jobs after the restart:"; $expAfter | ForEach-Object { Log "    $_" }
+Log "EXPERIMENT $(if (($expBefore -join '|') -eq ($expAfter -join '|') -and $expBefore.Count -gt 0 -and $expBefore[0] -notlike 'could not*') { 'UNCHANGED BY THE RESTART' } else { 'CHECK: before and after differ' })"
+Log ""; Log "Launcher decisions during the test:"
+if (Test-Path $launchLog) { @(Get-Content -LiteralPath $launchLog) | Select-Object -Skip $launchStart | ForEach-Object { Log "    $_" } }
 Log ""; Log "DONE"
