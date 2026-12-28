@@ -59,6 +59,31 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, png!);
     return { file };
   },
+  /** FREE sandbox render of the representative collection test (approved 28 Dec 2026; watermarked, never deliverable). */
+  "photo.collection_test": async ({ db, job, fetch: f }) => {
+    const { testId } = job.payload as { testId: string };
+    const { runCollectionTest, testItem } = await import("@/lib/photo/collection-test");
+    const t = testItem(testId);
+    if ((job.payload as { photoId?: string }).photoId !== t.photoId) throw new PermanentPhotoError("Test and photo do not match.");
+    const ph = (await db.query<PhotoRow>("SELECT * FROM photos WHERE id = $1", [t.photoId]))[0];
+    if (!ph) throw new PermanentPhotoError("Photo not found.");
+    const ok = await externalAllowed(db, ph);
+    if (!ok.ok) throw new PermanentPhotoError(`Not sent: ${ok.reason}.`);
+    await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
+    const { sandboxGuidedBackground } = await import("@/lib/providers/photoroom");
+    let used = false;
+    try {
+      return await runCollectionTest(db, testId, async (image, filename, dims, o) => {
+        const png = await sandboxGuidedBackground(f, image, filename, dims, null, { prompt: o.prompt, seed: o.seed, scale: 0, expand: "never" });
+        used = true;
+        await recordUsage(db, { provider: "photoroom", operation: "sandbox.collection_test", ok: true, sandbox: true, units: 1, costUsd: 0, jobId: job.id, detail: testId });
+        return png;
+      });
+    } catch (err) {
+      if (!used) { await recordUsage(db, { provider: "photoroom", operation: "sandbox.collection_test", ok: false, sandbox: true, units: 0, costUsd: 0, jobId: job.id, detail: `${testId}: ${String(err).slice(0, 280)}` }); wrapPhotoroom(err); }
+      throw err;
+    }
+  },
   /** PAID run of one experiment you authorized (Dec 27, 2026: at most five calls, from the Plus subscription). The
    *  request is identical to the free sandbox experiment it replaces. Each experiment is claimed BEFORE its call (an
    *  interrupted call counts), can run only once, and is never retried; the account and monthly limits are checked first. */
@@ -323,7 +348,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
  *  not exterior (dashboard, seats, cargo, engine...): those go through the interior background-only process. A photo
  *  with an unsettled automatic type is refused too, so a guess can never send an interior through extraction. */
 export const EXTERIOR_ONLY = new Set(["photo.live_trial", "photo.live_analysis", "photo.shadow_style", "photo.sandbox_full", "photo.style_test",
-  "photo.environment", "photo.screen", "photo.composite", "photo.pr_edit", "photo.guided_bg_test", "photo.guided_bg_paid"]);
+  "photo.environment", "photo.screen", "photo.composite", "photo.pr_edit", "photo.guided_bg_test", "photo.guided_bg_paid", "photo.collection_test"]);
 export async function assertExterior(db: Db, photoId: string | undefined): Promise<void> {
   if (!photoId) return;
   const p = (await db.query<{ shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null }>(

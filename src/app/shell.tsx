@@ -33,7 +33,7 @@ const SECTIONS: Section[] = [
   { key: "prospects", label: "Prospects", href: "/prospects", icon: I.prospects, match: (p) => p.startsWith("/prospects") },
   { key: "clients", label: "Clients", href: "/clients", icon: I.clients, match: (p) => p.startsWith("/clients") },
   { key: "studio", label: "Studio", href: "/studio/workspace", icon: I.studio, match: (p) => p.startsWith("/studio"),
-    subs: [{ href: "/studio/workspace", label: "Workspace" }, { href: "/studio/simple", label: "Import & process" }, { href: "/studio/galleries", label: "Galleries" },
+    subs: [{ href: "/studio/workspace", label: "Workspace" }, { href: "/studio/collections", label: "Collection tests" }, { href: "/studio/simple", label: "Import & process" }, { href: "/studio/galleries", label: "Galleries" },
       { href: "/studio/classify", label: "Photo types" }, { href: "/studio/report", label: "Quality" }, { href: "/studio/profiles", label: "AutoLearn" },
       { href: "/studio", label: "Batches & tools", match: (p) => p === "/studio" || p.startsWith("/studio/batches") || p.startsWith("/studio/photos") }] },
   { key: "portfolio", label: "Portfolio", href: "/portfolio", icon: I.portfolio, match: (p) => p.startsWith("/portfolio"),

@@ -14,4 +14,9 @@ export const FLAWS: [string, string][] = [
   ["lighting_mismatch", "Vehicle lighting does not suit the studio"],
   ["watermark", "Watermark (sandbox)"],
   ["vehicle_altered", "Vehicle itself looks altered"],
+  ["not_realistic", "Does not look like a real photograph"],
+  ["scale_wrong", "Room or architecture at the wrong scale for the car"],
+  ["depth_flat", "Environment looks flat, no believable depth"],
+  ["reflection_mismatch", "Room does not explain the reflections on the car"],
+  ["inconsistent_gallery", "Does not match the rest of the vehicle's gallery"],
 ];
