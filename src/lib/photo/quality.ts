@@ -15,7 +15,7 @@ export async function qualityMetrics(d: Db, tag: string | null = null, photoSet:
       v.checks->>'verdict' verdict, (v.checks->'preservation'->>'changed')::int changed,
       (SELECT array_agg(f->>'code') FROM jsonb_array_elements(COALESCE(v.checks->'flags', '[]'::jsonb)) f) codes,
       (SELECT flags FROM outline_checks c WHERE c.photo_id = p.id LIMIT 1) oc,
-      (SELECT count(*)::int FROM usage_events u JOIN jobs j ON j.id = u.job_id WHERE u.provider = 'photoroom' AND u.units > 0 AND j.payload->>'photoId' = p.id::text) calls
+      (SELECT COALESCE(sum((SELECT count(*) FROM usage_events u WHERE u.job_id = j.id AND u.provider = 'photoroom' AND u.units > 0)), 0)::int FROM jobs j WHERE j.payload->>'photoId' = p.id::text) calls
     FROM photos p
     JOIN LATERAL (SELECT status, altered FROM photo_evaluations WHERE photo_id = p.id AND ($2::text IS NULL OR photo_set = $2) ORDER BY created_at DESC LIMIT 1) e ON true
     LEFT JOIN LATERAL (SELECT checks FROM photo_versions WHERE photo_id = p.id AND provider IN ('hybrid-photoroom-shadow', 'interior-background')

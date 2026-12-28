@@ -17,13 +17,15 @@ export default async function Report({ searchParams }: { searchParams: Promise<{
   const page = pageOf(sp.page, pages);
   const shown = await d.query<{ photo_id: string; name: string; tags: string[]; version_id: string; provider: string; background: string | null;
     verdict: string | null; nflags: number; critical: number; changed: number | null; ms: number | null; review: string | null; flaws: string[] | null }>(
-    `SELECT p.id photo_id, p.original_name name, p.tags, v.id version_id, v.provider, v.params->>'backgroundName' background,
+    `WITH pg AS (SELECT v.id FROM photo_versions v JOIN photos p ON p.id = v.photo_id
+                 ORDER BY p.original_name, v.created_at, v.id LIMIT $1 OFFSET $2)
+     SELECT p.id photo_id, p.original_name name, p.tags, v.id version_id, v.provider, v.params->>'backgroundName' background,
        v.checks->>'verdict' verdict, jsonb_array_length(COALESCE(v.checks->'flags', '[]'::jsonb)) nflags,
        (SELECT count(*)::int FROM jsonb_array_elements(COALESCE(v.checks->'flags', '[]'::jsonb)) f WHERE f->>'severity' = 'critical') critical,
        (v.checks->'preservation'->>'changed')::int changed, (v.checks->>'ms')::int ms, r.verdict review, r.flaws
-     FROM photo_versions v JOIN photos p ON p.id = v.photo_id
+     FROM pg JOIN photo_versions v ON v.id = pg.id JOIN photos p ON p.id = v.photo_id
      LEFT JOIN LATERAL (SELECT verdict, flaws FROM version_reviews WHERE version_id = v.id ORDER BY created_at DESC LIMIT 1) r ON true
-     ORDER BY p.original_name, v.created_at, v.id LIMIT $1 OFFSET $2`, [SIZE, (page - 1) * SIZE]);
+     ORDER BY p.original_name, v.created_at, v.id`, [SIZE, (page - 1) * SIZE]);
   const rows = all;
   const autoCodes = await d.query<{ code: string; label: string; n: number }>(
     `SELECT f->>'code' code, max(f->>'label') label, count(*)::int n FROM photo_versions v, jsonb_array_elements(COALESCE(v.checks->'flags', '[]'::jsonb)) f
