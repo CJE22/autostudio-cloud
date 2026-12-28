@@ -187,17 +187,18 @@ export async function sandboxPadded(f: typeof fetch, image: Buffer, filename: st
  *  environment images, on the photo's own frame (no crop, no padding, no relight, no other operation). Used only to
  *  compare Photoroom's native perspective/lighting matching with our local renderer; never delivered. */
 export async function sandboxGuidedBackground(f: typeof fetch, image: Buffer, filename: string, dims: { width: number; height: number },
-  guidance: Buffer, o: { prompt: string; seed: number; scale: number }): Promise<Buffer> {
+  guidance: Buffer | null, o: { prompt: string; seed: number; scale: number; expand?: "auto" | "never"; model?: string }): Promise<Buffer> {
   const sc = Math.min(1, 4999 / Math.max(dims.width, dims.height));
   const form = new FormData();
   form.append("imageFile", new Blob([new Uint8Array(image)]), filename);
-  form.append("background.guidance.imageFile", new Blob([new Uint8Array(guidance)]), "guidance.png");
+  if (guidance && o.scale > 0) form.append("background.guidance.imageFile", new Blob([new Uint8Array(guidance)]), "guidance.png");
   const fields: Record<string, string> = { removeBackground: "true", referenceBox: "originalImage", padding: "0",
     outputSize: `${Math.floor(dims.width * sc)}x${Math.floor(dims.height * sc)}`, "export.format": "png",
-    "background.prompt": o.prompt, "background.seed": String(o.seed), "background.guidance.scale": String(o.scale),
-    "background.expandPrompt.mode": "ai.never" };
+    "background.prompt": o.prompt, "background.seed": String(o.seed) };
+  if (guidance && o.scale > 0) fields["background.guidance.scale"] = String(o.scale);
+  if (o.expand !== "auto") fields["background.expandPrompt.mode"] = "ai.never";
   for (const [k, v] of Object.entries(fields)) form.append(k, v);
-  const res = await post(f, editUrl(), form, { "pr-ai-background-model-version": "background-studio-beta-2025-03-17", "pr-hd-background-removal": "auto" });
+  const res = await post(f, editUrl(), form, { "pr-ai-background-model-version": o.model ?? "background-studio-beta-2025-03-17", "pr-hd-background-removal": "auto" });
   return Buffer.from(await res.arrayBuffer());
 }
 

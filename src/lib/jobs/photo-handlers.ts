@@ -40,7 +40,8 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   "photo.production": async (ctx) => (await import("@/lib/photo/production")).runProduction(ctx),
   /** Research: Photoroom's own AI background guided by our environment image (SANDBOX, free, watermarked). */
   "photo.guided_bg_test": async ({ db, job, fetch: f }) => {
-    const { photoId, env, scale } = job.payload as { photoId: string; env: string; scale: number };
+    const { photoId, env, scale, prompt, expand, model, label } = job.payload as { photoId: string; env: string; scale: number;
+      prompt?: string; expand?: "auto" | "never"; model?: string; label?: string };
     const { ENV, platePath } = await import("@/lib/photo/environments");
     const e = ENV[env]; if (!e || e.kind !== "plate") throw new PermanentPhotoError("Unknown environment.");
     const p = (await db.query<{ original_path: string; original_name: string; width: number; height: number }>(
@@ -51,10 +52,10 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     let png: Buffer;
     try {
       png = await sandboxGuidedBackground(f, fs.readFileSync(abs(p.original_path)), p.original_name, { width: Number(p.width), height: Number(p.height) },
-        fs.readFileSync(platePath(env)), { prompt: e.prompt!, seed: e.seed!, scale });
+        scale > 0 ? fs.readFileSync(platePath(env)) : null, { prompt: prompt ?? e.prompt!, seed: e.seed!, scale, expand, model });
       await recordUsage(db, { provider: "photoroom", operation: "sandbox.guided_bg_test", ok: true, sandbox: true, units: 1, costUsd: 0, jobId: job.id, detail: `${env} ${scale}` });
     } catch (err) { await recordUsage(db, { provider: "photoroom", operation: "sandbox.guided_bg_test", ok: false, sandbox: true, units: 0, costUsd: 0, jobId: job.id, detail: String(err).slice(0, 300) }); wrapPhotoroom(err); }
-    const file = path.join(DIRS.work(), "guided-tests", `${photoId}-${env.slice(4)}-${scale}.png`);
+    const file = path.join(DIRS.work(), "guided-tests", `${photoId}-${label ? label.replace(/[^a-z0-9-]/gi, "") : `${env.slice(4)}-${scale}`}.png`);
     fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, png!);
     return { file };
   },
