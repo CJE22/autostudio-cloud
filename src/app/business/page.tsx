@@ -35,6 +35,7 @@ export default async function Business() {
   const activeClients = clients.filter((c) => ["active", "onboarding"].includes(c.status)).reduce((a, c) => a + n(c.n), 0);
   return (
     <Page title="Business" sub="Revenue, costs and profit from recorded payments and expenses. Estimates are labelled.">
+      <h2 className="ds-section"><span className="badge ok">Actual</span> Recorded results</h2>
       <div className="grid">
         <Card title="Revenue this month"><div className="stat">{usd(n(m.paid_month))}</div><p className="muted small">{usd(n(m.paid_all))} received in total</p></Card>
         <Card title="Costs this month"><div className="stat">{usd(n(exp[0].month) + apiCost)}</div><p className="muted small">{usd(n(exp[0].month))} expenses + {usd(apiCost)} Photoroom/API</p></Card>
@@ -51,7 +52,7 @@ export default async function Business() {
         <Card title="Photoroom and API usage this month">
           {api.length ? <table><thead><tr><th>Service</th><th>Calls</th><th>Free (sandbox)</th><th>Cost</th></tr></thead><tbody>{api.map((u) => <tr key={u.provider}><td>{u.provider}</td><td>{u.calls}</td><td>{u.free}</td><td>{usd(u.cost)}</td></tr>)}</tbody></table>
             : <Empty>No external calls this month.</Empty>}
-          <p className="small muted">Production estimate: about $0.10 per exterior photo with Photoroom only (assumption from Photoroom&apos;s published prices; spending limit currently $0).</p>
+          <p className="small muted">Photoroom Plus: each exterior photo uses one image of your subscription (about $0.10 at $100 for 1,000); the background-removal outline used for interiors uses 0.2.</p>
         </Card>
         <Card title="Revenue by client">
           {byClient.length ? <table><thead><tr><th>Client</th><th>Received</th><th>Unpaid</th></tr></thead><tbody>{byClient.map((r) => <tr key={r.name}><td>{r.name}</td><td>{usd(r.paid)}</td><td>{usd(r.open)}</td></tr>)}</tbody></table>
@@ -76,7 +77,7 @@ export default async function Business() {
           <tr><td>Acceptable without correction</td><td>{eff.labor.acceptable.measured ? <b>{Math.round((eff.labor.acceptable.value ?? 0) * 100)}%</b> : <span className="muted">not enough paid results reviewed yet ({eff.labor.acceptable.n} of {MIN_N})</span>}</td></tr>
           <tr><td>Revenue and profit</td><td><b>{usd(eff.money.revenueMonth)}</b> revenue this month, profit <b>{usd(eff.money.profitMonth)}</b> <span className="muted">(all time: {usd(eff.money.revenue)} − {usd(eff.money.expenses)} expenses = {usd(eff.money.profit)})</span></td></tr>
         </tbody></table>
-        <h3 style={{ marginTop: 14 }}>Pricing test: {usd(eff.pricingTest.pricePerVehicle)} per vehicle, up to {eff.pricingTest.photosPerVehicle} photos</h3>
+        <h3 style={{ marginTop: 14 }}><span className="badge warn">Projection</span> Pricing test: {usd(eff.pricingTest.pricePerVehicle)} per vehicle, up to {eff.pricingTest.photosPerVehicle} photos</h3>
         <table className="list small"><tbody>
           <tr><td>Paid calls per vehicle</td><td><b>{eff.pricingTest.callsPerVehicle.toFixed(0)}</b> for {eff.pricingTest.photosPerVehicle} photos <Badge>{eff.pricingTest.exteriorShare.measured ? "measured share" : "estimate"}</Badge></td></tr>
           <tr><td>Subscription used per vehicle</td><td><b>{usd(eff.pricingTest.apiPerVehicle)}</b> · one subscription covers about <b>{eff.pricingTest.vehiclesPerSubscription}</b> vehicles a month</td></tr>

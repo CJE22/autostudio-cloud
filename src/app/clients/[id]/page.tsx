@@ -10,10 +10,12 @@ import { STYLES } from "@/lib/photo/brand";
 import { ENV, ENVIRONMENTS, envState } from "@/lib/photo/environments";
 import { processClientNew } from "../../studio/actions";
 import { Badge, Card, Empty, Page, usd } from "../../ui";
+import { isV2 } from "@/lib/ui-mode";
 
 const BASIS_TEXT: Record<string, string> = { own_photos: "My own photos", dealer_written_permission: "Dealer gave written permission", dealer_provided_folder: "Dealer provided the folder", test_image: "Licensed test image" };
 
 export default async function ClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ simulated?: string; brand_error?: string }> }) {
+  const v2 = await isV2();
   const { id } = await params;
   const { simulated, brand_error: brandError } = await searchParams;
   const brand = (await clientBranding(await db(), id))!;
@@ -28,8 +30,11 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
     <Page title={c.name} sub={[c.city, c.state].filter(Boolean).join(", ") + ` · client (${c.status})`}>
       {c.is_test && <p className="small"><Badge tone="warn">TEST CLIENT</Badge> Photos are given SIMULATED results (stamped, nothing sent anywhere). Kept out of your real figures.</p>}
       {simulated && <p className="small"><Badge tone="info">done</Badge> {simulated} simulated result{simulated === "1" ? "" : "s"} created. Review them in the gallery.</p>}
-      <p className="small"><Link href="/clients">← Clients</Link> · <Link href={`/prospects/${c.dealership_id}`}>Dealership profile, contacts and permissions</Link></p>
-      <Card title="Photography" right={waiting ? <form action={processClientNew}><input type="hidden" name="client" value={id} /><button className="primary">{c.is_test ? "Simulate" : "Process"} {waiting} new photo{waiting === 1 ? "" : "s"} ({SIMPLE_BACKGROUNDS[bg as keyof typeof SIMPLE_BACKGROUNDS]?.name ?? ENV[bg]?.name ?? bg})</button></form> : null}>
+      {v2 ? <nav className="tabs" aria-label="Client sections">
+          <a href="#inventory">Inventory & photography</a><a href="#branding">Branding</a><a href="#environments">Environment</a>
+          <a href="#recurring">Recurring services</a><a href="#invoices">Invoices</a><Link href={`/prospects/${c.dealership_id}`}>Contacts & permissions</Link></nav>
+        : <p className="small"><Link href="/clients">← Clients</Link> · <Link href={`/prospects/${c.dealership_id}`}>Dealership profile, contacts and permissions</Link></p>}
+      <Card title="Vehicle inventory and photography" id="inventory" right={waiting ? <form action={processClientNew}><input type="hidden" name="client" value={id} /><button className="primary">{c.is_test ? "Simulate" : "Process"} {waiting} new photo{waiting === 1 ? "" : "s"} ({SIMPLE_BACKGROUNDS[bg as keyof typeof SIMPLE_BACKGROUNDS]?.name ?? ENV[bg]?.name ?? bg})</button></form> : null}>
         {w.galleries.some((g) => g.approved > 0) && <p className="small"><a className="btn" href={`/api/clients/${id}/inventory-zip`}>Download finished inventory (all vehicles)</a>
           {" "}{brand.b.style !== "none" && brand.authorized && <><a className="btn" href={`/api/clients/${id}/inventory-zip?which=branded`}>Branded only</a> <a className="btn" href={`/api/clients/${id}/inventory-zip?which=unbranded`}>Unbranded only</a></>}
           <span className="muted"> Approved, unwatermarked photos only, one folder per vehicle{brand.b.style !== "none" && brand.authorized ? "; the full download has branded and unbranded folders side by side" : ""}.</span></p>}
@@ -47,7 +52,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
           <table className="list"><thead><tr><th>Vehicle</th><th>Photos</th><th>Processed</th><th>Approved</th><th /></tr></thead>
             <tbody>{galleries.map((g) => (
               <tr key={g.tag}>
-                <td><Link href={`/studio/simple?tag=${encodeURIComponent(g.tag)}`}>{g.tag.slice(8).replace(/-/g, " ")}</Link><div className="muted small">added {new Date(g.added).toLocaleDateString()}</div></td>
+                <td><Link href={`/studio/${v2 ? "workspace" : "simple"}?tag=${encodeURIComponent(g.tag)}`}>{g.tag.slice(8).replace(/-/g, " ")}</Link><div className="muted small">added {new Date(g.added).toLocaleDateString()}</div></td>
                 <td>{g.photos} <span className="muted small">({g.exterior} exterior)</span>{g.unconfirmed ? <div className="small"><Link href={`/studio/simple?tag=${encodeURIComponent(g.tag)}#review`}><Badge tone="warn">{g.unconfirmed} to confirm</Badge></Link></div> : null}</td>
                 <td>{g.processed}{g.waiting ? <> <Badge tone="warn">{g.waiting} new</Badge></> : null}</td>
                 <td>{g.approved}</td>
@@ -62,7 +67,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
           {brandError && <p className="small"><Badge tone="bad">Logo not saved</Badge> {brandError}</p>}
           {!brand.authorized && <p className="small"><Badge tone="warn">permission</Badge> Record &ldquo;Use their branding&rdquo; on the <Link href={`/prospects/${c.dealership_id}`}>dealership profile</Link> before branded photos can be downloaded. Use only a logo the dealer gave you.</p>}
           <form action={`/api/clients/${id}/logo`} method="post" encType="multipart/form-data" className="row small">
-            {brand.logo ? <img src={`/api/clients/${id}/logo?v=${Date.now()}`} alt="Dealer logo" style={{ height: 40, background: "#f2f4f7", padding: 4, borderRadius: 4 }} /> : <span className="muted">No logo yet.</span>}
+            {brand.logo ? <img loading="lazy" decoding="async" src={`/api/clients/${id}/logo?v=${Date.now()}`} alt="Dealer logo" style={{ height: 40, background: "#f2f4f7", padding: 4, borderRadius: 4 }} /> : <span className="muted">No logo yet.</span>}
             <input type="file" name="logo" accept=".png,.svg,.jpg,.jpeg,image/png,image/svg+xml,image/jpeg" required />
             <button>{brand.logo ? "Replace logo" : "Upload logo"}</button>
           </form>
@@ -86,12 +91,12 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             <button>Save branding</button>
           </form>
           {brand.b.style !== "none" && <div className="row" style={{ marginTop: 8, alignItems: "flex-start" }}>
-            <figure style={{ margin: 0, flex: 1 }}><img src={`/api/clients/${id}/brand-preview?kind=exterior&v=${Date.now()}`} alt="Preview: exterior" style={{ width: "100%" }} /><figcaption className="small muted">Preview: exterior</figcaption></figure>
-            <figure style={{ margin: 0, flex: 1 }}><img src={`/api/clients/${id}/brand-preview?kind=interior&v=${Date.now()}`} alt="Preview: interior" style={{ width: "100%" }} /><figcaption className="small muted">Preview: interior</figcaption></figure>
+            <figure style={{ margin: 0, flex: 1 }}><img loading="lazy" decoding="async" src={`/api/clients/${id}/brand-preview?kind=exterior&v=${Date.now()}`} alt="Preview: exterior" style={{ width: "100%" }} /><figcaption className="small muted">Preview: exterior</figcaption></figure>
+            <figure style={{ margin: 0, flex: 1 }}><img loading="lazy" decoding="async" src={`/api/clients/${id}/brand-preview?kind=interior&v=${Date.now()}`} alt="Preview: interior" style={{ width: "100%" }} /><figcaption className="small muted">Preview: interior</figcaption></figure>
           </div>}
           <p className="small muted">Added on this PC to copies of finished photos when you download (no Photoroom credits). It applies to the whole inventory and to every future vehicle. The logo is only scaled, never redrawn. Wall and corner logos go only on empty studio background, never on the vehicle; where that isn&apos;t possible (interiors, tight framing) the logo is left off that photo and noted. The banner and frame add space around the photo instead.</p>
         </Card>
-        <Card title="Preferences">
+        <Card title="Preferred environment" id="environments">
           <form action={saveClientPrefs} className="stack">
             <input type="hidden" name="client" value={id} />
             <label className="small">Status <select name="status" defaultValue={c.status}>{["onboarding", "active", "paused", "ended"].map((s) => <option key={s}>{s}</option>)}</select></label>
@@ -104,14 +109,14 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             <button>Save preferences</button>
           </form>
         </Card>
-        <Card title="Pricing agreements">
+        <Card title="Recurring services and pricing" id="recurring">
           {agreements.length ? <ul className="small plain">{agreements.map((a) => <li key={a.id}><b>{a.plan}</b> · {usd(a.price_usd)} {a.interval === "one_time" ? "one-time" : `per ${a.interval}`}{a.starts_on ? ` · from ${a.starts_on}` : ""}</li>)}</ul> : <p className="small muted">None recorded.</p>}
           <form action={addAgreement} className="stack"><input type="hidden" name="client" value={id} />
             <input name="plan" placeholder="Plan, e.g. Monthly new arrivals" /><div className="row"><input name="price" placeholder="$ price" style={{ width: 90 }} required />
             <select name="interval" defaultValue="month"><option value="month">per month</option><option value="one_time">one-time</option><option value="year">per year</option></select><input type="date" name="starts" /></div>
             <button>Add agreement</button></form>
         </Card>
-        <Card title="Invoices and payments">
+        <Card title="Invoices and payments" id="invoices">
           {invoices.length ? <ul className="small plain">{invoices.map((i) => <li key={i.id} className="spread"><span>{i.description ?? "Invoice"} · {usd(i.amount_usd)} {i.paid_at ? <Badge tone="ok">paid {new Date(i.paid_at).toLocaleDateString()}</Badge> : <Badge tone="warn">unpaid</Badge>}</span>
             {!i.paid_at && <form action={markInvoicePaid}><input type="hidden" name="id" value={i.id} /><button>Mark paid</button></form>}</li>)}</ul> : <p className="small muted">None recorded.</p>}
           <form action={addInvoice} className="stack"><input type="hidden" name="client" value={id} />

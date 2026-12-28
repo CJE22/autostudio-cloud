@@ -9,6 +9,7 @@ import { lastImportReport } from "@/lib/legacy/import";
 import { researchSettings, type ResearchSettings } from "@/lib/research";
 import { createTestDealership, saveResearchPrefs } from "../actions";
 import { DEFAULT_BUSINESS, DEFAULT_PRICING, getSetting } from "@/lib/sales";
+import { isV2, uiTheme } from "@/lib/ui-mode";
 
 const STATE: Record<string, { tone: "" | "ok" | "warn" | "bad" | "info"; label: string }> = {
   not_configured: { tone: "", label: "Not configured" },
@@ -17,6 +18,29 @@ const STATE: Record<string, { tone: "" | "ok" | "warn" | "bad" | "info"; label: 
   unavailable: { tone: "bad", label: "API not available on this account" },
   blocked: { tone: "bad", label: "Blocked" },
 };
+const V2_TITLES: Record<string, string> = { business: "Business profile", appearance: "Appearance", advanced: "Integrations", photography: "Photography",
+  research: "Automation", quality: "Quality control", spending: "Spending limits", storage: "Storage & backups", permissions: "Privacy & security" };
+const V2_SUBS: Record<string, string> = { business: "Your details, used in call scripts, quotes and emails, and your prices.", appearance: "Theme and interface.",
+  advanced: "Connected services and workflow tools. Keys are stored on this PC and never shown.", photography: "Photoroom connection, paid production and safeguards.",
+  research: "Dealership discovery, website verification and AutoLearn.", quality: "How photographs are checked before delivery.",
+  spending: "Monthly limits for every paid service.", storage: "Local database, files and backups.", permissions: "Dealership permissions you have recorded." };
+
+async function QualityCard() {
+  const { activeProfile } = await import("@/lib/photo/profiles");
+  const p = await activeProfile(await db());
+  return (<>
+    <Card title="Approval rules">
+      <ul className="plain small">
+        <li>Every photograph needs your approval before delivery or the portfolio.</li>
+        <li>Watermarked sandbox tests can be judged but are never approved.</li>
+        <li>A photo with a recorded missing part, or a damaged vehicle, needs your explicit confirmation that all parts are present.</li>
+        <li>Photos where Photoroom is unsure of the outline (above 0.15) or the independent outline check disagrees are flagged for a closer look.</li>
+      </ul></Card>
+    <Card title="Active processing profile" right={<a href="/studio/profiles" className="small">AutoLearn →</a>}>
+      <p className="small" style={{ margin: 0 }}>{p.name} (version {p.version}){p.activated_at ? `, active since ${new Date(p.activated_at).toLocaleDateString()}` : ""}. Changes to the profile are tested against every earlier mistake you rejected before they can be activated.</p>
+    </Card>
+  </>);
+}
 const AUTOMATION = AUTOMATIONS.map((a) => [a.key, a.label, a.phase] as const);
 
 export default async function Settings({ searchParams }: { searchParams: Promise<{ photoroom?: string; openai?: string; live?: string; tab?: string; import_error?: string; prod?: string }> }) {
@@ -31,6 +55,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const tab = sp.tab ?? (sp.photoroom || sp.live ? "photography" : sp.openai ? "advanced" : "business");
   const prMsg = sp.photoroom, oaMsg = sp.openai, lvMsg = sp.live;
+  const v2 = await isV2(); const theme = await uiTheme();
   const s = await settingsData();
   const auto = s.settings.automation ?? {};
   const biz = await getSetting(await db(), "business", DEFAULT_BUSINESS);
@@ -45,9 +70,17 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     monthly_price: "Monthly plan ($)", monthly_vehicle_allowance: "Vehicles included per month", monthly_extra_vehicle: "Each extra vehicle per month ($)",
     monthly_turnover: "Share of inventory replaced per month (0–1)", avg_exterior_photos: "Typical exterior photos per vehicle" };
   return (
-    <Page title="Settings" sub="Business, photography, Photoroom, research, spending, storage, permissions and advanced tools.">
-      <nav className="tabs">{([["business", "Business"], ["photography", "Photography and Photoroom"], ["research", "Research"], ["spending", "Spending"], ["storage", "Storage and backups"], ["permissions", "Permissions"], ["advanced", "Advanced"]] as const).map(([k, l]) =>
-        <a key={k} href={`/settings?tab=${k}`} className={tab === k ? "active" : ""}>{l}</a>)}</nav>
+    <Page title={v2 ? (V2_TITLES[tab] ?? "Settings") : "Settings"} sub={v2 ? (V2_SUBS[tab] ?? "") : "Business, photography, Photoroom, research, spending, storage, permissions and advanced tools."}>
+      {v2 && tab === "appearance" && <Card title="Theme">
+        <div className="ds-seg" style={{ maxWidth: 320, margin: 0 }}>{(["light", "dark", "system"] as const).map((t) =>
+          <a key={t} href={`/api/ui?theme=${t}&to=${encodeURIComponent("/settings?tab=appearance")}`} className={theme === t ? "on" : ""}>{t[0].toUpperCase() + t.slice(1)}</a>)}</div>
+        <p className="small muted">System follows your computer&apos;s light or dark setting.</p></Card>}
+      {v2 && tab === "appearance" && <Card title="Interface">
+        <p className="small">You are previewing the new interface. The classic interface stays available until you approve the new one.</p>
+        <a className="btn" href="/api/ui?mode=classic&to=/settings">Switch to the classic interface</a></Card>}
+      {v2 && tab === "quality" && <QualityCard />}
+      {!v2 && <nav className="tabs">{([["business", "Business"], ["photography", "Photography and Photoroom"], ["research", "Research"], ["spending", "Spending"], ["storage", "Storage and backups"], ["permissions", "Permissions"], ["advanced", "Advanced"]] as const).map(([k, l]) =>
+        <a key={k} href={`/settings?tab=${k}`} className={tab === k ? "active" : ""}>{l}</a>)}</nav>}
       {tab === "business" && <Card title="Business preferences" id="business">
         <form action={saveBusinessPrefs} className="stack">
           <div className="row">

@@ -188,9 +188,9 @@ async function ShadowGrid({ batchId, photos, styles }: { batchId: string; photos
           <thead><tr><th>Original</th>{styles.map((s) => <th key={s}>{SHADOW_STYLES[s]?.label.split(":")[0] ?? s}</th>)}</tr></thead>
           <tbody>{photos.map((p) => (
             <tr key={p.id}>
-              <td style={{ width: `${100 / (styles.length + 1)}%` }}><img src={`/api/files/${p.original_path}?w=480`} alt={p.original_name} style={{ width: "100%" }} /></td>
+              <td style={{ width: `${100 / (styles.length + 1)}%` }}><img loading="lazy" decoding="async" src={`/api/files/${p.original_path}?w=480`} alt={p.original_name} style={{ width: "100%" }} /></td>
               {styles.map((s) => { const v = vs.find((x) => x.photo_id === p.id && x.params.shadowStyle === s);
-                return <td key={s}>{v ? <a href={`/api/files/${v.path}`} target="_blank"><img src={`/api/files/${v.path}?w=480`} alt={s} style={{ width: "100%" }} /></a> : <span className="muted">not yet</span>}</td>; })}
+                return <td key={s}>{v ? <a href={`/api/files/${v.path}`} target="_blank"><img loading="lazy" decoding="async" src={`/api/files/${v.path}?w=480`} alt={s} style={{ width: "100%" }} /></a> : <span className="muted">not yet</span>}</td>; })}
             </tr>))}</tbody>
         </table>
         <p className="small muted">Pick the style in Studio → Settings and test libraries → Shadow style. Sandbox images are watermarked and never deliverable.</p>
@@ -211,7 +211,7 @@ async function StyleGrid({ batchId, photos, styles }: { batchId: string; photos:
           <thead><tr>{styles.map((s) => <th key={s}>{SHADOW_STYLES[s]?.label.split(":")[0] ?? s}</th>)}</tr></thead>
           <tbody>{photos.map((p) => (
             <tr key={p.id}>{styles.map((s) => { const v = vs.find((x) => x.photo_id === p.id && x.params.shadowStyle === s && x.params.background === st);
-              return <td key={s} style={{ width: `${100 / styles.length}%` }}>{v ? <a href={`/api/files/${v.path}`} target="_blank"><img src={`/api/files/${v.path}?w=420`} alt={s} style={{ width: "100%" }} /></a> : <span className="muted">not yet</span>}</td>; })}
+              return <td key={s} style={{ width: `${100 / styles.length}%` }}>{v ? <a href={`/api/files/${v.path}`} target="_blank"><img loading="lazy" decoding="async" src={`/api/files/${v.path}?w=420`} alt={s} style={{ width: "100%" }} /></a> : <span className="muted">not yet</span>}</td>; })}
             </tr>))}</tbody>
         </table>
       </Card>

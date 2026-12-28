@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { isV2 } from "@/lib/ui-mode";
 import { db } from "@/lib/db";
 import { openLicence, portfolioCandidates, portfolioItems, VEHICLE_TYPES, VIEWS } from "@/lib/portfolio";
 import { SIMPLE_BACKGROUNDS } from "@/lib/jobs/photo-handlers";
@@ -18,6 +19,13 @@ export default async function Portfolio({ searchParams }: { searchParams: Promis
   const d = await db();
   if (f.present === "1") return <Presentation />;
   const [items, cands] = await Promise.all([portfolioItems(d, f), portfolioCandidates(d)]);
+  const v2 = await isV2();
+  const experimental = v2 ? Number((await d.query<{ n: number }>(`SELECT count(*)::int n FROM photo_versions v WHERE v.provider = 'environment'
+    AND NOT EXISTS (SELECT 1 FROM version_reviews r WHERE r.version_id = v.id AND r.verdict = 'acceptable')`))[0]?.n ?? 0) : 0;
+  if (v2 && f.collection) return (
+    <Page title="Environments" sub="Experimental: AutoStudio's environment designs on real photographs. Not offered to customers until you approve the photography.">
+      <BackgroundCollection gallery={f.gallery} msg={f.msg} />
+    </Page>);
   const ready = cands.filter((c) => c.publishable);
   const galleries = [...new Set(ready.map((c) => c.gallery).filter((g): g is string => !!g))];
   return (
@@ -27,7 +35,12 @@ export default async function Portfolio({ searchParams }: { searchParams: Promis
         {items.length > 0 && <a className="btn" href={`/api/portfolio-zip?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][])}`}>Download examples (ZIP)</a>}
         <span className="small muted">{items.length} example{items.length === 1 ? "" : "s"} in the portfolio</span>
       </div>
-      <BackgroundCollection gallery={f.gallery} msg={f.msg} />
+      {v2 && <div className="ds-kpis" style={{ marginBottom: 16 }}>
+        <div className="ds-kpi"><div className="ds-kpi-label"><span className="badge ok">Approved production</span></div><div className="ds-kpi-value">{items.length}</div><div className="ds-kpi-note">approved, unwatermarked, with publishing rights: shown to dealers</div></div>
+        <div className="ds-kpi"><div className="ds-kpi-label"><span className="badge warn">Experimental</span></div><div className="ds-kpi-value">{experimental}</div><div className="ds-kpi-note">environment and test results not approved for customers</div></div>
+        <div className="ds-kpi"><div className="ds-kpi-label"><span className="badge">Conceptual references</span></div><div className="ds-kpi-value">—</div><div className="ds-kpi-note">design references are never presented as AutoStudio results</div></div>
+      </div>}
+      {!v2 && <BackgroundCollection gallery={f.gallery} msg={f.msg} />}
       <Card>
         <form className="filters" method="get">
           <select name="type" defaultValue={f.type ?? ""}><option value="">All vehicle types</option>{VEHICLE_TYPES.map((t) => <option key={t} value={t}>{t === "suv" ? "SUV" : t[0].toUpperCase() + t.slice(1)}</option>)}</select>
@@ -113,26 +126,26 @@ async function Presentation() {
       {!items.length ? <p className="muted">No examples have been approved for the portfolio yet.</p> : (<>
         <section><h2>Before and after</h2>
           <div className="present-grid">{hero.slice(0, 6).map((i) => (
-            <figure key={i.id} className="present-pair"><div><img src={img(i.before, 1200)} alt="Before" /><span>Before</span></div><div><img src={img(one(i).after, 1200)} alt="After" /><span>After</span></div></figure>))}</div>
+            <figure key={i.id} className="present-pair"><div><img loading="lazy" decoding="async" src={img(i.before, 1200)} alt="Before" /><span>Before</span></div><div><img loading="lazy" decoding="async" src={img(one(i).after, 1200)} alt="After" /><span>After</span></div></figure>))}</div>
         </section>
         {envShow && <section><h2>Choose your environment</h2>
           <div className="present-options">
-            <figure><img src={img(envShow.original, 900)} alt="Original" /><figcaption>The original photograph</figcaption></figure>
-            {envShow.items.map((r) => <figure key={r.background}><img src={img(r.path, 900)} alt={r.name} /><figcaption>{r.name}</figcaption></figure>)}</div>
+            <figure><img loading="lazy" decoding="async" src={img(envShow.original, 900)} alt="Original" /><figcaption>The original photograph</figcaption></figure>
+            {envShow.items.map((r) => <figure key={r.background}><img loading="lazy" decoding="async" src={img(r.path, 900)} alt={r.name} /><figcaption>{r.name}</figcaption></figure>)}</div>
           <p className="small muted">The same real vehicle in each environment. Only the background changes; the vehicle and its shadow come from the original photo.</p>
         </section>}
         {options && <section><h2>Choose your background</h2>
           <div className="present-options">{[...new Map(options.map((o) => [o.background, o])).values()].map((o) => (
-            <figure key={o.id}><img src={img(o.after, 900)} alt={bgName(o.background) ?? ""} /><figcaption>{bgName(o.background)}</figcaption></figure>))}</div>
+            <figure key={o.id}><img loading="lazy" decoding="async" src={img(o.after, 900)} alt={bgName(o.background) ?? ""} /><figcaption>{bgName(o.background)}</figcaption></figure>))}</div>
         </section>}
         {hero[0] && <section><h2>Your branding, if you want it</h2>
           <p className="small muted">Examples with a fictional dealership&apos;s logo. Your own logo is used exactly as you supply it, added after editing, and never placed over the vehicle. You always get the unbranded photos too.</p>
           <div className="present-options">{(["wall", "corner", "banner", "frame"] as const).map((st) => (
-            <figure key={st}><img src={`/api/portfolio/brand-example?item=${one(hero[0]).id}&style=${st}`} alt={`Example: ${st}`} /><figcaption>Example: {({ wall: "logo on the studio wall", corner: "corner logo", banner: "bottom banner", frame: "branded frame" })[st]}</figcaption></figure>))}</div>
+            <figure key={st}><img loading="lazy" decoding="async" src={`/api/portfolio/brand-example?item=${one(hero[0]).id}&style=${st}`} alt={`Example: ${st}`} /><figcaption>Example: {({ wall: "logo on the studio wall", corner: "corner logo", banner: "bottom banner", frame: "branded frame" })[st]}</figcaption></figure>))}</div>
         </section>}
         {galleries.slice(0, 3).map(([tag, xs]) => { const uniq = [...new Map(xs.map((x) => [x.photo_id, x])).values()]; return (
           <section key={tag}><h2>Complete vehicle: {tag.slice(8).replace(/-/g, " ")}</h2>
-            <div className="present-gallery">{uniq.map((x) => <img key={x.id} src={img(x.after, 700)} alt={x.view ?? ""} />)}</div>
+            <div className="present-gallery">{uniq.map((x) => <img loading="lazy" decoding="async" key={x.id} src={img(x.after, 700)} alt={x.view ?? ""} />)}</div>
             <p className="small muted">{uniq.filter((x) => x.view === "exterior").length} exterior views on a consistent studio background; interiors delivered as photographed.</p>
           </section>); })}
         <section><h2>How it works</h2>

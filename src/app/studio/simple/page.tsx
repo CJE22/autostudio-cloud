@@ -93,7 +93,7 @@ export default async function SimplePage({ searchParams }: { searchParams: Promi
                   <Link href={`/studio/photos/${r.id}`}>details and manual mask correction →</Link></div>
                 <div style={{ maxWidth: 900, marginTop: 6 }}>
                   {r.path && r.checks?.frame ? <Compare original={`/api/files/${r.original_path}?w=1400`} result={`/api/files/${r.path}?w=1400`} frame={r.checks.frame} ow={r.width} oh={r.height} />
-                    : <img src={`/api/files/${r.path ?? r.original_path}?w=900`} alt={r.name} style={{ width: "100%", borderRadius: 8 }} />}
+                    : <img loading="lazy" decoding="async" src={`/api/files/${r.path ?? r.original_path}?w=900`} alt={r.name} style={{ width: "100%", borderRadius: 8 }} />}
                 </div>
                 {warn.length > 0 && <ul className="small">{warn.map((w, i) => <li key={i}><Badge tone="warn">check</Badge> {w}</li>)}</ul>}
                 <div className="row" style={{ flexWrap: "wrap", gap: 6, marginTop: 6 }}>

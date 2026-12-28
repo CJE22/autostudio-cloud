@@ -45,13 +45,13 @@ export default async function PhotoPage({ params, searchParams }: { params: Prom
         <summary className="small"><b>Technical details</b> (all results, outlines, automatic inspections, close-ups)</summary>
       <div className="grid two">
         <Card title="Original (never modified)">
-          <img src={`/api/files/${p.original_path}?w=1200`} alt="Original" style={{ width: "100%", borderRadius: 8 }} />
+          <img loading="lazy" decoding="async" src={`/api/files/${p.original_path}?w=1200`} alt="Original" style={{ width: "100%", borderRadius: 8 }} />
           <p className="small"><a href={`/api/files/${p.original_path}?download=1`}>Download original</a></p>
         </Card>
         <Card title="Vehicle masks">
           {masks.length ? masks.map((m) => (
             <div key={m.path} style={{ marginBottom: 10 }}>
-              <img src={`/api/files/${m.path}?w=600`} alt="mask" style={{ width: "100%", background: "#000", borderRadius: 6 }} />
+              <img loading="lazy" decoding="async" src={`/api/files/${m.path}?w=600`} alt="mask" style={{ width: "100%", background: "#000", borderRadius: 6 }} />
               <div className="small">{m.provider}{m.sandbox && <> <Badge tone="warn">sandbox</Badge></>}{m.uncertainty !== null && <> · uncertainty {Number(m.uncertainty).toFixed(2)}</>}
                 {" · "}<a href={`/api/files/${m.path}?download=1`}>Download mask</a></div>
             </div>)) : <Empty>No mask yet. Select this photo in Studio and approve a Photoroom test batch.</Empty>}
@@ -88,7 +88,7 @@ export default async function PhotoPage({ params, searchParams }: { params: Prom
             <div className="grid two">
               <div>
                 {r.frame ? <Compare original={`/api/files/${p.original_path}?w=1600`} result={`/api/files/${v.path}?w=1600`} frame={r.frame} ow={p.width} oh={p.height} />
-                  : <img src={`/api/files/${v.path}?w=1600`} alt="result" style={{ width: "100%", borderRadius: 8 }} />}
+                  : <img loading="lazy" decoding="async" src={`/api/files/${v.path}?w=1600`} alt="result" style={{ width: "100%", borderRadius: 8 }} />}
                 <p className="small"><a href={`/api/files/${v.path}`} target="_blank">Full resolution</a> · <a href={`/api/files/${v.path}?download=1`}>Download</a>
                   {r.output && <> · {r.output.w}×{r.output.h}</>}{r.ms && <> · {(r.ms / 1000).toFixed(1)} s</>}</p>
               </div>
@@ -180,7 +180,7 @@ function SimpleView({ p, best, reviews, versions, checks, openedAt, queue }: { v
           : <p><Badge>Not checked yet</Badge> <span className="small muted">Select it in Studio and choose “Check selected photos (free)”.</span></p>}
         {photoIssues.length > 0 && <ul className="small">{photoIssues.map((i, k) => <li key={k}><Badge tone={i.severity === "retake" ? "bad" : "warn"}>{i.severity === "retake" ? "retake" : "check"}</Badge> {i.label}</li>)}</ul>}
         {s?.verdict === "retake" && <p className="small">This is a problem with the original photo, not with editing: it cannot be fixed without inventing parts of the vehicle. Please retake the photo.</p>}
-        <img src={`/api/files/${p.original_path}?w=1200`} alt="Original" style={{ width: "100%", borderRadius: 8, marginTop: 6 }} />
+        <img loading="lazy" decoding="async" src={`/api/files/${p.original_path}?w=1200`} alt="Original" style={{ width: "100%", borderRadius: 8, marginTop: 6 }} />
         <form action={setShotType} className="row small" style={{ marginTop: 6, flexWrap: "wrap" }}>
           <input type="hidden" name="photo" value={p.id} />
           <span>Photo type:</span>
@@ -213,8 +213,8 @@ function SimpleView({ p, best, reviews, versions, checks, openedAt, queue }: { v
                 <span>replaced {Math.round((r.outsideShare ?? 0) * 1000) / 10}% of the photo · vehicle pixels identical: {r.preservation?.preserved}/{r.preservation?.vehiclePixels}</span></div>
               {r.files?.unchanged ? <p className="small">No external surroundings could be confirmed: the original file is returned unchanged.</p> : (
                 <div className="grid two" style={{ marginTop: 6 }}>
-                  <img src={`/api/files/${v.path}?w=1200`} alt="Result" style={{ width: "100%", borderRadius: 8 }} />
-                  <img src={`/api/files/${v.path.replace(/result\.jpg$/, "changed-area.jpg")}?w=1200`} alt="Changed area" title="Blue: replaced. Orange: the two outlines disagree, kept as photographed." style={{ width: "100%", borderRadius: 8 }} />
+                  <img loading="lazy" decoding="async" src={`/api/files/${v.path}?w=1200`} alt="Result" style={{ width: "100%", borderRadius: 8 }} />
+                  <img loading="lazy" decoding="async" src={`/api/files/${v.path.replace(/result\.jpg$/, "changed-area.jpg")}?w=1200`} alt="Changed area" title="Blue: replaced. Orange: the two outlines disagree, kept as photographed." style={{ width: "100%", borderRadius: 8 }} />
                 </div>)}
               <ul className="small">{(r.flags ?? []).map((f) => <li key={f}>{f}</li>)}{(r.regions ?? []).filter((g) => g.decision === "kept" && g.share > 0.003).map((g, i) => <li key={i}>kept as photographed: {g.reason} ({Math.round(g.share * 1000) / 10}%)</li>)}</ul>
             </div>);
@@ -224,13 +224,13 @@ function SimpleView({ p, best, reviews, versions, checks, openedAt, queue }: { v
         {best ? (<>
           {best.sandbox && <p className="small"><Badge tone="warn">test result</Badge> Made from a free sandbox call (watermarked): judge how it looks; it can never be approved for delivery.</p>}
           {best.checks.frame ? <Compare original={`/api/files/${p.original_path}?w=1600`} result={`/api/files/${best.path}?w=1600`} frame={best.checks.frame} ow={p.width} oh={p.height} boxes={boxes} />
-            : <img src={`/api/files/${best.path}?w=1600`} alt="result" style={{ width: "100%", borderRadius: 8 }} />}
+            : <img loading="lazy" decoding="async" src={`/api/files/${best.path}?w=1600`} alt="result" style={{ width: "100%", borderRadius: 8 }} />}
           <p className="small"><a href={`/api/files/${best.path}`} target="_blank">Full resolution</a> · <a href={`/api/files/${best.path}?download=1`}>Download</a></p>
           {editIssues.length > 0 ? <><p className="small"><b>Editing check</b> (things to look at in the result):</p>
             <ul className="small">{editIssues.map((f, k) => <li key={k}><Badge tone={f.severity === "critical" ? "bad" : "warn"}>{f.severity === "critical" ? "problem" : "check"}</Badge> {f.label}</li>)}</ul>
             {(best.checks as { analysis?: { missingPartsPath?: string } }).analysis?.missingPartsPath && (
               <a href={`/api/files/${(best.checks as { analysis?: { missingPartsPath?: string } }).analysis!.missingPartsPath}`} target="_blank">
-                <img src={`/api/files/${(best.checks as { analysis?: { missingPartsPath?: string } }).analysis!.missingPartsPath}?w=900`} alt="possibly missing parts in red" style={{ width: "100%", borderRadius: 6 }} /></a>)}</>
+                <img loading="lazy" decoding="async" src={`/api/files/${(best.checks as { analysis?: { missingPartsPath?: string } }).analysis!.missingPartsPath}?w=900`} alt="possibly missing parts in red" style={{ width: "100%", borderRadius: 6 }} /></a>)}</>
             : <p className="small">No automatic findings. Still look closely: automatic checks cannot see everything.</p>}
           {checks.length > 0 && <><p className="small"><b>Independent outline check</b> ({checks.map((c) => `${c.model}: ${c.flags.length ? "disagrees" : "agrees"}`).join(" · ")}). Agreement does not prove the photo is right.</p>
             {boxes.length > 0 && <ol className="small">{boxes.map((b, i) => <li key={i}><Badge tone={b.tone}>{b.tone === "bad" ? "look" : "check"}</Badge> {b.label}</li>)}</ol>}</>}

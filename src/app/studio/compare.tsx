@@ -12,9 +12,9 @@ export function Compare({ original, result, frame, ow, oh, boxes = [] }: { origi
   return (
     <div>
       <div style={{ position: "relative", width: "100%", aspectRatio: `${frame.W} / ${frame.H}`, overflow: "hidden", background: "#e9ecf0", borderRadius: 8 }}>
-        <img src={result} alt="Studio result" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
+        <img loading="lazy" decoding="async" src={result} alt="Studio result" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
         <div style={{ position: "absolute", inset: 0, clipPath: `inset(0 ${100 - pos}% 0 0)`, background: "#e9ecf0" }}>
-          <img src={original} alt="Original" style={{ position: "absolute", left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%` }} />
+          <img loading="lazy" decoding="async" src={original} alt="Original" style={{ position: "absolute", left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%` }} />
         </div>
         {boxes.map((b, i) => <div key={i} title={b.label} style={{ position: "absolute", border: `2px solid ${b.tone === "bad" ? "#e03131" : "#f59f00"}`, borderRadius: 4, pointerEvents: "none",
           left: `${((b.box[0] * ow - frame.ox) / frame.W) * 100}%`, top: `${((b.box[1] * oh - frame.oy) / frame.H) * 100}%`,

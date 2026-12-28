@@ -59,15 +59,15 @@ export async function BackgroundCollection({ gallery, msg }: { gallery?: string;
         <form action={composeSixForGallery} className="row small" style={{ marginTop: 6 }}><input type="hidden" name="gallery" value={tag} /><button>Make all six for this vehicle ($0, on this PC)</button>
           <span className="muted">Uses the cutouts it already has. Sandbox cutouts give watermarked TEST results that are never offered to customers.</span></form>
         {hero && <div className="present-options" style={{ marginTop: 10 }}>
-          <figure style={{ margin: 0 }}><a href={`/api/files/${hero.original_path}`} target="_blank" rel="noreferrer"><img src={img(hero.original_path)} alt="Original" /></a><figcaption className="small">Original photograph</figcaption></figure>
+          <figure style={{ margin: 0 }}><a href={`/api/files/${hero.original_path}`} target="_blank" rel="noreferrer"><img loading="lazy" decoding="async" src={img(hero.original_path)} alt="Original" /></a><figcaption className="small">Original photograph</figcaption></figure>
           {ENVIRONMENTS.map((e) => { const r = results.find((x) => x.photo_id === hero.id && x.background === e.key); return (
-            <figure key={e.key} style={{ margin: 0 }}>{r ? <a href={`/api/files/${r.path}`} target="_blank" rel="noreferrer"><img src={img(r.path)} alt={e.name} /></a> : <div className="muted small" style={{ aspectRatio: "4/3", display: "grid", placeItems: "center", background: "#f2f4f7" }}>not made yet</div>}
+            <figure key={e.key} style={{ margin: 0 }}>{r ? <a href={`/api/files/${r.path}`} target="_blank" rel="noreferrer"><img loading="lazy" decoding="async" src={img(r.path)} alt={e.name} /></a> : <div className="muted small" style={{ aspectRatio: "4/3", display: "grid", placeItems: "center", background: "#f2f4f7" }}>not made yet</div>}
               <figcaption className="small">{e.name} {r?.sandbox && <Badge tone="warn">TEST (watermarked)</Badge>} {r?.verdict === "acceptable" && <Badge tone="ok">approved</Badge>} {!s.validated[e.key] && <Badge>not validated</Badge>}
                 {r && <> · <a href={`/api/environments/brand?version=${r.id}&style=wall`} target="_blank" rel="noreferrer">branding preview</a></>}</figcaption></figure>); })}
         </div>}
         {photos.length > 1 && <details style={{ marginTop: 10 }}><summary className="small">Whole gallery in each environment</summary>
           {ENVIRONMENTS.map((e) => { const rs = results.filter((x) => x.background === e.key); return rs.length ? (
-            <div key={e.key} style={{ marginTop: 8 }}><b className="small">{e.name}</b><div className="present-gallery">{rs.map((r) => <a key={r.id} href={`/api/files/${r.path}`} target="_blank" rel="noreferrer"><img src={img(r.path, 400)} alt="" /></a>)}</div></div>) : null; })}
+            <div key={e.key} style={{ marginTop: 8 }}><b className="small">{e.name}</b><div className="present-gallery">{rs.map((r) => <a key={r.id} href={`/api/files/${r.path}`} target="_blank" rel="noreferrer"><img loading="lazy" decoding="async" src={img(r.path, 400)} alt="" /></a>)}</div></div>) : null; })}
         </details>}
         <p className="small muted">Review these results in <Link href={`/studio/simple?tag=${encodeURIComponent(tag ?? "")}`}>Studio</Link> to approve them.</p>
       </>) : <p className="small muted">No vehicle has a Photoroom cutout yet. After your first paid batch, every vehicle in it is shown here in all six environments.</p>}

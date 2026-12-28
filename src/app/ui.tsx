@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 export function Page({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
-  return (<><h1>{title}</h1><p className="sub">{sub}</p>{children}</>);
+  return (<><div className="ds-head"><div><h1>{title}</h1><p className="sub">{sub}</p></div></div>{children}</>);
 }
 
 export function Card({ title, children, right, id }: { title?: string; children: ReactNode; right?: ReactNode; id?: string }) {

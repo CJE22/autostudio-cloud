@@ -2,8 +2,11 @@ import Link from "next/link";
 import { homeData } from "@/lib/data";
 import { completeTask } from "./actions";
 import { Badge, Card, Empty, Page, usd } from "./ui";
+import { isV2 } from "@/lib/ui-mode";
+import Overview from "./overview";
 
 export default async function Home() {
+  if (await isV2()) return <Overview />;
   const h = await homeData();
   const inReview = h.awaitingReview;
   const processing = (h.photos.queued ?? 0) + (h.photos.processing ?? 0);

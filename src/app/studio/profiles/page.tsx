@@ -96,9 +96,9 @@ async function Draft({ p, activeVersion }: { p: Profile; activeVersion: number }
               const design = p.design_photo_ids.includes(pid);
               return (
                 <tr key={pid} style={{ verticalAlign: "top" }}>
-                  <td style={{ width: "50%" }}>{cur ? <img src={`/api/files/${cur.path}?w=700`} alt="" style={{ width: "100%" }} /> : <span className="muted">no result with v{activeVersion}</span>}</td>
+                  <td style={{ width: "50%" }}>{cur ? <img loading="lazy" decoding="async" src={`/api/files/${cur.path}?w=700`} alt="" style={{ width: "100%" }} /> : <span className="muted">no result with v{activeVersion}</span>}</td>
                   <td>{draft && <>
-                    <a href={`/api/files/${draft.path}`} target="_blank"><img src={`/api/files/${draft.path}?w=700`} alt="" style={{ width: "100%" }} /></a>
+                    <a href={`/api/files/${draft.path}`} target="_blank"><img loading="lazy" decoding="async" src={`/api/files/${draft.path}?w=700`} alt="" style={{ width: "100%" }} /></a>
                     <div className="row" style={{ justifyContent: "space-between" }}>
                       <span><Link href={`/studio/photos/${pid}`}>{draft.original_name.slice(0, 40)}</Link> {draft.sandbox && <Badge>sandbox</Badge>} {design && <Badge>design photo</Badge>}
                         {draft.verdict && <Badge tone={draft.verdict === "acceptable" ? "ok" : "bad"}>{draft.verdict === "acceptable" ? "approved" : draft.verdict.replace("_", " ")}</Badge>}</span>

@@ -55,7 +55,7 @@ export default async function Galleries({ searchParams }: { searchParams: Promis
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 8 }}>
               {items.map((i) => (
                 <div key={i.photoId} className="small">
-                  {i.path ? <a href={`/api/files/${i.path}`}><img src={`/api/files/${i.path}?w=520`} alt={i.angle} style={{ width: "100%" }} /></a>
+                  {i.path ? <a href={`/api/files/${i.path}`}><img loading="lazy" decoding="async" src={`/api/files/${i.path}?w=520`} alt={i.angle} style={{ width: "100%" }} /></a>
                     : <div className="muted" style={{ aspectRatio: "4/3", display: "grid", placeItems: "center", background: "#eee" }}>not rendered yet</div>}
                   <div><Link href={`/studio/photos/${i.photoId}`}>{i.angle}</Link>{i.sandbox && " · sandbox"}{i.shadowStyle && ` · ${i.shadowStyle}`}</div>
                   {i.m && <div className="muted">width {Math.round(i.m.width * 100)}% · height {Math.round(i.m.height * 100)}% · floor at {Math.round(i.m.ground * 100)}% · horizon {Math.round(i.m.horizon * 100)}%</div>}
@@ -70,7 +70,7 @@ export default async function Galleries({ searchParams }: { searchParams: Promis
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 8 }}>
                     {unconfirmed.map((i) => (
                       <label key={i.photoId} className="small" style={{ display: "block" }}>
-                        <img src={`/api/files/${i.originalPath}?w=360`} alt="" style={{ width: "100%" }} />
+                        <img loading="lazy" decoding="async" src={`/api/files/${i.originalPath}?w=360`} alt="" style={{ width: "100%" }} />
                         <Link href={`/studio/photos/${i.photoId}`}>{i.name.slice(0, 48)}</Link><br />
                         <select name={`type:${i.photoId}`} defaultValue={i.shotType ?? "exterior"}>{SHOT_TYPES.map((x) => <option key={x} value={x}>{SHOT_LABELS[x]}</option>)}</select>
                         <span className="muted"> {Math.round((i.confidence ?? 0) * 100)}%{(i.confidence ?? 0) < CONFIDENT ? " · check" : ""}</span>
@@ -88,8 +88,8 @@ export default async function Galleries({ searchParams }: { searchParams: Promis
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 8 }}>
                 {inter.filter((i) => i.source === "manual").map((i) => (
                   <div key={i.photoId} className="small">
-                    {i.path ? <a href={`/api/files/${i.path}`}><img src={`/api/files/${i.path}?w=520`} alt={i.name} style={{ width: "100%" }} /></a>
-                      : <img src={`/api/files/${i.originalPath}?w=520`} alt={i.name} style={{ width: "100%", opacity: 0.6 }} title="Original (no interior result yet)" />}
+                    {i.path ? <a href={`/api/files/${i.path}`}><img loading="lazy" decoding="async" src={`/api/files/${i.path}?w=520`} alt={i.name} style={{ width: "100%" }} /></a>
+                      : <img loading="lazy" decoding="async" src={`/api/files/${i.originalPath}?w=520`} alt={i.name} style={{ width: "100%", opacity: 0.6 }} title="Original (no interior result yet)" />}
                     <div><Link href={`/studio/photos/${i.photoId}`}>{SHOT_LABELS[i.shotType as keyof typeof SHOT_LABELS] ?? i.shotType}</Link>
                       {i.verdict && <> · <Badge tone={i.verdict === "unchanged" ? "ok" : i.verdict === "failed_preservation" ? "bad" : "warn"}>{i.verdict}</Badge></>}</div>
                     {i.outsideShare !== null && <div className="muted">replaced {Math.round(i.outsideShare * 1000) / 10}% (surroundings only){i.flags.length ? ` · ${i.flags.join(", ")}` : ""}</div>}
