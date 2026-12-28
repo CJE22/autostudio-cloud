@@ -27,7 +27,7 @@ export default async function Search({ searchParams }: { searchParams: Promise<{
       {dealers.length > 0 && <section className="ds-group ds-panel"><div className="ds-panel-head"><h2>Dealerships</h2></div><ul className="ds-rows">
         {dealers.map((x) => <li key={x.id}><Link className="ds-row-main" href={`/prospects/${x.id}`}><b>{x.name}</b><span className="ds-row-sub">{[x.city, x.state].filter(Boolean).join(", ") || "Location unknown"}</span></Link><span className="ds-row-end">{stage(x.stage, x.pipeline)}</span></li>)}</ul></section>}
       {galleries.length > 0 && <section className="ds-group ds-panel"><div className="ds-panel-head"><h2>Vehicle galleries</h2></div><ul className="ds-rows">
-        {galleries.map((g) => <li key={g.t}><Link className="ds-row-main" href={`/studio/workspace?tag=${encodeURIComponent(g.t)}`}><b>{g.t.slice(8).replace(/-/g, " ")}</b></Link><span className="ds-row-end">{g.n} photos</span></li>)}</ul></section>}
+        {galleries.map((g) => <li key={g.t}><Link className="ds-row-main" href={`/studio/workspace?tag=${encodeURIComponent(g.t)}`}><b style={{ textTransform: "capitalize" }}>{g.t.slice(8).replace(/-/g, " ")}</b></Link><span className="ds-row-end">{g.n} photo{g.n === 1 ? "" : "s"}</span></li>)}</ul></section>}
       {q.length >= 2 && total === 0 && <div className="empty">Nothing matches “{q}”.</div>}
     </Page>
   );

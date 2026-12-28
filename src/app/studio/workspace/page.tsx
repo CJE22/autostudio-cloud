@@ -14,6 +14,8 @@ export const dynamic = "force-dynamic";
 
 type Flag = { code?: string; severity?: string; label?: string };
 const img = (p: string, w: number) => `/api/files/${p}?w=${w}`;
+/** "2018 Honda City Hybrid (12).jpg" -> "Photo 12": the gallery name is already the page title */
+const short = (n: string) => { const m = n.match(/\((\d+)\)\.\w+$/); return m ? `Photo ${m[1]}` : n.replace(/\.\w+$/, ""); };
 const bgName = (bg: string | null, provider: string) => {
   if (provider === "original-unchanged") return "Original (unchanged)";
   if (bg && ENV[bg]) return ENV[bg].name;
@@ -67,9 +69,9 @@ export default async function Workspace({ searchParams }: { searchParams: Promis
           <div className="sw-bulk">{reviewable.map((r) => (
             <label key={r.id}><input type="checkbox" name="version" value={r.version_id!} defaultChecked={!r.verdict && !r.sandbox} />
               <img src={img(r.path!, 360)} alt={r.name} loading="lazy" decoding="async" />
-              <span><i className={`sw-st ${state(r)}`} style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", marginRight: 6, background: "var(--faint)" }} />{r.name} · {label(state(r))}{r.sandbox ? " · test" : ""}</span></label>))}</div>
+              <span><i className={`sw-st ${state(r)}`} style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", marginRight: 6, background: "var(--faint)" }} />{short(r.name)} · {label(state(r))}{r.sandbox ? " · test" : ""}</span></label>))}</div>
           {reviewable.length === 0 && <div className="empty">No processed photographs in this gallery yet.</div>}
-          <div className="ds-panel" style={{ marginTop: 16, padding: "14px 18px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <div className="ds-panel sw-bulkbar">
             <label className="small"><input type="checkbox" name="components_present" value="yes" /> I checked every selected photograph: all vehicle parts are present and unchanged</label>
             <span style={{ flex: 1 }} />
             <button name="verdict" value="needs_correction">Request correction</button>
@@ -125,7 +127,7 @@ export default async function Workspace({ searchParams }: { searchParams: Promis
         <div>
           <section className="sw-stage">
             <div className="sw-bar">
-              <span className="sw-title">{cur?.name ?? "No photograph"} <span className="muted small">· {cur?.shot_type ?? "type not set"} · {i + 1} of {rows.length}</span></span>
+              <span className="sw-title">{cur ? short(cur.name) : "No photograph"} <span className="muted small">· {cur?.shot_type ?? "type not set"} · {i + 1} of {rows.length}</span></span>
               {cur && <span className={`badge ${state(cur) === "ok" ? "ok" : state(cur) === "bad" ? "bad" : state(cur) === "warn" ? "warn" : ""}`}>{label(state(cur))}</span>}
               {prev && <Link className="btn" href={prev} aria-label="Previous photo">←</Link>}
               {next && <Link className="btn" href={next} aria-label="Next photo">→</Link>}
@@ -133,7 +135,7 @@ export default async function Workspace({ searchParams }: { searchParams: Promis
             </div>
             {cur && <View original={img(cur.original_path, 1600)} edited={shown ? img(shown.path, 1600) : null} aligned={!!shown?.checks?.frame} frame={shown?.checks?.frame ?? null} ow={cur.width} oh={cur.height} />}
             <nav className="sw-strip" aria-label="Gallery">{rows.map((r) => (
-              <Link key={r.id} href={q({ photo: r.id })} className={r.id === cur?.id ? "on" : ""} title={`${r.name} · ${label(state(r))}`}>
+              <Link key={r.id} href={q({ photo: r.id })} className={r.id === cur?.id ? "on" : ""} title={`${short(r.name)} · ${label(state(r))}`}>
                 <img src={img(r.path ?? r.original_path, 240)} alt={r.name} loading="lazy" decoding="async" /><span className={`sw-st ${state(r)}`} /></Link>))}</nav>
           </section>
           <p className="small muted" style={{ marginTop: 8 }}>Use ← and → to move through the gallery.</p>
