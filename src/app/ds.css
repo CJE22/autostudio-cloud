@@ -297,3 +297,16 @@
 [data-ui="v2"] .ds-note.bad { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
 [data-ui="v2"] .ds-section { display: flex; align-items: center; gap: 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 4px 0 12px; }
 [data-ui="v2"] .ds-section .badge { text-transform: none; letter-spacing: 0; }
+/* layout fixes: a long filmstrip must never widen the page; the comparison keeps its true proportions */
+[data-ui="v2"] .sw > div, [data-ui="v2"] .sw > aside, [data-ui="v2"] .ds-cols > div { min-width: 0; }
+[data-ui="v2"] .sw-cmp { max-height: none; }
+[data-ui="v2"] .sw-view { display: flex; justify-content: center; }
+[data-ui="v2"] .sw-view > * { width: 100%; }
+[data-ui="v2"] .ds-seg a, [data-ui="v2"] .tabs a, [data-ui="v2"] .ds-subnav a, [data-ui="v2"] .ds-nav a, [data-ui="v2"] .sw-strip a, [data-ui="v2"] .sw-env a, [data-ui="v2"] .ds-kpi { text-decoration: none; }
+/* KPI strip: even rows at every width */
+[data-ui="v2"] .ds-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); }
+[data-ui="v2"] .ds-kpi { border: 0 !important; background: var(--panel); }
+@media (min-width: 1500px) { [data-ui="v2"] .ds-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 640px) { [data-ui="v2"] .ds-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+[data-ui="v2"] .ds-kpis.three { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+@media (max-width: 640px) { [data-ui="v2"] .ds-kpis.three { grid-template-columns: 1fr !important; } }

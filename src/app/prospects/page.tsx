@@ -27,10 +27,10 @@ export default async function Prospects({ searchParams }: { searchParams: Promis
               <tr key={p.id}>
                 <td className="small">{!step && i < 25 ? <Badge tone="info">{i + 1}</Badge> : <span className="muted">{i + 1}</span>}</td>
                 <td><Link href={`/prospects/${p.id}`}><b>{p.name}</b></Link><div className="muted small">{[p.city, p.state].filter(Boolean).join(", ")}</div></td>
+                <td className="small" style={{ whiteSpace: "nowrap" }}>{p.phone ?? <span className="muted">none found</span>} {p.phone && (p.phone_verified ? <Badge tone="ok">verified</Badge> : <Badge>unverified</Badge>)}</td>
                 <td className="small">{p.inventory_size ?? <span className="muted">unknown</span>}</td>
                 <td className="small">{p.visual_class ? PHOTO[p.visual_class] : <span className="muted">not reviewed yet</span>}{p.best_width ? <span className="muted"> · {p.best_width} px</span> : null}</td>
                 <td className="small">{qt.full ? <>${qt.full.toLocaleString()} / ${qt.monthly.toFixed(0)}</> : <span className="muted">—</span>}</td>
-                <td className="small">{p.phone ?? <span className="muted">none found</span>} {p.phone && (p.phone_verified ? <Badge tone="ok">verified</Badge> : <Badge>unverified</Badge>)}</td>
                 <td><Badge tone={p.pipeline === "follow_up" ? "warn" : p.pipeline === "interested" ? "ok" : ""}>{label[p.pipeline]}</Badge></td>
                 <td className="small">{p.last_contact ? new Date(p.last_contact).toLocaleDateString() : <span className="muted">never</span>}</td>
                 <td className="small">{p.next_follow_up ? <Badge tone={new Date(p.next_follow_up).getTime() < now ? "bad" : ""}>{new Date(p.next_follow_up).toLocaleDateString()}</Badge> : <span className="muted">—</span>}</td>

@@ -35,7 +35,7 @@ export default async function Portfolio({ searchParams }: { searchParams: Promis
         {items.length > 0 && <a className="btn" href={`/api/portfolio-zip?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][])}`}>Download examples (ZIP)</a>}
         <span className="small muted">{items.length} example{items.length === 1 ? "" : "s"} in the portfolio</span>
       </div>
-      {v2 && <div className="ds-kpis" style={{ marginBottom: 16 }}>
+      {v2 && <div className="ds-kpis three" style={{ marginBottom: 16 }}>
         <div className="ds-kpi"><div className="ds-kpi-label"><span className="badge ok">Approved production</span></div><div className="ds-kpi-value">{items.length}</div><div className="ds-kpi-note">approved, unwatermarked, with publishing rights: shown to dealers</div></div>
         <div className="ds-kpi"><div className="ds-kpi-label"><span className="badge warn">Experimental</span></div><div className="ds-kpi-value">{experimental}</div><div className="ds-kpi-note">environment and test results not approved for customers</div></div>
         <div className="ds-kpi"><div className="ds-kpi-label"><span className="badge">Conceptual references</span></div><div className="ds-kpi-value">—</div><div className="ds-kpi-note">design references are never presented as AutoStudio results</div></div>

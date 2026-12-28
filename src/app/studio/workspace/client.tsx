@@ -19,7 +19,11 @@ export function Keys({ prev, next }: { prev?: string; next?: string }) {
 
 /** Keeps the selected thumbnail in view in the filmstrip. */
 export function StripFocus() {
-  useEffect(() => { document.querySelector(".sw-strip a.on")?.scrollIntoView({ block: "nearest", inline: "center" }); }, []);
+  useEffect(() => {
+    // scroll only the filmstrip, never the page
+    const strip = document.querySelector<HTMLElement>(".sw-strip"), on = strip?.querySelector<HTMLElement>("a.on");
+    if (strip && on) strip.scrollLeft = on.offsetLeft - strip.clientWidth / 2 + on.clientWidth / 2;
+  }, []);
   return null;
 }
 
