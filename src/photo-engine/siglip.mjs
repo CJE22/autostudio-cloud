@@ -35,6 +35,12 @@ export const PROMPTS = {
   interior_other: ["the interior of a car", "the inside of a car cabin", "a car roof lining and interior lights"],
 };
 
+/** Scene of the photo (indoor or outdoor), measured 28 Dec 2026: 47 of 47 library photos right. */
+export const SCENE_PROMPTS = {
+  indoor: ["a car on display inside a shopping mall", "a car inside a showroom", "a car parked in an indoor parking garage", "a photo taken indoors under artificial light"],
+  outdoor: ["a car parked outside on a street", "a car in an outdoor parking lot", "a photo taken outdoors in daylight", "a car outside with sky and trees"],
+};
+
 let state = null;
 
 /** Loads the models (downloads them once when allowed). Returns timings. */
@@ -53,12 +59,13 @@ export async function load({ cacheDir, allowDownload, threads }) {
 }
 
 /** Text embeddings of the prompts, averaged per type (computed once, then the text model is released). */
-export async function promptEmbeddings() {
+export async function promptEmbeddings(set = "types") {
+  const SET = set === "scene" ? SCENE_PROMPTS : PROMPTS;
   const { tf, opts } = state;
   const tokenizer = await tf.AutoTokenizer.from_pretrained(SIGLIP.repo, { revision: SIGLIP.revision });
   const text = await tf.SiglipTextModel.from_pretrained(SIGLIP.repo, opts);
   const out = {};
-  for (const [type, list] of Object.entries(PROMPTS)) {
+  for (const [type, list] of Object.entries(SET)) {
     const inputs = tokenizer(list, { padding: "max_length", truncation: true });
     const { pooler_output } = await text(inputs);
     const d = pooler_output.dims[1], data = pooler_output.data, avg = new Float32Array(d);

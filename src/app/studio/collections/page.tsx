@@ -33,6 +33,8 @@ export default async function CollectionTests({ searchParams }: { searchParams: 
   const jobs = await d.query<{ test: string; status: string; last_error: string | null }>(
     "SELECT DISTINCT ON (payload->>'testId') payload->>'testId' test, status, last_error FROM jobs WHERE kind = 'photo.collection_test' ORDER BY payload->>'testId', id DESC");
   const jobOf = new Map(jobs.map((j) => [j.test, j]));
+  const cond = new Map((await d.query<{ photo_id: string; place: string; place_confidence: number; light: string | null; details: { light?: { reason: string } | null } }>(
+    "SELECT photo_id, place, place_confidence, light, details FROM photo_conditions WHERE photo_id = ANY($1::uuid[])", [[...new Set(TEST_PLAN.map((t) => t.photoId))]])).map((c) => [c.photo_id, c]));
   const stage = Number(sp.stage) || 0;
   const coll = COLLECTIONS.some((c) => c.key === sp.collection) ? (sp.collection as CollectionKey) : null;
   const byVehicle = sp.view === "vehicle";
@@ -88,6 +90,7 @@ export default async function CollectionTests({ searchParams }: { searchParams: 
             <details className="small" style={{ marginTop: 8 }}><summary>Settings and technical indicators</summary>
               <p className="muted" style={{ margin: "6px 0" }}>{r.params.purpose}</p>
               <p style={{ margin: "6px 0" }}><b>Prompt:</b> {r.params.prompt}</p>
+              {(() => { const c = cond.get(r.photo_id); return <p style={{ margin: "6px 0" }}><b>Original's conditions (local estimate):</b> {c ? `${c.place} (${Math.round(c.place_confidence * 100)}%)${c.place === "outdoor" ? ` · light: ${c.light}${c.details.light?.reason ? ` — ${c.details.light.reason}` : ""}` : ""}` : "not measured yet"}</p>; })()}
               <p style={{ margin: "6px 0" }}><b>Processing time:</b> {(r.params.ms / 1000).toFixed(1)} s (Photoroom sandbox)</p>
               <p style={{ margin: "6px 0" }}><b>Vehicle pixels vs original:</b> {pres ? `${(pres.changedShare * 100).toFixed(2)}% changed, mean difference ${pres.meanDiff.toFixed(1)} of 255 (outline: ${pres.outline})` : "not measured (no local vehicle outline yet)"}</p>
               {warn.map((f) => <p key={f.code} className="ds-note bad" style={{ margin: "6px 0" }}>{f.label}</p>)}

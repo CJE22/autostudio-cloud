@@ -10,7 +10,7 @@ import { abs } from "@/lib/photo/storage";
 import { CONFIDENT, suggest, fromFeatures, type Features } from "@/lib/photo/classify";
 import { modelDir, siglipCall, siglipThreads } from "@/lib/photo/siglip-pool";
 // @ts-expect-error plain JS module
-import { PROMPTS, SIGLIP, combine, nearest, zeroShot } from "@/photo-engine/siglip.mjs";
+import { PROMPTS, SCENE_PROMPTS, SIGLIP, combine, nearest, zeroShot } from "@/photo-engine/siglip.mjs";
 
 type Ctx = { db: Db; job: Job; fetch: typeof fetch };
 type Setting = { download_approved?: boolean; enabled?: boolean };
@@ -34,11 +34,11 @@ async function ensureLoaded(db: Db) {
   return siglipCall<{ cached: boolean; ms?: number }>("load", { cacheDir: modelDir(), allowDownload: true, threads: siglipThreads() });
 }
 
-async function prompts(): Promise<Record<string, number[]>> {
+async function prompts(set: "types" | "scene" = "types"): Promise<Record<string, number[]>> {
   const { createHash } = await import("node:crypto");
-  const f = path.join(modelDir(), `${SIGLIP.name}-prompts-${createHash("sha1").update(JSON.stringify(PROMPTS)).digest("hex").slice(0, 8)}.json`);
+  const f = path.join(modelDir(), `${SIGLIP.name}-prompts-${set === "scene" ? "scene-" : ""}${createHash("sha1").update(JSON.stringify(set === "scene" ? SCENE_PROMPTS : PROMPTS)).digest("hex").slice(0, 8)}.json`);
   if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, "utf8"));
-  const r = await siglipCall<Record<string, number[]>>("prompts");
+  const r = await siglipCall<Record<string, number[]>>("prompts", { set });
   fs.writeFileSync(f, JSON.stringify(r.result));
   return r.result;
 }
@@ -116,6 +116,28 @@ export const SIGLIP_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const { enqueue } = await import("@/lib/jobs/queue");
     await enqueue(db, "photo.triage", { photoId }, { key: `triage:${photoId}:${Date.now()}`, maxAttempts: 2, priority: 7 });
     return d;
+  },
+
+  /** Photography conditions of one original (local only, free): indoor or outdoor with SigLIP, and for outdoor photos
+   *  a cautious sun / overcast / uncertain estimate from the scene. Stored for the Collection tests page and for
+   *  choosing environments; never decides anything about a photo on its own. */
+  async "siglip.scene"({ db, job }) {
+    const { photoId } = job.payload as { photoId: string };
+    const p = (await db.query<{ original_path: string }>("SELECT original_path FROM photos WHERE id = $1", [photoId]))[0];
+    if (!p) throw new PermanentError("Photo not found");
+    await ensureLoaded(db);
+    const pr = await prompts("scene");
+    const e = await embedPhoto(db, photoId, p.original_path);
+    const z = zeroShot(e.emb, pr) as { type: "indoor" | "outdoor"; confidence: number };
+    const { DIRS } = await import("@/lib/photo/storage");
+    const mask = ["rfdetr-seg-medium", "birefnet", "isnet"].map((m) => path.join(DIRS.masks(), photoId, `${m}.png`)).find((f) => fs.existsSync(f)) ?? null;
+    const { measureOutdoorLight } = await import("@/lib/photo/conditions");
+    const light = z.type === "outdoor" ? await measureOutdoorLight(abs(p.original_path), mask) : null;
+    await db.query(
+      `INSERT INTO photo_conditions (photo_id, place, place_confidence, light, details) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (photo_id) DO UPDATE SET place = EXCLUDED.place, place_confidence = EXCLUDED.place_confidence, light = EXCLUDED.light, details = EXCLUDED.details, measured_at = now()`,
+      [photoId, z.type, z.confidence, light?.light ?? null, JSON.stringify({ light, outline: mask ? path.basename(mask, ".png") : null })]);
+    return { place: z.type, confidence: z.confidence, light: light?.light ?? null };
   },
 
   async "siglip.embed"({ db, job }) {

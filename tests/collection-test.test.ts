@@ -119,3 +119,18 @@ describe("sandbox render", () => {
     expect(r.status).toBe(400);
   });
 });
+
+describe("outdoor light estimate", () => {
+  it("decides only when both scene measures agree, otherwise says uncertain", async () => {
+    const { outdoorLight } = await import("@/lib/photo/conditions");
+    expect(outdoorLight(0.22, 0.03).light).toBe("sun");
+    expect(outdoorLight(0.11, 0.5).light).toBe("overcast");
+    expect(outdoorLight(0.25, 0.2).light).toBe("uncertain");
+    expect(outdoorLight(0.16, 0.04).light).toBe("uncertain");
+  });
+  it("the conditions table exists and accepts a measurement", async () => {
+    const id = await photo();
+    await db.query("INSERT INTO photo_conditions (photo_id, place, place_confidence, light) VALUES ($1, 'outdoor', 0.98, 'uncertain')", [id]);
+    expect((await db.query("SELECT 1 FROM photo_conditions WHERE photo_id = $1", [id])).length).toBe(1);
+  });
+});

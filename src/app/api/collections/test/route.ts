@@ -24,6 +24,14 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   if (!local(req)) return NextResponse.json({ error: "local only" }, { status: 403 });
   const b = await req.json().catch(() => ({}));
+  if (b.action === "conditions") {
+    // local analysis only (SigLIP + measurements on this computer): no external call, no credits
+    const d = await db();
+    const ids = [...new Set(TEST_PLAN.map((t) => t.photoId))];
+    let n = 0;
+    for (const id of ids) if ((await enqueue(d, "siglip.scene", { photoId: id }, { key: `scene:${id}`, maxAttempts: 2, priority: 6 })).created) n++;
+    return NextResponse.json({ photos: ids.length, queued: n });
+  }
   if (b.confirm !== "free-sandbox-only") return NextResponse.json({ error: "confirmation missing" }, { status: 400 });
   const stage = Number(b.stage);
   const items = TEST_PLAN.filter((t) => t.stage === stage);

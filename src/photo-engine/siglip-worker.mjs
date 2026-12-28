@@ -8,7 +8,7 @@ parentPort.on("message", async ({ id, fn, args }) => {
   try {
     let result;
     if (fn === "load") result = await siglip.load(args);
-    else if (fn === "prompts") result = await siglip.promptEmbeddings();
+    else if (fn === "prompts") result = await siglip.promptEmbeddings(args?.set);
     else if (fn === "embed") result = await siglip.embed(args.path);
     else if (fn === "unload") result = await siglip.unload();
     else throw new Error(`unknown function ${fn}`);
