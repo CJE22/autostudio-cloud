@@ -8,13 +8,17 @@ import { COLLECTIONS, CRITERIA, TEST_PLAN, type CollectionKey } from "@/lib/phot
 import { TEST_PROVIDER } from "@/lib/photo/collection-test";
 import { FLAWS } from "@/lib/photo/flaws";
 import { View } from "../workspace/client";
-import { reviewTest } from "./actions";
+import { allowPhoto, reviewTest, setRule } from "./actions";
+import { ensureRules } from "@/lib/photo/qc";
+// @ts-expect-error plain JS module
+import { galleryConsistency } from "@/photo-engine/detect.mjs";
 
 export const dynamic = "force-dynamic";
 
 type Row = { id: string; photo_id: string; path: string; params: { testId: string; stage: number; collection: CollectionKey; collectionName: string; variant: string; wording: string;
-  weather: string | null; prompt: string; purpose: string; expect: string | null; ms: number; billing?: "sandbox" | "paid"; credits?: number; promptRevision?: number };
-  checks: { preservation?: { changedShare: number; meanDiff: number; outline: string } | null; flags?: { code: string; severity: string; label: string }[] };
+  weather: string | null; prompt: string; purpose: string; expect: string | null; ms: number; billing?: "sandbox" | "paid" | "reused"; credits?: number; promptRevision?: number; reusedFrom?: string };
+  checks: { preservation?: { changedShare: number; meanDiff: number; outline: string } | null; flags?: { code: string; severity: string; label: string }[];
+    qc?: { autoRejected: boolean; reasons: string[]; stats: unknown; ms: number }; autoVerdict?: string; qcError?: string };
   original_path: string; original_name: string; width: number; height: number; created_at: string;
   verdict: string | null; flaws: string[] | null; note: string | null };
 const img = (p: string, w: number) => `/api/files/${p}?w=${w}`;
@@ -34,6 +38,16 @@ export default async function CollectionTests({ searchParams }: { searchParams: 
     "SELECT DISTINCT ON (payload->>'testId') payload->>'testId' test, status, last_error FROM jobs WHERE kind IN ('photo.collection_test', 'photo.collection_test_paid') ORDER BY payload->>'testId', id DESC");
   const auth = (await d.query<{ value: { max: number; used: number } }>("SELECT value FROM app_settings WHERE key = 'collection_paid_authorization'"))[0]?.value ?? null;
   const jobOf = new Map(jobs.map((j) => [j.test, j]));
+  await ensureRules(d);
+  const rules = await d.query<{ id: string; title: string; kind: string; status: string; description: string; evidence: Record<string, string>; history: { at: string; status: string; by: string; reason?: string }[] }>(
+    "SELECT id, title, kind, status, description, evidence, history FROM learned_rules ORDER BY kind, id");
+  const failures = await d.query<{ id: number; created_at: string; source: string; test_id: string | null; code: string; cause: string; settings: Record<string, unknown>; corrective_action: string | null; status: string; original_name: string | null }>(
+    "SELECT f.id, f.created_at, f.source, f.test_id, f.code, f.cause, f.settings, f.corrective_action, f.status, p.original_name FROM quality_failures f LEFT JOIN photos p ON p.id = f.photo_id ORDER BY f.created_at DESC LIMIT 80");
+  const analysis = new Map<string, { suitability?: { decision: { verdict: string; reasons: string[]; review: string[] } }; suitOverride?: unknown; compatibility?: { place: string | null; recommendation: { best: { collectionName: string; variantName: string; weather: string | null; reasons: string[] } | null; avoid: { collection: string; variant: string; against: string[] }[]; needsPerson: boolean } } }>();
+  for (const a of await d.query<{ photo_id: string; kind: string; result: never; override: unknown }>("SELECT photo_id, kind, result, override FROM photo_analysis WHERE photo_id = ANY($1::uuid[])", [[...new Set(TEST_PLAN.map((t) => t.photoId))]])) {
+    const x = analysis.get(a.photo_id) ?? {}; if (a.kind === "suitability") { x.suitability = a.result; x.suitOverride = a.override; } else if (a.kind === "compatibility") x.compatibility = a.result; analysis.set(a.photo_id, x);
+  }
+  const photoName = new Map((await d.query<{ id: string; original_name: string }>("SELECT id, original_name FROM photos WHERE id = ANY($1::uuid[])", [[...new Set(TEST_PLAN.map((t) => t.photoId))]])).map((p) => [p.id, p.original_name]));
   const cond = new Map((await d.query<{ photo_id: string; place: string; place_confidence: number; light: string | null; details: { light?: { reason: string } | null } }>(
     "SELECT photo_id, place, place_confidence, light, details FROM photo_conditions WHERE photo_id = ANY($1::uuid[])", [[...new Set(TEST_PLAN.map((t) => t.photoId))]])).map((c) => [c.photo_id, c]));
   const stage = Number(sp.stage) || 0;
@@ -77,7 +91,8 @@ export default async function CollectionTests({ searchParams }: { searchParams: 
             <span className="muted small"> · {vname(r.params.collection, r.params.variant)} · wording {r.params.wording}{r.params.weather ? ` · ${r.params.weather}` : ""} · stage {r.params.stage}</span></div>
           <div className="row" style={{ gap: 6 }}>
             {r.params.expect === "avoid" && <span className="badge warn">Deliberate mismatch</span>}
-            <span className="badge">{r.params.billing === "paid" ? `Paid test · ${r.params.credits ?? "?"} credit${r.params.credits === 1 ? "" : "s"} · not deliverable` : "Sandbox test · watermarked"}</span>
+            {r.checks.autoVerdict === "auto_rejected" && <span className="badge bad">Automatically rejected</span>}
+            <span className="badge">{r.params.billing === "paid" ? `Paid test · ${r.params.credits ?? "?"} credit${r.params.credits === 1 ? "" : "s"} · not deliverable` : r.params.billing === "reused" ? "Reused render · 0 credits" : "Sandbox test · watermarked"}</span>
             {r.verdict && <span className={`badge ${r.verdict === "acceptable" ? "ok" : r.verdict === "unacceptable" ? "bad" : "warn"}`}>{r.verdict === "acceptable" ? "You approved the look" : r.verdict === "unacceptable" ? "You rejected it" : "Needs correction"}</span>}
           </div>
         </div>
@@ -88,6 +103,18 @@ export default async function CollectionTests({ searchParams }: { searchParams: 
               <a href={`/api/files/${r.path.replace(/result\.jpg$/, "result.png")}`} target="_blank" rel="noreferrer">Edited at full resolution</a>{" · "}
               <a href={`/api/files/${r.original_path}`} target="_blank" rel="noreferrer">Original at full resolution</a>
             </p>
+            {(() => {
+              const qc = r.checks.qc, a = analysis.get(r.photo_id), comp = a?.compatibility?.recommendation;
+              const avoid = comp?.avoid.find((x) => x.collection === r.params.collection && x.variant === r.params.variant);
+              return <div className="small" style={{ marginTop: 8, display: "grid", gap: 4 }}>
+                {r.params.reusedFrom && <p className="muted" style={{ margin: 0 }}>Same photo, prompt and seed as {r.params.reusedFrom}: reused, no new call or credit.</p>}
+                {qc ? (qc.autoRejected
+                  ? <p className="ds-note bad" style={{ margin: 0 }}>Automatically rejected: {qc.reasons.join("; ")}.</p>
+                  : <p className="muted" style={{ margin: 0 }}>Automatic checks found no other vehicles, people or kept objects (they can miss small, distant or reflected ones). Your visual judgement decides.</p>)
+                  : r.checks.qcError ? <p className="ds-note bad" style={{ margin: 0 }}>Automatic checks could not run: {r.checks.qcError}</p> : <p className="muted" style={{ margin: 0 }}>Automatic checks not run yet.</p>}
+                {comp?.best && <p style={{ margin: 0 }}>Recommended for this original: <b>{comp.best.collectionName} – {comp.best.variantName}{comp.best.weather ? ` (${comp.best.weather})` : ""}</b>{comp.needsPerson ? " (uncertain: your choice)" : ""}.{avoid ? <span className="ds-note bad" style={{ display: "block", marginTop: 4 }}>This environment is a poor match: {avoid.against.join("; ")}.</span> : null}</p>}
+              </div>;
+            })()}
             <details className="small" style={{ marginTop: 8 }}><summary>Settings and technical indicators</summary>
               <p className="muted" style={{ margin: "6px 0" }}>{r.params.purpose}</p>
               <p style={{ margin: "6px 0" }}><b>Prompt (revision {r.params.promptRevision ?? 1}):</b> {r.params.prompt}</p>
@@ -149,11 +176,57 @@ export default async function CollectionTests({ searchParams }: { searchParams: 
       {[...groups.entries()].map(([g, list]) => (
         <section key={g} style={{ marginBottom: 24 }}>
           <h2 style={{ fontSize: 18, margin: "8px 0 12px" }}>{g} <span className="muted small">({list.length})</span></h2>
+          {!byVehicle && (() => {
+            // gallery consistency: per stage, same collection and variation, different photos of one vehicle
+            const sets = new Map<string, Row[]>();
+            for (const r of list) { const k = `${r.params.stage}|${r.params.variant}|${(photoName.get(r.photo_id) ?? "").replace(/\s*\(\d+\)\.\w+$/, "")}`; sets.set(k, [...(sets.get(k) ?? []), r]); }
+            return [...sets.entries()].filter(([, v]) => new Set(v.map((x) => x.photo_id)).size >= 3).map(([k, v]) => {
+              const c = galleryConsistency(v.filter((x) => x.checks.qc?.stats).map((x) => ({ id: x.params.testId, ...(x.checks.qc!.stats as object) })));
+              return <div key={k} className={`ds-note ${c.consistent ? "ok" : "bad"}`} style={{ marginBottom: 12 }}>
+                Gallery consistency ({v.length} photos, one environment): {c.consistent ? "floor and wall colours agree across the gallery" : c.rows.filter((x: { flags: string[] }) => x.flags.length).map((x: { id: string; flags: string[] }) => `${x.id}: ${x.flags.join(", ")}`).join("; ")}.
+                <span className="muted"> Colour indicator only; architecture and materials are judged by you.</span></div>;
+            });
+          })()}
           {byVehicle && list.length > 1 && <div className="sw-bulk" style={{ marginBottom: 12, gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))" }}>
             {list.map((r) => <a key={r.id} href={`#t-${r.params.testId}`} className="small" style={{ display: "block" }}>
               <img loading="lazy" decoding="async" src={img(r.path, 360)} alt="" style={{ width: "100%", borderRadius: 6 }} />{r.params.collectionName}</a>)}</div>}
           {list.map((r) => <Card key={r.id} r={r} />)}
         </section>))}
+      <section id="stopped" style={{ marginTop: 24 }}>
+        <h2 style={{ fontSize: 18 }}>Stopped before rendering</h2>
+        {(() => { const stopped = [...analysis.entries()].filter(([, a]) => a.suitability && a.suitability.decision.verdict !== "ok");
+          return stopped.length ? <div className="ds-panel" style={{ padding: 16, display: "grid", gap: 10 }}>{stopped.map(([pid, a]) => (
+            <div key={pid} className="small"><b>{nice(photoName.get(pid) ?? pid)}</b>: {a.suitability!.decision.verdict === "block" ? "unsuitable" : "needs your check"} — {[...a.suitability!.decision.reasons, ...a.suitability!.decision.review].join("; ")}.
+              {a.suitability!.decision.verdict === "review" && (a.suitOverride ? <span className="muted"> Allowed by you.</span> :
+                <form action={allowPhoto} style={{ display: "inline", marginLeft: 8 }}><input type="hidden" name="photo" value={pid} /><input type="hidden" name="back" value={back} /><button className="small">Allow after my check</button></form>)}
+            </div>))}</div> : <p className="muted small">No test photo has been stopped yet (or the originals have not been analysed).</p>; })()}
+      </section>
+      <section id="failures" style={{ marginTop: 24 }}>
+        <h2 style={{ fontSize: 18 }}>Failure log <span className="muted small">(AutoQuality: automatic findings, your reviews and written reviews)</span></h2>
+        {failures.length ? <div className="ds-panel" style={{ padding: 0, overflowX: "auto" }}><table className="list small"><thead><tr><th>When</th><th>Found by</th><th>Test</th><th>Photo</th><th>Failure</th><th>Cause</th><th>Settings</th><th>Corrective action</th></tr></thead><tbody>
+          {failures.map((f) => <tr key={f.id}><td>{new Date(f.created_at).toLocaleString()}</td><td>{f.source === "auto" ? "automatic check" : f.source === "owner" ? "you" : "written review"}</td><td>{f.test_id}</td><td>{f.original_name ? nice(f.original_name) : ""}</td>
+            <td>{flawName[f.code] ?? f.code}</td><td>{f.cause}</td><td>{f.settings.collection ? `${f.settings.collection}/${f.settings.variant} ${f.settings.wording ?? ""} r${f.settings.promptRevision ?? 1}` : ""}</td><td>{f.corrective_action}</td></tr>)}
+        </tbody></table></div> : <p className="muted small">No failures recorded yet.</p>}
+      </section>
+      <section id="rules" style={{ marginTop: 24 }}>
+        <h2 style={{ fontSize: 18 }}>Learned rules <span className="muted small">(AutoLearn: each can be undone; only tested rules are enabled, and only for tests)</span></h2>
+        <div style={{ display: "grid", gap: 10 }}>{rules.map((u) => (
+          <div key={u.id} className="ds-panel" style={{ padding: 14 }}>
+            <div className="row" style={{ justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+              <b>{u.title}</b>
+              <span className={`badge ${u.status === "enabled" ? "ok" : u.status === "disabled" ? "bad" : "warn"}`}>{u.status}</span>
+            </div>
+            <p className="small" style={{ margin: "6px 0" }}>{u.description}</p>
+            <p className="small muted" style={{ margin: "6px 0" }}>Evidence: {Object.entries(u.evidence).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`).join(" · ")}</p>
+            <form action={setRule} className="row" style={{ gap: 6 }}>
+              <input type="hidden" name="rule" value={u.id} /><input type="hidden" name="back" value={back} />
+              <input name="reason" placeholder="Reason (kept in the history)" className="small" style={{ flex: 1, minWidth: 160 }} />
+              {u.status !== "disabled" && <button name="status" value="disabled" className="small">Disable (undo)</button>}
+              {u.status !== "enabled" && <button name="status" value="enabled" className="small">Enable</button>}
+            </form>
+            <details className="small muted"><summary>History</summary>{u.history.map((h, i) => <div key={i}>{new Date(h.at).toLocaleString()}: {h.status} by {h.by}{h.reason ? ` — ${h.reason}` : ""}</div>)}</details>
+          </div>))}</div>
+      </section>
     </>
   );
 }

@@ -21,3 +21,5 @@ Thumbs.db
 .tmp/
 .tmp-bench/
 siglip-tmp.mjs
+qc-tmp*
+chk-tmp*

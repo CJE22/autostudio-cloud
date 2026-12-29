@@ -28,6 +28,47 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   if (!local(req)) return NextResponse.json({ error: "local only" }, { status: 403 });
   const b = await req.json().catch(() => ({}));
+  if (b.action === "stage1-review") {
+    // the written Stage 1 review (29 Dec 2026), recorded as failures with cause and corrective action (idempotent)
+    const d = await db();
+    const { ensureRules, recordFailure } = await import("@/lib/photo/qc");
+    await ensureRules(d);
+    const F: [string, string, string, string, string | null][] = [
+      ["s1-showroom-A", "extra_object", "faint second car in a room behind the see-through glass wall", "Prompt revision 2: frosted glass with nothing visible behind it (s1-showroom-B: no ghost car)", "prompt.no_see_through_glass"],
+      ["s1-showroom-B", "not_realistic", "minor: plain back-room door with a red exit sign; fewer ceiling spotlights than the reflections in the paint show", "Watch in Stage 2; no change yet", null],
+      ["s1-gray-A", "extra_object", "foreground table, brochures and stool kept with the car, with chopped-off edges", "Suitability check now stops this photo before any credit is used", "qc.suitability_gate"],
+      ["s1-gray-B", "extra_object", "foreground table, brochures and stool kept with the car, with chopped-off edges", "Suitability check now stops this photo before any credit is used", "qc.suitability_gate"],
+      ["s1-white-B", "not_realistic", "minor: bluish light strip along the floor edge", "Wording A kept for White Booth", "test.strongest_wording"],
+      ["s1-lot-modern-A", "extra_object", "cars visible through and reflected in the dealership glass and parked in the lot behind", "Prompt revision 3 (opaque tinted glass, closed forecourt) and the automatic background vehicle check", "prompt.outdoor_no_parking"],
+      ["s1-lot-modern-B", "extra_object", "cars visible through and reflected in the dealership glass and parked in the lot behind", "Prompt revision 3 (opaque tinted glass, closed forecourt) and the automatic background vehicle check", "prompt.outdoor_no_parking"],
+      ["s1-lot-minimal-A", "reflection_mismatch", "lime-green wall reflected on the hood and windscreen has no source in the gray concrete scene", "Compatibility analysis ranks environments by the reflected colours; this photo is recommended for Natural Landscape. Reflections are never changed.", "selection.reflection_colour"],
+      ["s1-lot-minimal-B", "reflection_mismatch", "lime-green wall reflected on the hood and windscreen has no source in the gray concrete scene", "Compatibility analysis ranks environments by the reflected colours; this photo is recommended for Natural Landscape. Reflections are never changed.", "selection.reflection_colour"],
+      ["s1-landscape-A", "extra_object", "small parked cars in the distance", "Prompt revision 3 (lawns and a short path, no road or parking) and the automatic background vehicle check", "prompt.outdoor_no_parking"],
+      ["s1-landscape-B", "extra_object", "small parked cars in the distance", "Prompt revision 3 (lawns and a short path, no road or parking) and the automatic background vehicle check", "prompt.outdoor_no_parking"],
+    ];
+    await d.query("DELETE FROM quality_failures WHERE source = 'review' AND test_id LIKE 's1-%'");
+    let n = 0;
+    for (const [testId, code, cause, fix, rule] of F) {
+      const v = (await d.query<{ id: string; photo_id: string; params: Record<string, unknown> }>("SELECT id, photo_id, params FROM photo_versions WHERE provider = $1 AND params->>'testId' = $2", [TEST_PROVIDER, testId]))[0];
+      if (!v) continue;
+      await recordFailure(d, { source: "review", photoId: v.photo_id, versionId: v.id, testId, code, cause, correctiveAction: fix, ruleId: rule,
+        settings: { collection: v.params.collection, variant: v.params.variant, wording: v.params.wording, weather: v.params.weather, seed: v.params.seed, prompt: v.params.prompt, promptRevision: v.params.promptRevision ?? 1 } });
+      n++;
+    }
+    return NextResponse.json({ recorded: n });
+  }
+  if (b.action === "analyse" || b.action === "recheck") {
+    // local checks only (models on this computer): no external call, no credits
+    const d = await db();
+    let n = 0;
+    if (b.action === "analyse") {
+      for (const id of [...new Set(TEST_PLAN.map((t) => t.photoId))]) if ((await enqueue(d, "photo.qc_analyse", { photoId: id }, { key: `qc_analyse:${id}:${Date.now()}`, maxAttempts: 1, priority: 6 })).created) n++;
+    } else {
+      const vs = await d.query<{ id: string }>("SELECT id FROM photo_versions WHERE provider = $1", [TEST_PROVIDER]);
+      for (const v of vs) if ((await enqueue(d, "photo.qc_recheck", { versionId: v.id }, { key: `qc_recheck:${v.id}:${Date.now()}`, maxAttempts: 1, priority: 6 })).created) n++;
+    }
+    return NextResponse.json({ queued: n });
+  }
   if (b.action === "conditions") {
     // local analysis only (SigLIP + measurements on this computer): no external call, no credits
     const d = await db();
@@ -45,6 +86,9 @@ export async function POST(req: Request) {
     await d.query(`INSERT INTO app_settings (key, value) VALUES ('collection_paid_authorization', $1) ON CONFLICT (key) DO NOTHING`,
       [JSON.stringify({ max: 100, used: 0, done: [], authorized: "2026-12-28T23:25-05:00", by: "Casey",
         terms: "Up to 100 existing paid Photoroom credits for photography testing, within the existing monthly spending limit. No purchases, upgrades or other paid APIs." })]);
+    // an optional ceiling for this stage (Casey, 29 Dec 2026: at most 12 additional credits for Stage 2)
+    if (Number.isFinite(Number(b.maxCredits)) && Number(b.maxCredits) > 0)
+      await d.query("UPDATE app_settings SET value = jsonb_set(value, ARRAY['caps', $1::text], to_jsonb($2::numeric), true) WHERE key = 'collection_paid_authorization'", [String(stage), Number(b.maxCredits)]);
     const queued: string[] = [], skipped: string[] = [];
     for (const t of items) {
       const done = await d.query("SELECT 1 FROM photo_versions WHERE photo_id = $1 AND provider = $2 AND params->>'testId' = $3", [t.photoId, TEST_PROVIDER, t.id]);

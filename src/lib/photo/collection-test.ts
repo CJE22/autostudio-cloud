@@ -70,6 +70,17 @@ export async function runCollectionTest(db: Db, testId: string, render: Render, 
   if (stop) throw new PermanentError(`Not rendered: ${stop}. Nothing was sent.`);
   const c = COLLECTION[t.collection];
   const prompt = collectionPrompt(t.collection, t.variant, t.wording, t.weather);
+  // the same photo with the same prompt and seed was already rendered by another test: reuse it (no new call)
+  const same = (await db.query<{ id: string; path: string; params: Record<string, unknown>; checks: Record<string, unknown> }>(
+    "SELECT id, path, params, checks FROM photo_versions WHERE photo_id = $1 AND provider = $2 AND params->>'prompt' = $3 AND (params->>'seed')::bigint = $4 ORDER BY created_at LIMIT 1",
+    [t.photoId, TEST_PROVIDER, prompt, c.seed]))[0];
+  if (same) {
+    const params = { ...same.params, testId: t.id, stage: t.stage, purpose: t.purpose, expect: t.expect ?? null, reusedFrom: same.params.testId, billing: "reused", credits: 0, ms: same.params.ms };
+    const v = await db.query<{ id: string }>("INSERT INTO photo_versions (photo_id, kind, provider, path, sandbox, params, checks) VALUES ($1, 'composite', $2, $3, true, $4, $5) RETURNING id",
+      [t.photoId, TEST_PROVIDER, same.path, JSON.stringify(params), JSON.stringify(same.checks)]);
+    await postChecks(db, v[0].id);
+    return { versionId: v[0].id, reusedFrom: same.params.testId, ms: 0 };
+  }
   const t0 = Date.now();
   const png = await render(fs.readFileSync(abs(p.original_path)), p.original_name, { width: Number(p.width), height: Number(p.height) }, { prompt, seed: c.seed });
   const ms = Date.now() - t0;
@@ -91,5 +102,13 @@ export async function runCollectionTest(db: Db, testId: string, render: Render, 
   const v = await db.query<{ id: string }>(
     "INSERT INTO photo_versions (photo_id, kind, provider, path, sandbox, params, checks) VALUES ($1, 'composite', $2, $3, true, $4, $5) RETURNING id",
     [t.photoId, TEST_PROVIDER, rel(jpgFile), JSON.stringify(params), JSON.stringify(checks)]);
+  await postChecks(db, v[0].id);
   return { versionId: v[0].id, ms, preservation: pres };
+}
+
+/** Automatic checks after a render (vehicles or people in the background, objects kept from the original). A failure
+ *  of the checks themselves never loses the render: it is noted and the result goes to a person as usual. */
+async function postChecks(db: Db, versionId: string) {
+  try { const { postRenderChecks } = await import("@/lib/photo/qc"); await postRenderChecks(db, versionId); }
+  catch (e) { await db.query("UPDATE photo_versions SET checks = checks || $2::jsonb WHERE id = $1", [versionId, JSON.stringify({ qcError: String(e).slice(0, 300) })]); }
 }

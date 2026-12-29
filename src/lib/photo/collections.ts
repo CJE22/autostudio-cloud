@@ -15,8 +15,12 @@ const NONE = "no other vehicles, no people, no readable text, no signage, no log
  *  r1  28 Dec 2026  approved specification wording.
  *  r2  29 Dec 2026  s1-showroom-A put a faint second car in a room behind the see-through glass facade, despite "no
  *                   other vehicles". Glass now reads as frosted (showroom) or as reflecting the sky (dealership) so
- *                   there is no visible space behind it for the generator to fill. */
-export const PROMPT_REVISION = 2;
+ *                   there is no visible space behind it for the generator to fill.
+ *  r3  29 Dec 2026  other vehicles still appeared in deep outdoor backgrounds (dealership glass and lot, distant park
+ *                   road) in 4 of 7 Stage 1 collections. Outdoor scenes now leave nowhere for a car to be: opaque
+ *                   tinted dealership glass, a forecourt closed off by planters, lawns with a short path instead of a
+ *                   road. Indoor prompts are unchanged from r2. Status: testing (Stage 3). */
+export const PROMPT_REVISION = 3;
 
 export const COLLECTIONS: Collection[] = [
   { key: "showroom", name: "Traditional Showroom", seed: 28120601,
@@ -59,8 +63,8 @@ export const COLLECTIONS: Collection[] = [
     } },
   { key: "outdoor-lot", name: "Professional Outdoor Lot", seed: 28120605,
     variants: [
-      { key: "modern-dealership", name: "Modern Dealership", text: "Modern car dealership exterior, single-storey showroom set back behind the car, its floor-to-ceiling glass in charcoal frames reflecting the sky so the inside is not visible, clean empty asphalt forecourt, a few young trees" },
-      { key: "minimalist-outdoor", name: "Minimalist Outdoor", text: "Minimalist outdoor setting, low neutral gray concrete walls set back behind the car, seamless clean concrete pavement, uncluttered" },
+      { key: "modern-dealership", name: "Modern Dealership", text: "Modern car dealership exterior, single-storey showroom set back behind the car with dark tinted opaque glass in charcoal frames, a closed empty forecourt of clean asphalt bordered by low planters, a few young trees, nothing parked anywhere" },
+      { key: "minimalist-outdoor", name: "Minimalist Outdoor", text: "Minimalist outdoor setting, low neutral gray concrete walls set back behind the car, seamless clean concrete pavement, uncluttered, nothing parked anywhere" },
     ],
     prompts: {
       A: `{v}, open sky, {w}, ${NONE}, realistic photograph`,
@@ -68,8 +72,8 @@ export const COLLECTIONS: Collection[] = [
     } },
   { key: "landscape", name: "Natural Landscape", seed: 28120606,
     variants: [
-      { key: "park-road", name: "Park road", text: "Quiet paved road through a park with trees and green lawns" },
-      { key: "brick-path", name: "Brick path", text: "Brick-paved lane lined with mature trees and green lawns" },
+      { key: "park-road", name: "Park road", text: "Quiet park with wide green lawns and mature trees, a short stretch of paved path under the car, no road, no traffic, nothing parked anywhere" },
+      { key: "brick-path", name: "Brick path", text: "Short brick-paved garden lane lined with mature trees and green lawns, no road, no traffic, nothing parked anywhere" },
     ],
     prompts: {
       A: `{v}, natural depth with a softly out-of-focus background, {w}, ${NONE}, realistic automotive photograph`,
@@ -96,15 +100,16 @@ export function collectionPrompt(key: CollectionKey, variant: string, wording: "
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Representative test (approved 28 Dec 2026): 51 free sandbox renders in three stages.
+// Representative test (approved 28 Dec 2026, Stage 2 revised 29 Dec 2026): three stages.
 
 export type TestItem = { id: string; stage: 1 | 2 | 3; photoId: string; photo: string; collection: CollectionKey; variant: string;
-  wording: "A" | "B"; weather?: string; purpose: string; expect?: "avoid" };
+  wording: "A" | "B"; weather?: string; purpose: string; expect?: "avoid" | "blocked" };
 
 const P = {
   city1: ["e4091ca5-6fd7-42b1-8f7a-188fcd9d54d1", "2018 Honda City Hybrid (1)"], city5: ["33f184df-92ee-4d3e-be5b-977129edf7e1", "2018 Honda City Hybrid (5)"],
   city36: ["30821a73-8ada-4e02-9aa3-9c98e67f7ed1", "2018 Honda City Hybrid (36)"], city51: ["57772d97-d0aa-4625-92ab-b4aa99bd5951", "2018 Honda City Hybrid (51)"],
   city60: ["33082d58-aecf-4fe6-b71b-59bd4b820b2e", "2018 Honda City Hybrid (60)"], city87: ["c55aeb86-ccc0-458b-9c3e-cddfb85ccb89", "2018 Honda City Hybrid (87)"],
+  city89: ["360713c5-542c-4a02-9e92-cdb011ecdb28", "2018 Honda City Hybrid (89)"],
   xtrail12: ["df4412b1-781f-4252-8e77-5e2e7f524d99", "2018 Nissan X-Trail 2.0 2WD (12)"], xtrail1: ["249b0cee-7211-427b-b388-d32b76b9d23e", "2018 Nissan X-Trail 2.0 2WD (1)"],
   elantra40: ["5e347fe3-7650-42ce-b004-36bb8fc95275", "2019 Hyundai Elantra 2.0 Executive (40)"], k8: ["cc937d69-5d22-488a-b9a7-00e7b877e696", "Kia K8 3.5 4X Platinum GL3 Interstellar Gray (10)"],
   acura: ["ba7a5737-7895-46cf-9695-06be516f3875", "2024 Acura ZDX Type S in Cosmic Black Metallic, front right"], xc60: ["870aeff6-784d-4f5d-a1b7-804b5c6e2b25", "2016 Volvo XC60 D3 in Savile Grey, front left"],
@@ -116,7 +121,7 @@ const P = {
   captur: ["ffdf7f87-a88e-4f7a-b508-5c4361289b4e", "2014 Renault Captur in Captur-Orange and Black, front left"], ceed: ["20ee9ae9-9f50-4706-bc7a-64e2c57cf089", "2020 Kia Ceed Sportswagon in Phantom Black, front left"],
   levorg: ["be868378-9170-43eb-80b7-44a11501dadf", "2nd generation Subaru Levorg GT-H EX (1)"],
 } as const;
-const it = (id: string, stage: 1 | 2 | 3, p: readonly [string, string], collection: CollectionKey, variant: string, wording: "A" | "B", purpose: string, weather?: string, expect?: "avoid"): TestItem =>
+const it = (id: string, stage: 1 | 2 | 3, p: readonly [string, string], collection: CollectionKey, variant: string, wording: "A" | "B", purpose: string, weather?: string, expect?: "avoid" | "blocked"): TestItem =>
   ({ id, stage, photoId: p[0], photo: p[1], collection, variant, wording, weather, purpose, expect });
 
 export const TEST_PLAN: TestItem[] = [
@@ -130,11 +135,16 @@ export const TEST_PLAN: TestItem[] = [
     it(`s1-lot-minimal-${w}`, 1, P.xc60, "outdoor-lot", "minimalist-outdoor", w, "Soft outdoor light, simple reflections", "overcast"),
     it(`s1-landscape-${w}`, 1, P.partner, "landscape", "park-road", w, "Trees and greenery in the reflections, sun", "sun"),
   ]),
-  // Stage 2: gallery identity, six angles of one vehicle in two collections (same seed and wording)
-  ...([P.city1, P.city5, P.city36, P.city51, P.city60, P.city87] as const).flatMap((p, i) => [
-    it(`s2-showroom-${i + 1}`, 2, p, "showroom", "spotlight-grid", "A", "Honda City gallery in one showroom"),
+  // Stage 2 (revised 29 Dec 2026): gallery identity, the Honda City photos that pass the suitability check, in the two
+  // selected configurations; one environment per gallery (same collection, variation, strongest wording and seed).
+  // City (36) (pillar in front) and City (87) (kiosk in front) are unsuitable: they are kept as gate tests and must be
+  // stopped before any call.
+  ...([P.city1, P.city5, P.city51, P.city60, P.city89] as const).flatMap((p, i) => [
+    it(`s2-showroom-${i + 1}`, 2, p, "showroom", "spotlight-grid", "B", "Honda City gallery in one showroom"),
     it(`s2-gray-${i + 1}`, 2, p, "gray-studio", "mid", "A", "Honda City gallery in one gray studio"),
   ]),
+  it("s2-gate-city36", 2, P.city36, "showroom", "spotlight-grid", "B", "Gate test: pillar in front of the car, must be stopped before any call", undefined, "blocked"),
+  it("s2-gate-city87", 2, P.city87, "showroom", "spotlight-grid", "B", "Gate test: information kiosk in front of the car, must be stopped before any call", undefined, "blocked"),
   // Stage 3: representative cross-section, each photo in its top two collections, plus two deliberate mismatches
   it("s3-creta-showroom", 3, P.creta, "showroom", "spotlight-grid", "A", "Mall spotlights, rear view"),
   it("s3-creta-gray", 3, P.creta, "gray-studio", "mid", "A", "Mall spotlights, rear view"),

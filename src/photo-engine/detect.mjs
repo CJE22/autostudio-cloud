@@ -1,0 +1,205 @@
+// Local object detection for quality control ($0, runs on this PC): RF-DETR-Seg medium (the same ONNX model as the
+// independent outline). Used to (1) find vehicles in a generated background that are not the original vehicle, and
+// (2) find objects in front of the vehicle before anything is sent to Photoroom.
+//
+// The model sees a 432 x 432 picture, so a small or distant car in a 4000-pixel photo covers only a few model pixels.
+// To find those, the photo is also examined in overlapping tiles (each tile is enlarged to 432 x 432) and the
+// detections are merged. Tests (docs/flaw-log.md, 29 Dec 2026) measured what this finds and what it still misses: it
+// is a screen, never proof that a background is clean.
+import sharp from "sharp";
+
+const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225], S = 432;
+// COCO ids used by the model's head (91-id scheme): 1 person, 2 bicycle, 3 car, 4 motorcycle, 6 bus, 8 truck
+export const VEHICLE_CLASSES = new Set([3, 4, 6, 8]);
+export const CLASS_NAMES = { 1: "person", 2: "bicycle", 3: "car", 4: "motorcycle", 6: "bus", 8: "truck", 15: "bench", 27: "backpack", 28: "umbrella",
+  31: "handbag", 44: "bottle", 62: "chair", 63: "couch", 64: "potted plant", 67: "dining table", 72: "tv", 84: "book", 85: "clock", 86: "vase", 13: "stop sign", 10: "traffic light", 11: "fire hydrant", 14: "parking meter" };
+
+let cached = null;
+async function session(modelPath) {
+  if (cached?.path === modelPath) return cached;
+  const ort = await import("onnxruntime-node");
+  const s = await ort.InferenceSession.create(modelPath, { executionProviders: ["cpu"], intraOpNumThreads: 2, enableCpuMemArena: false, enableMemPattern: false });
+  cached = { path: modelPath, session: s, ort };
+  return cached;
+}
+
+/** Runs the model on one region (x, y, w, h) of an RGB raster (W x H). Returns instances with boxes in raster pixels and
+ *  a mask cropped to the box. */
+async function runRegion(modelPath, rgb, W, H, region, threshold) {
+  const { session: s, ort } = await session(modelPath);
+  const [rx, ry, rw, rh] = region;
+  const crop = await sharp(rgb, { raw: { width: W, height: H, channels: 3 } }).extract({ left: rx, top: ry, width: rw, height: rh })
+    .resize(S, S, { fit: "fill", kernel: "linear" }).raw().toBuffer();
+  const x = new Float32Array(3 * S * S);
+  for (let i = 0; i < S * S; i++) for (let c = 0; c < 3; c++) x[c * S * S + i] = (crop[i * 3 + c] / 255 - MEAN[c]) / STD[c];
+  const out = await s.run({ pixel_values: new ort.Tensor("float32", x, [1, 3, S, S]) });
+  const lg = out.logits.data, mk = out.pred_masks.data, [, Q, C] = out.logits.dims, M = out.pred_masks.dims[2];
+  const best = new Map();   // query -> best class above threshold
+  for (let i = 0; i < Q * C; i++) {
+    const p = 1 / (1 + Math.exp(-lg[i])); if (p <= threshold) continue;
+    const q = Math.floor(i / C), cls = i % C;
+    if (!best.has(q) || best.get(q).score < p) best.set(q, { cls, score: p });
+  }
+  const res = [];
+  for (const [q, { cls, score }] of best) {
+    // mask logits (M x M over the region) -> region pixels (nearest, mask > 0)
+    let x1 = M, y1 = M, x2 = -1, y2 = -1, n = 0;
+    const base = q * M * M;
+    for (let j = 0; j < M * M; j++) if (mk[base + j] > 0) { n++; const u = j % M, v = Math.floor(j / M); if (u < x1) x1 = u; if (u > x2) x2 = u; if (v < y1) y1 = v; if (v > y2) y2 = v; }
+    if (!n) continue;
+    const box = [rx + x1 * rw / M, ry + y1 * rh / M, rx + (x2 + 1) * rw / M, ry + (y2 + 1) * rh / M];
+    const mask = { M, data: mk.slice(base, base + M * M), region };
+    res.push({ cls, score, box, mask, maskPixels: n * (rw / M) * (rh / M) });
+  }
+  return res;
+}
+
+const area = (b) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+const inter = (a, b) => area([Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])]);
+
+/** Tiles: the whole picture plus a cols x rows grid with 25 % overlap. */
+export function tileGrid(W, H, cols, rows) {
+  const out = [[0, 0, W, H]];
+  if (cols * rows <= 1) return out;
+  const tw = Math.round(W / (cols - (cols - 1) * 0.25)), th = Math.round(H / (rows - (rows - 1) * 0.25));
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const x = cols === 1 ? 0 : Math.round(c * (W - tw) / (cols - 1)), y = rows === 1 ? 0 : Math.round(r * (H - th) / (rows - 1));
+    out.push([x, y, Math.min(tw, W - x), Math.min(th, H - y)]);
+  }
+  return out;
+}
+
+/** Detects objects in an image file. `tiles` = [cols, rows] (default 3 x 2). Returns instances in the coordinates of a
+ *  working copy `width` x `height` (at most 1600 px on the long side), with each instance's mask rasterised on demand. */
+export async function detectInstances({ imagePath, modelPath, tiles = [3, 2], threshold = 0.3 }) {
+  const t0 = Date.now();
+  const img = sharp(imagePath, { failOn: "none" }).rotate();
+  const meta = await img.metadata();
+  const w0 = meta.autoOrient?.width ?? meta.width, h0 = meta.autoOrient?.height ?? meta.height;
+  const k = Math.min(1, 1600 / Math.max(w0, h0)), W = Math.round(w0 * k), H = Math.round(h0 * k);
+  const rgb = await sharp(imagePath, { failOn: "none" }).rotate().resize(W, H, { fit: "fill" }).removeAlpha().toColourspace("srgb").raw().toBuffer();
+  const regions = tileGrid(W, H, tiles[0], tiles[1]);
+  let all = [];
+  for (const [i, r] of regions.entries()) for (const d of await runRegion(modelPath, rgb, W, H, r, threshold)) all.push({ ...d, tile: i });
+  // merge duplicates across tiles: same class group, heavy overlap (IoU > 0.5, or one mostly inside the other)
+  all.sort((a, b) => b.score - a.score);
+  const kept = [];
+  for (const d of all) {
+    const veh = VEHICLE_CLASSES.has(d.cls);
+    // containment only counts between similar sizes: a small distant car inside the big vehicle's box is not a duplicate
+    const dup = kept.find((k2) => VEHICLE_CLASSES.has(k2.cls) === veh && (k2.cls === d.cls || veh) &&
+      (inter(k2.box, d.box) / (area(k2.box) + area(d.box) - inter(k2.box, d.box)) > 0.5 ||
+       (inter(k2.box, d.box) / Math.min(area(k2.box), area(d.box)) > 0.7 && Math.max(area(k2.box), area(d.box)) / Math.max(1, Math.min(area(k2.box), area(d.box))) < 3)));
+    if (dup) { dup.seenIn = (dup.seenIn ?? 1) + 1; continue; }
+    kept.push(d);
+  }
+  return { W, H, w0, h0, ms: Date.now() - t0, regions: regions.length, instances: kept.map((d) => ({ cls: d.cls, name: CLASS_NAMES[d.cls] ?? `class ${d.cls}`, score: d.score, box: d.box.map((v) => Math.round(v)), tile: d.tile, seenIn: d.seenIn ?? 1, mask: d.mask, maskPixels: d.maskPixels })) };
+}
+
+/** Rasterises an instance mask into a W x H Uint8Array (1 = object). */
+export function rasterise(inst, W, H) {
+  const out = new Uint8Array(W * H), { M, data, region: [rx, ry, rw, rh] } = inst.mask;
+  for (let y = Math.max(0, Math.floor(ry)); y < Math.min(H, ry + rh); y++) {
+    const v = Math.min(M - 1, Math.floor((y - ry) * M / rh));
+    for (let x = Math.max(0, Math.floor(rx)); x < Math.min(W, rx + rw); x++) {
+      const u = Math.min(M - 1, Math.floor((x - rx) * M / rw));
+      if (data[v * M + u] > 0) out[y * W + x] = 1;
+    }
+  }
+  return out;
+}
+
+/** Loads a vehicle mask (white = vehicle) at W x H as a Uint8Array (1 = vehicle). */
+export async function loadMask(file, W, H, { dilate = 0 } = {}) {
+  let p = sharp(file).resize(W, H, { fit: "fill" }).greyscale();
+  if (dilate > 0) p = p.blur(dilate).threshold(8); else p = p.threshold(128);
+  const d = await p.extractChannel(0).raw().toBuffer();
+  const out = new Uint8Array(W * H); for (let i = 0; i < out.length; i++) out[i] = d[i] > 127 ? 1 : 0; return out;
+}
+
+/** Background check of a generated photo: vehicles (and people) outside the original vehicle's outline.
+ *  An instance counts as "the original vehicle" when most of it lies inside the (slightly widened) outline. */
+export async function backgroundCheck({ resultPath, vehicleMaskPath, modelPath, tiles = [3, 2], threshold = 0.3, minPixels = 120 }) {
+  const det = await detectInstances({ imagePath: resultPath, modelPath, tiles, threshold });
+  const { W, H } = det;
+  const veh = await loadMask(vehicleMaskPath, W, H, { dilate: 6 });
+  const found = [];
+  for (const d of det.instances) {
+    const isVeh = VEHICLE_CLASSES.has(d.cls), isPerson = d.cls === 1;
+    if (!isVeh && !isPerson) continue;
+    const m = rasterise(d, W, H);
+    let n = 0, inside = 0;
+    for (let i = 0; i < m.length; i++) if (m[i]) { n++; if (veh[i]) inside++; }
+    if (n < minPixels) continue;
+    const outside = n - inside, share = inside / n;
+    if (share > 0.6) continue;              // the original vehicle (or a part of it)
+    // a large object seen only in a tile and not in the whole picture is usually a fragment (a shadow, a floor
+    // reflection of the original car); large genuine extras are seen in the whole picture (measured 29 Dec 2026)
+    if (d.tile !== 0 && outside / (W * H) > 0.04 && d.score < 0.5) continue;
+    found.push({ kind: isVeh ? "vehicle" : "person", name: d.name, score: +d.score.toFixed(3), box: d.box, pixels: outside, insideShare: +share.toFixed(2), tile: d.tile, seenIn: d.seenIn,
+      size: outside / (W * H) });
+  }
+  return { ms: det.ms, regions: det.regions, W, H, found, detected: det.instances.map((d) => ({ name: d.name, score: +d.score.toFixed(3), box: d.box })) };
+}
+
+/** Kept foreground: areas outside the vehicle where the generated photo still shows the ORIGINAL pixels, i.e. things
+ *  the background remover kept with the vehicle (a table, a stand, brochures). Large connected areas are reported. */
+export async function keptForeground({ originalPath, resultPath, vehicleMaskPath }) {
+  const meta = await sharp(resultPath).metadata();
+  const k = Math.min(1, 1200 / Math.max(meta.width, meta.height)), W = Math.round(meta.width * k), H = Math.round(meta.height * k);
+  const a = await sharp(originalPath, { failOn: "none" }).rotate().resize(W, H, { fit: "fill" }).removeAlpha().toColourspace("srgb").raw().toBuffer();
+  const b = await sharp(resultPath).resize(W, H, { fit: "fill" }).removeAlpha().toColourspace("srgb").raw().toBuffer();
+  const veh = await loadMask(vehicleMaskPath, W, H, { dilate: 10 });
+  let vn = 0, vx1 = W, vx2 = 0, vy1 = H, vy2 = 0;
+  for (let i = 0; i < W * H; i++) if (veh[i]) { vn++; const x = i % W, y = (i / W) | 0; if (x < vx1) vx1 = x; if (x > vx2) vx2 = x; if (y < vy1) vy1 = y; if (y > vy2) vy2 = y; }
+  const vh = vy2 - vy1;
+  const same = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) if (!veh[i]) { const d = Math.abs(a[i * 3] - b[i * 3]) + Math.abs(a[i * 3 + 1] - b[i * 3 + 1]) + Math.abs(a[i * 3 + 2] - b[i * 3 + 2]); if (d < 18) same[i] = 1; }
+  // clean speckle (flat areas that happen to match), keep solid regions
+  const solid = await sharp(Buffer.from(same.map((v) => v * 255)), { raw: { width: W, height: H, channels: 1 } }).blur(3).threshold(200).extractChannel(0).raw().toBuffer();
+  const seen = new Uint8Array(W * H), regions = [], st = [];
+  for (let s0 = 0; s0 < W * H; s0++) {
+    if (solid[s0] < 128 || seen[s0]) continue;
+    let n = 0, x1 = W, y1 = H, x2 = 0, y2 = 0, edge = 0, shadowZone = 0; st.push(s0); seen[s0] = 1;
+    while (st.length) { const i = st.pop(); n++; const x = i % W, y = (i / W) | 0; if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y;
+      if (x > 0 && x < W - 1 && y > 0 && y < H - 1) { const L = (j) => a[j * 3] + a[j * 3 + 1] + a[j * 3 + 2]; if (Math.abs(L(i + 1) - L(i - 1)) + Math.abs(L(i + W) - L(i - W)) > 60) edge++; }
+      if (y >= vy2 - 0.04 * vh && y <= vy2 + 0.08 * vh && x >= vx1 && x <= vx2) shadowZone++;
+      for (const j of [i - 1, i + 1, i - W, i + W]) if (j >= 0 && j < W * H && solid[j] >= 128 && !seen[j]) { seen[j] = 1; st.push(j); } }
+    // ignore flat areas that only happen to match (plain walls, white ceilings) and the contact-shadow zone right under
+    // the vehicle, which the background remover keeps on purpose
+    if (n >= 0.01 * vn && edge / n >= 0.04 && shadowZone / n < 0.6) regions.push({ share: +(n / vn).toFixed(3), detail: +(edge / n).toFixed(3), box: [x1, y1, x2, y2].map((v) => Math.round(v / k)) });
+  }
+  const total = regions.reduce((s, r) => s + r.share, 0);
+  return { keptShare: +total.toFixed(3), regions: regions.sort((p, q) => q.share - p.share).slice(0, 5) };
+}
+
+/** Background statistics of one generated photo (outside the vehicle): floor and wall colour (Lab) and texture. */
+export async function backgroundStats({ resultPath, vehicleMaskPath }) {
+  const { data, info } = await sharp(resultPath).resize(800, 800, { fit: "inside" }).removeAlpha().toColourspace("lab").raw({ depth: "float" }).toBuffer({ resolveWithObject: true });
+  const W = info.width, H = info.height, lab = new Float32Array(data.buffer, data.byteOffset, data.length / 4);
+  const veh = await loadMask(vehicleMaskPath, W, H, { dilate: 6 });
+  let y1 = H, y2 = 0; for (let i = 0; i < W * H; i++) if (veh[i]) { const y = (i / W) | 0; if (y < y1) y1 = y; if (y > y2) y2 = y; }
+  const acc = (pred) => { let n = 0, L = 0, A = 0, B = 0, L2 = 0; for (let i = 0; i < W * H; i++) { if (veh[i]) continue; const y = (i / W) | 0; if (!pred(y)) continue;
+    n++; L += lab[i * 3]; A += lab[i * 3 + 1]; B += lab[i * 3 + 2]; L2 += lab[i * 3] ** 2; }
+    if (n < 200) return null; L /= n; A /= n; B /= n; return { L: +L.toFixed(1), a: +A.toFixed(1), b: +B.toFixed(1), texture: +Math.sqrt(Math.max(0, L2 / n - L * L)).toFixed(1) }; };
+  const vh = y2 - y1;
+  return { floor: acc((y) => y > y2 - 0.1 * vh), walls: acc((y) => y < y1 + 0.35 * vh) };
+}
+
+/** Gallery consistency: pairwise colour differences (CIE76 dE) of floors and walls across one vehicle's photos. A
+ *  photo whose median difference to the others is large is reported. Indicator only: a person judges the gallery. */
+export function galleryConsistency(stats, { limit = 12 } = {}) {
+  const dE = (p, q) => (p && q ? Math.hypot(p.L - q.L, p.a - q.a, p.b - q.b) : null);
+  const rows = stats.map((s, i) => {
+    const f = [], w = [];
+    stats.forEach((t, j) => { if (i === j) return; const a = dE(s.floor, t.floor), b = dE(s.walls, t.walls); if (a != null) f.push(a); if (b != null) w.push(b); });
+    const med = (v) => (v.length ? [...v].sort((x, y) => x - y)[Math.floor(v.length / 2)] : null);
+    const mf = med(f), mw = med(w);
+    const out = [];
+    if (mf != null && mf > limit) out.push(`floor colour differs from the rest of the gallery (dE ${mf.toFixed(0)})`);
+    if (mw != null && mw > limit) out.push(`wall colour differs from the rest of the gallery (dE ${mw.toFixed(0)})`);
+    return { id: s.id, floorDE: mf == null ? null : +mf.toFixed(1), wallDE: mw == null ? null : +mw.toFixed(1), flags: out };
+  });
+  const all = rows.flatMap((r) => [r.floorDE, r.wallDE]).filter((v) => v != null);
+  return { rows, maxMedianDE: all.length ? Math.max(...all) : null, consistent: rows.every((r) => !r.flags.length) };
+}

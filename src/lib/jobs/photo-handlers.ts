@@ -69,6 +69,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     if (!ph) throw new PermanentPhotoError("Photo not found.");
     const ok = await externalAllowed(db, ph);
     if (!ok.ok) throw new PermanentPhotoError(`Not sent: ${ok.reason}.`);
+    await gateOrStop(db, t.photoId, testId, (m) => { throw new PermanentPhotoError(m); });
     await assertAllowed(db, "photoroom", { estCostUsd: 0, sandbox: true });
     const { sandboxGuidedBackground } = await import("@/lib/providers/photoroom");
     let used = false;
@@ -84,6 +85,21 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
       throw err;
     }
   },
+  /** Local quality analysis of an original ($0): suitability and environment compatibility. */
+  "photo.qc_analyse": async ({ db, job }) => {
+    const { photoId } = job.payload as { photoId: string };
+    const { analyseSuitability, analyseCompatibility } = await import("@/lib/photo/qc");
+    const s = await analyseSuitability(db, photoId, { fresh: true });
+    const c = await analyseCompatibility(db, photoId);
+    return { suitability: (s.result as { decision: unknown }).decision, best: c.recommendation.best };
+  },
+  /** Re-runs the automatic checks on an existing collection test result ($0). */
+  "photo.qc_recheck": async ({ db, job }) => {
+    const { versionId } = job.payload as { versionId: string };
+    const { postRenderChecks } = await import("@/lib/photo/qc");
+    const r = await postRenderChecks(db, versionId);
+    return r ? { autoRejected: r.autoRejected, reasons: r.reasons, ms: r.ms } : { skipped: true };
+  },
   /** PAID collection test render (authorized 28 Dec 2026 23:25: up to 100 existing Photoroom credits, within the
    *  monthly spending limit; no purchases, no upgrades). Same request as the free sandbox test it replaces. A credit is
    *  claimed BEFORE the call (an interrupted call counts), the real cost is read from the account balance afterwards,
@@ -96,6 +112,11 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     if ((job.payload as { photoId?: string }).photoId !== t.photoId) stop("test and photo do not match.");
     const done = await db.query("SELECT 1 FROM photo_versions WHERE photo_id = $1 AND provider = $2 AND params->>'testId' = $3", [t.photoId, TEST_PROVIDER, testId]);
     if (done.length) return { reused: true };
+    // the same photo, prompt and seed was already rendered by another test: reuse it, no credit, no call
+    const { collectionPrompt, COLLECTION } = await import("@/lib/photo/collections");
+    const twin = await db.query("SELECT 1 FROM photo_versions WHERE photo_id = $1 AND provider = $2 AND params->>'prompt' = $3 AND (params->>'seed')::bigint = $4",
+      [t.photoId, TEST_PROVIDER, collectionPrompt(t.collection, t.variant, t.wording, t.weather), COLLECTION[t.collection].seed]);
+    if (twin.length) return runCollectionTest(db, testId, async () => { throw new Error("no call expected"); }, "paid");
     const ph = (await db.query<PhotoRow>("SELECT * FROM photos WHERE id = $1", [t.photoId]))[0];
     if (!ph) stop("photo not found.");
     const ok = await externalAllowed(db, ph);
@@ -103,6 +124,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const { vehicleGuard } = await import("@/lib/photo/collection-test");
     const guard = await vehicleGuard(db, t.photoId);
     if (guard) stop(`not rendered: ${guard}. Nothing was sent.`);
+    await gateOrStop(db, t.photoId, testId, (m) => stop(m));
     const { isSet } = await import("@/lib/env");
     if (!isSet("PHOTOROOM_PRODUCTION_KEY")) stop("no paid key is saved.");
     const { getAccount, liveGuidedBackground } = await import("@/lib/providers/photoroom-live");
@@ -111,6 +133,12 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const before = await getAccount(f, "production");
     const reasons = evaluateProduction(before, plan, 1, await productionCallsThisMonth(db));
     if (reasons.length) stop(reasons.join(" "));
+    // stage ceiling, if one was set: credits already used by paid tests of this stage (from Photoroom's balance)
+    const cap = (await db.query<{ cap: string | null }>("SELECT value->'caps'->>$1 cap FROM app_settings WHERE key = 'collection_paid_authorization'", [String(t.stage)]))[0]?.cap;
+    if (cap != null) {
+      const used = Number((await db.query<{ n: string }>("SELECT COALESCE(sum(CASE WHEN ok THEN units ELSE 1 END), 0) n FROM usage_events WHERE operation = 'production.collection_test' AND detail LIKE $1", [`s${t.stage}-%`]))[0].n);
+      if (used + 1 > Number(cap)) stop(`the ${cap}-credit allowance for Stage ${t.stage} would be exceeded (${used} used). Ask Casey before going further.`);
+    }
     const claimed = await db.query(`UPDATE app_settings SET value = jsonb_set(jsonb_set(value, '{used}', to_jsonb((value->>'used')::numeric + 1)),
         '{done}', COALESCE(value->'done', '[]'::jsonb) || to_jsonb($1::text)), updated_at = now()
       WHERE key = 'collection_paid_authorization' AND (value->>'used')::numeric + 1 <= (value->>'max')::numeric AND NOT (COALESCE(value->'done', '[]'::jsonb) ? $1) RETURNING value`, [testId]);
@@ -410,6 +438,22 @@ export async function assertExterior(db: Db, photoId: string | undefined): Promi
   if (p.shot_type === "mixed") { if (p.shot_type_source !== "manual") throw new PermanentPhotoError("Mixed view (open door/tailgate/hood): confirm the type yourself first. Nothing was sent."); return; }
   if (p.shot_type && p.shot_type !== "exterior") throw new PermanentPhotoError(`This is a ${p.shot_type} photo: the exterior extraction is never applied to it (interior process only). Nothing was sent.`);
   if (!typeSettled(p)) throw new PermanentPhotoError("The photo type is not confirmed yet: confirm it is an exterior photo first. Nothing was sent.");
+}
+
+/** Suitability gate before a collection test render: an unsuitable or uncertain original is stopped before any call
+ *  (free or paid) and the stop is recorded as a quality finding. Not repeated for a test that was already rendered. */
+async function gateOrStop(db: Db, photoId: string, testId: string, stop: (m: string) => never | void) {
+  const done = await db.query("SELECT 1 FROM photo_versions WHERE photo_id = $1 AND provider = 'collection-test' AND params->>'testId' = $2", [photoId, testId]);
+  if (done.length) return;
+  const { preRenderGate, recordFailure } = await import("@/lib/photo/qc");
+  let g: { send: boolean; why?: string };
+  try { g = await preRenderGate(db, photoId); }
+  catch (e) { stop(`Not sent: the suitability check could not run (${e instanceof Error ? e.message : String(e)}). Nothing was sent.`); return; }
+  if (g.send) return;
+  await db.query("DELETE FROM quality_failures WHERE test_id = $1 AND code = 'unsuitable_original' AND source = 'auto'", [testId]);
+  await recordFailure(db, { source: "auto", photoId, testId, code: "unsuitable_original", cause: g.why ?? "unsuitable original",
+    correctiveAction: "Stopped before any call. Choose another photo of this vehicle, or check it yourself and allow it on the Collection tests page.", ruleId: "qc.suitability_gate" });
+  stop(`Not sent: ${g.why}. Nothing was sent and no credit was used.`);
 }
 
 export const PHOTO_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = Object.fromEntries(Object.entries(RAW_HANDLERS).map(([k, h]) =>

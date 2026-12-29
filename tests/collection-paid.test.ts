@@ -36,7 +36,9 @@ const req = (body?: unknown) => new Request("http://127.0.0.1:3000/api/collectio
 const run = async (f: typeof fetch) => { for (let i = 0; i < 20; i++) if (!(await runOnce(db, "t", f, ["photo.collection_test_paid", "photo.collection_test"]))) break; };
 const auth = async () => (await db.query<{ value: { used: number; max: number; done: string[] } }>("SELECT value FROM app_settings WHERE key = 'collection_paid_authorization'"))[0]?.value;
 
-beforeAll(async () => { db = await getDb(); });
+beforeAll(async () => { db = await getDb();
+  // the local check models are not available in tests: the suitability gate is tested on its own (qc.test.ts)
+  const { ensureRules, setRuleStatus } = await import("@/lib/photo/qc"); await ensureRules(db); await setRuleStatus(db, "qc.suitability_gate", "disabled", "test", "models not available in tests"); });
 afterAll(async () => { await db.close(); fs.rmSync(TMP, { recursive: true, force: true }); });
 beforeEach(async () => {
   process.env.PHOTOROOM_PRODUCTION_KEY = "PRODKEY_0123456789abcdef";

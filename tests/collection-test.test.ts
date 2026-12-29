@@ -17,7 +17,9 @@ import { TEST_PROVIDER, runCollectionTest, vehicleGuard } from "@/lib/photo/coll
 import { FLAWS } from "@/lib/photo/flaws";
 
 let db: Db;
-beforeAll(async () => { db = await getDb(); });
+beforeAll(async () => { db = await getDb();
+  // the local check models are not available in tests: the suitability gate is tested on its own (qc.test.ts)
+  const { ensureRules, setRuleStatus } = await import("@/lib/photo/qc"); await ensureRules(db); await setRuleStatus(db, "qc.suitability_gate", "disabled", "test", "models not available in tests"); });
 afterAll(async () => { await db.close(); fs.rmSync(TMP, { recursive: true, force: true }); });
 
 describe("test plan", () => {
