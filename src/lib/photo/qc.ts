@@ -100,7 +100,7 @@ export async function analyseCompatibility(db: Db, photoId: string) {
   // @ts-expect-error plain JS module
   const { recommend } = await import("@/photo-engine/compatibility.mjs");
   const rec = place ? recommend(m, place, COLLECTIONS) : { ranked: [], best: null, needsPerson: true, note: "indoor/outdoor not measured yet" };
-  const result = { measures: m, place, recommendation: { best: rec.best, top: rec.ranked.slice(0, 4), avoid: rec.ranked.filter((x: { score: number }) => x.score <= -2).slice(0, 6), needsPerson: rec.needsPerson, note: rec.note } };
+  const result = { measures: m, place, ranked: rec.ranked.map((x: { collection: string; variant: string; score: number; against: string[]; weather: string | null }) => ({ collection: x.collection, variant: x.variant, score: x.score, against: x.against, weather: x.weather })), recommendation: { best: rec.best, top: rec.ranked.slice(0, 4), avoid: rec.ranked.filter((x: { score: number }) => x.score <= -2).slice(0, 6), needsPerson: rec.needsPerson, note: rec.note } };
   await db.query(`INSERT INTO photo_analysis (photo_id, kind, result) VALUES ($1, 'compatibility', $2) ON CONFLICT (photo_id, kind) DO UPDATE SET result = EXCLUDED.result, measured_at = now()`, [photoId, JSON.stringify(result)]);
   return result;
 }

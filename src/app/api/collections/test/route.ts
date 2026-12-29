@@ -22,12 +22,34 @@ export async function GET(req: Request) {
        (SELECT r.verdict FROM version_reviews r WHERE r.version_id = v.id ORDER BY r.created_at DESC LIMIT 1) review
      FROM photo_versions v WHERE v.provider = $1`, [TEST_PROVIDER]);
   const paid = (await d.query<{ value: unknown }>("SELECT value FROM app_settings WHERE key = 'collection_paid_authorization'"))[0]?.value ?? null;
-  return NextResponse.json({ planned: TEST_PLAN.length, jobs, versions, paid, twoVehicleGuard: { photo: MUST_FLAG.photo, stoppedBecause: await vehicleGuard(d, MUST_FLAG.photoId) } });
+  const scenes = await d.query("SELECT id, vehicle, collection, variant, weather, status, analysis, consistency, prompt FROM scenes ORDER BY updated_at DESC");
+  const sceneVersions = await d.query("SELECT id, photo_id, path, params->>'expId' exp, (params->>'ms')::int ms, checks->'preservation' preservation, checks->'qc'->'reasons' qc, checks->>'autoVerdict' auto FROM photo_versions WHERE provider = 'autoscene' ORDER BY created_at");
+  return NextResponse.json({ planned: TEST_PLAN.length, jobs, versions, paid, scenes, sceneVersions, twoVehicleGuard: { photo: MUST_FLAG.photo, stoppedBecause: await vehicleGuard(d, MUST_FLAG.photoId) } });
 }
 
 export async function POST(req: Request) {
   if (!local(req)) return NextResponse.json({ error: "local only" }, { status: 403 });
   const b = await req.json().catch(() => ({}));
+  if (b.action === "scene-analyse") {
+    // AutoScene: analyse a gallery and choose one environment (local only, $0)
+    const d = await db();
+    if (!b.vehicle || !Array.isArray(b.photoIds) || !b.photoIds.length) return NextResponse.json({ error: "vehicle and photoIds needed" }, { status: 400 });
+    const r = await enqueue(d, "scene.analyse", { vehicle: String(b.vehicle), photoIds: b.photoIds.map(String) }, { key: `scene_analyse:${b.vehicle}:${Date.now()}`, maxAttempts: 1, priority: 7 });
+    return NextResponse.json({ queued: r.created ? 1 : 0 });
+  }
+  if (b.action === "scene-experiment") {
+    // AutoScene consistency experiment: FREE sandbox only (watermarked). Each run is queued once.
+    if (b.confirm !== "free-sandbox-only") return NextResponse.json({ error: "confirmation missing" }, { status: 400 });
+    const d = await db();
+    let n = 0;
+    for (const r of (b.runs ?? []) as { expId: string; photoId: string; guidance?: unknown; promptOverride?: string }[]) {
+      const q = await enqueue(d, "photo.scene_render", { sceneId: String(b.sceneId), photoId: String(r.photoId), expId: String(r.expId), guidance: r.guidance ?? null, promptOverride: r.promptOverride },
+        { key: `scene_render:${r.expId}:${r.photoId}`, maxAttempts: 2, priority: 8 });
+      if (q.created) n++;
+    }
+    await d.query("INSERT INTO audit_log (actor, action, target, details) VALUES ('owner', 'scene.experiment_queued', $1, $2)", [String(b.sceneId), JSON.stringify({ runs: n, sandbox: true })]);
+    return NextResponse.json({ queued: n });
+  }
   if (b.action === "record") {
     // a finding from a written review (local only): photo by id, test id optional
     const d = await db();
@@ -98,7 +120,12 @@ export async function POST(req: Request) {
         terms: "Up to 100 existing paid Photoroom credits for photography testing, within the existing monthly spending limit. No purchases, upgrades or other paid APIs." })]);
     // an optional ceiling for this stage (Casey, 29 Dec 2026: at most 12 additional credits for Stage 2)
     if (Number.isFinite(Number(b.maxCredits)) && Number(b.maxCredits) > 0)
-      await d.query("UPDATE app_settings SET value = jsonb_set(value, '{caps}', COALESCE(value->'caps', '{}'::jsonb) || jsonb_build_object($1::text, $2::numeric), true) WHERE key = 'collection_paid_authorization'", [String(stage), Number(b.maxCredits)]);
+    {
+      // credits this stage already used (from the spending record) start the stage's counter, then the ceiling is set
+      const used = Number((await d.query<{ n: string }>("SELECT COALESCE(sum(CASE WHEN ok THEN units ELSE 1 END), 0) n FROM usage_events WHERE operation = 'production.collection_test' AND detail LIKE $1", [`s${stage}-%`]))[0].n);
+      await d.query(`UPDATE app_settings SET value = jsonb_set(jsonb_set(value, '{caps}', COALESCE(value->'caps', '{}'::jsonb) || jsonb_build_object($1::text, $2::numeric), true),
+          '{stageUsed}', COALESCE(value->'stageUsed', '{}'::jsonb) || jsonb_build_object($1::text, GREATEST(COALESCE((value->'stageUsed'->>$1)::numeric, 0), $3::numeric)), true) WHERE key = 'collection_paid_authorization'`, [String(stage), Number(b.maxCredits), used]);
+    }
     const queued: string[] = [], skipped: string[] = [];
     for (const t of items) {
       const done = await d.query("SELECT 1 FROM photo_versions WHERE photo_id = $1 AND provider = $2 AND params->>'testId' = $3", [t.photoId, TEST_PROVIDER, t.id]);

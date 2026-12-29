@@ -45,6 +45,7 @@ beforeEach(async () => {
   for (const x of ["jobs", "usage_events", "photo_versions", "photos"]) await db.query(`DELETE FROM ${x}`);
   await db.query("DELETE FROM app_settings WHERE key IN ('photoroom_production', 'collection_paid_authorization')");
   await db.query("INSERT INTO app_settings (key, value) VALUES ('photoroom_production', $1)", [JSON.stringify(PLAN)]);
+  const { setMonthlyLimit } = await import("@/lib/spend"); await setMonthlyLimit(db, "photoroom", 50);
   const jpg = await sharp({ create: { width: 400, height: 300, channels: 3, background: { r: 120, g: 80, b: 90 } } }).jpeg().toBuffer();
   const id = (await addPhoto(db, { buf: jpg, name: "city.jpg", basis: "own_photos", shotType: "exterior" })).id;
   await db.query("UPDATE photos SET shot_type_source = 'manual' WHERE id = $1", [id]);

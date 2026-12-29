@@ -57,7 +57,7 @@ export async function assertAllowed(db: Db, provider: string, call: { estCostUsd
 }
 
 async function checkAllowed(db: Db, provider: string, call: { estCostUsd: number; sandbox?: boolean; units?: number }): Promise<void> {
-  if (provider === "photoroom") { // Photoroom said it is throttling us until a given time: send nothing before then
+  if (provider === "photoroom" && call.sandbox) { // Photoroom throttles the free SANDBOX until a given time: send no free call before then (paid calls have their own allowance)
     const t = (await db.query<{ value: { until?: string } }>("SELECT value FROM app_settings WHERE key = 'photoroom_throttle'"))[0]?.value.until;
     if (t && new Date(t) > new Date()) throw new BudgetError(`photoroom: free sandbox allowance used up on Photoroom's side until ${t}; nothing sent.`, new Date(t));
   }
