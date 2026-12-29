@@ -54,8 +54,9 @@ beforeEach(async () => {
 describe("paid collection tests", () => {
   it("replaces the queued free job, sends the same request once with the paid key, and tracks credits", async () => {
     await enqueue(db, "photo.collection_test", { testId: t.id, photoId: t.photoId }, { key: `collection_test:${t.id}`, maxAttempts: 2, runAfter: new Date(Date.now() + 86400_000) });
-    const r = await (await POST(req({ mode: "paid", stage: 1, confirm: CONFIRM }))).json();
+    const r = await (await POST(req({ mode: "paid", stage: 1, confirm: CONFIRM, maxCredits: 12 }))).json();
     expect(r.queued).toBe(14);
+    expect((await auth() as unknown as { caps: Record<string, number> }).caps).toEqual({ "1": 12 });
     expect((await db.query<{ status: string }>("SELECT status FROM jobs WHERE kind = 'photo.collection_test'"))[0].status).toBe("cancelled");
     const fk = fake(); await run(fk.f);
     expect(fk.edits()).toBe(2);   // the one photo in this test database has two stage-1 tests (wordings A and B); the rest stop before any call
@@ -87,5 +88,12 @@ describe("paid collection tests", () => {
     await db.query("UPDATE app_settings SET value = jsonb_set(value, '{used}', '0') WHERE key = 'collection_paid_authorization'");
     await enqueue(db, "photo.collection_test_paid", { testId: t.id, photoId: t.photoId }, { key: "nokey", maxAttempts: 1 });
     const fk3 = fake(); await run(fk3.f); expect(fk3.edits()).toBe(0);
+  });
+  it("never goes past a stage's credit ceiling", async () => {
+    await POST(req({ mode: "paid", stage: 1, confirm: CONFIRM, maxCredits: 1 }));
+    const fk = fake(); await run(fk.f);
+    expect(fk.edits()).toBe(1);   // two tests on this photo; the second would exceed the 1-credit ceiling
+    const failed = await db.query<{ last_error: string }>("SELECT last_error FROM jobs WHERE kind = 'photo.collection_test_paid' AND status = 'failed' AND last_error LIKE '%allowance for Stage 1%'");
+    expect(failed.length).toBe(1);
   });
 });

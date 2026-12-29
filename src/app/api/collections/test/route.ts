@@ -28,6 +28,16 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   if (!local(req)) return NextResponse.json({ error: "local only" }, { status: 403 });
   const b = await req.json().catch(() => ({}));
+  if (b.action === "record") {
+    // a finding from a written review (local only): photo by id, test id optional
+    const d = await db();
+    const { ensureRules, recordFailure } = await import("@/lib/photo/qc");
+    await ensureRules(d);
+    if (!b.code || !b.cause) return NextResponse.json({ error: "code and cause needed" }, { status: 400 });
+    await recordFailure(d, { source: "review", photoId: b.photoId ?? null, versionId: b.versionId ?? null, testId: b.testId ?? null, code: String(b.code), cause: String(b.cause).slice(0, 500),
+      correctiveAction: b.correctiveAction ? String(b.correctiveAction).slice(0, 500) : null, ruleId: b.ruleId ?? null, settings: b.settings ?? {} });
+    return NextResponse.json({ recorded: 1 });
+  }
   if (b.action === "stage1-review") {
     // the written Stage 1 review (29 Dec 2026), recorded as failures with cause and corrective action (idempotent)
     const d = await db();
@@ -88,7 +98,7 @@ export async function POST(req: Request) {
         terms: "Up to 100 existing paid Photoroom credits for photography testing, within the existing monthly spending limit. No purchases, upgrades or other paid APIs." })]);
     // an optional ceiling for this stage (Casey, 29 Dec 2026: at most 12 additional credits for Stage 2)
     if (Number.isFinite(Number(b.maxCredits)) && Number(b.maxCredits) > 0)
-      await d.query("UPDATE app_settings SET value = jsonb_set(value, ARRAY['caps', $1::text], to_jsonb($2::numeric), true) WHERE key = 'collection_paid_authorization'", [String(stage), Number(b.maxCredits)]);
+      await d.query("UPDATE app_settings SET value = jsonb_set(value, '{caps}', COALESCE(value->'caps', '{}'::jsonb) || jsonb_build_object($1::text, $2::numeric), true) WHERE key = 'collection_paid_authorization'", [String(stage), Number(b.maxCredits)]);
     const queued: string[] = [], skipped: string[] = [];
     for (const t of items) {
       const done = await d.query("SELECT 1 FROM photo_versions WHERE photo_id = $1 AND provider = $2 AND params->>'testId' = $3", [t.photoId, TEST_PROVIDER, t.id]);
