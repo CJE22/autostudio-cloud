@@ -11,6 +11,13 @@ export type Collection = { key: CollectionKey; name: string; seed: number; varia
 
 const NONE = "no other vehicles, no people, no readable text, no signage, no logos";
 
+/** Prompt revisions (each change is a meaningful change in response to a reviewed result, never a blind retry):
+ *  r1  28 Dec 2026  approved specification wording.
+ *  r2  29 Dec 2026  s1-showroom-A put a faint second car in a room behind the see-through glass facade, despite "no
+ *                   other vehicles". Glass now reads as frosted (showroom) or as reflecting the sky (dealership) so
+ *                   there is no visible space behind it for the generator to fill. */
+export const PROMPT_REVISION = 2;
+
 export const COLLECTIONS: Collection[] = [
   { key: "showroom", name: "Traditional Showroom", seed: 28120601,
     variants: [
@@ -19,8 +26,8 @@ export const COLLECTIONS: Collection[] = [
       { key: "tube-ceiling", name: "Linear tube ceiling", text: "long parallel linear light tubes across the ceiling" },
     ],
     prompts: {
-      A: `Spacious modern car showroom, empty, ceiling about 7 metres high with {v}, light satin porcelain floor tiles, white walls, a glass facade with slim dark frames on one side, deep perspective, ${NONE}, realistic architectural photograph`,
-      B: `Large bright car dealership showroom interior lit by {v}, polished light stone floor with soft reflections, white walls and a tall glass storefront, open and uncluttered, ${NONE}, realistic photograph`,
+      A: `Spacious modern car showroom, empty, ceiling about 7 metres high with {v}, light satin porcelain floor tiles, white walls, a wall of frosted translucent glass panels with slim dark frames on one side, nothing visible through the glass, deep perspective, ${NONE}, realistic architectural photograph`,
+      B: `Large bright car dealership showroom interior lit by {v}, polished light stone floor with soft reflections, white walls and tall frosted glass panels that show nothing behind them, open and uncluttered, ${NONE}, realistic photograph`,
     } },
   { key: "gray-studio", name: "Classic Gray Studio", seed: 28120602,
     variants: [
@@ -52,7 +59,7 @@ export const COLLECTIONS: Collection[] = [
     } },
   { key: "outdoor-lot", name: "Professional Outdoor Lot", seed: 28120605,
     variants: [
-      { key: "modern-dealership", name: "Modern Dealership", text: "Modern car dealership exterior, single-storey showroom with floor-to-ceiling glass in charcoal frames set back behind the car, clean empty asphalt forecourt, a few young trees" },
+      { key: "modern-dealership", name: "Modern Dealership", text: "Modern car dealership exterior, single-storey showroom set back behind the car, its floor-to-ceiling glass in charcoal frames reflecting the sky so the inside is not visible, clean empty asphalt forecourt, a few young trees" },
       { key: "minimalist-outdoor", name: "Minimalist Outdoor", text: "Minimalist outdoor setting, low neutral gray concrete walls set back behind the car, seamless clean concrete pavement, uncluttered" },
     ],
     prompts: {

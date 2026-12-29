@@ -8,7 +8,7 @@ import sharp from "sharp";
 import type { Db } from "@/lib/db";
 import { PermanentError } from "@/lib/jobs/errors";
 import { abs, DIRS, rel } from "@/lib/photo/storage";
-import { COLLECTION, collectionPrompt, TEST_PLAN, type TestItem } from "@/lib/photo/collections";
+import { COLLECTION, collectionPrompt, PROMPT_REVISION, TEST_PLAN, type TestItem } from "@/lib/photo/collections";
 
 export const TEST_PROVIDER = "collection-test";
 
@@ -59,7 +59,7 @@ export function testItem(id: string): TestItem {
 type Render = (image: Buffer, filename: string, dims: { width: number; height: number }, o: { prompt: string; seed: number }) => Promise<Buffer>;
 
 /** Runs one test render (the caller has already checked the sandbox allowance and records usage). */
-export async function runCollectionTest(db: Db, testId: string, render: Render) {
+export async function runCollectionTest(db: Db, testId: string, render: Render, billing: "sandbox" | "paid" = "sandbox") {
   const t = testItem(testId);
   const done = await db.query("SELECT id FROM photo_versions WHERE photo_id = $1 AND provider = $2 AND params->>'testId' = $3", [t.photoId, TEST_PROVIDER, t.id]);
   if (done.length) return { reused: true, versionId: done[0] };
@@ -79,11 +79,15 @@ export async function runCollectionTest(db: Db, testId: string, render: Render) 
   fs.writeFileSync(pngFile, png);
   await sharp(png).flatten({ background: "#ffffff" }).jpeg({ quality: 93, chromaSubsampling: "4:4:4" }).toFile(jpgFile);
   const pres = await preservation(abs(p.original_path), png, t.photoId).catch(() => null);
-  const flags = [{ code: "sandbox_watermark", severity: "info", label: "Free sandbox test (watermarked): never deliverable" }];
+  const flags = [billing === "paid"
+    ? { code: "paid_test", severity: "info", label: "Paid test render (no watermark): test only, never deliverable" }
+    : { code: "sandbox_watermark", severity: "info", label: "Free sandbox test (watermarked): never deliverable" }];
   if (pres && (pres.meanDiff > 3 || pres.changedShare > 0.01)) flags.push({ code: "vehicle_changed_indicator", severity: "warning", label: `Vehicle pixels differ from the original (${(pres.changedShare * 100).toFixed(1)}% changed, mean ${pres.meanDiff.toFixed(1)}/255): check by eye` });
   const checks = { verdict: "test", flags, preservation: pres, ms, note: "Technical indicators only; visual quality is approved by a person." };
   const params = { testId: t.id, stage: t.stage, collection: t.collection, collectionName: c.name, variant: t.variant, wording: t.wording, weather: t.weather ?? null,
-    prompt, seed: c.seed, purpose: t.purpose, expect: t.expect ?? null, ms };
+    prompt, promptRevision: PROMPT_REVISION, seed: c.seed, purpose: t.purpose, expect: t.expect ?? null, ms, billing };
+  // sandbox = true marks every collection test as test-only (never approved for delivery), including paid test renders;
+  // how it was billed is in params.billing and usage_events
   const v = await db.query<{ id: string }>(
     "INSERT INTO photo_versions (photo_id, kind, provider, path, sandbox, params, checks) VALUES ($1, 'composite', $2, $3, true, $4, $5) RETURNING id",
     [t.photoId, TEST_PROVIDER, rel(jpgFile), JSON.stringify(params), JSON.stringify(checks)]);

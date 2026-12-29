@@ -13,7 +13,7 @@ import { reviewTest } from "./actions";
 export const dynamic = "force-dynamic";
 
 type Row = { id: string; photo_id: string; path: string; params: { testId: string; stage: number; collection: CollectionKey; collectionName: string; variant: string; wording: string;
-  weather: string | null; prompt: string; purpose: string; expect: string | null; ms: number };
+  weather: string | null; prompt: string; purpose: string; expect: string | null; ms: number; billing?: "sandbox" | "paid"; credits?: number; promptRevision?: number };
   checks: { preservation?: { changedShare: number; meanDiff: number; outline: string } | null; flags?: { code: string; severity: string; label: string }[] };
   original_path: string; original_name: string; width: number; height: number; created_at: string;
   verdict: string | null; flaws: string[] | null; note: string | null };
@@ -31,7 +31,8 @@ export default async function CollectionTests({ searchParams }: { searchParams: 
      LEFT JOIN LATERAL (SELECT verdict, flaws, note FROM version_reviews WHERE version_id = v.id ORDER BY created_at DESC LIMIT 1) r ON true
      WHERE v.provider = $1 ORDER BY v.params->>'collection', p.original_name, v.params->>'testId'`, [TEST_PROVIDER]);
   const jobs = await d.query<{ test: string; status: string; last_error: string | null }>(
-    "SELECT DISTINCT ON (payload->>'testId') payload->>'testId' test, status, last_error FROM jobs WHERE kind = 'photo.collection_test' ORDER BY payload->>'testId', id DESC");
+    "SELECT DISTINCT ON (payload->>'testId') payload->>'testId' test, status, last_error FROM jobs WHERE kind IN ('photo.collection_test', 'photo.collection_test_paid') ORDER BY payload->>'testId', id DESC");
+  const auth = (await d.query<{ value: { max: number; used: number } }>("SELECT value FROM app_settings WHERE key = 'collection_paid_authorization'"))[0]?.value ?? null;
   const jobOf = new Map(jobs.map((j) => [j.test, j]));
   const cond = new Map((await d.query<{ photo_id: string; place: string; place_confidence: number; light: string | null; details: { light?: { reason: string } | null } }>(
     "SELECT photo_id, place, place_confidence, light, details FROM photo_conditions WHERE photo_id = ANY($1::uuid[])", [[...new Set(TEST_PLAN.map((t) => t.photoId))]])).map((c) => [c.photo_id, c]));
@@ -76,7 +77,7 @@ export default async function CollectionTests({ searchParams }: { searchParams: 
             <span className="muted small"> · {vname(r.params.collection, r.params.variant)} · wording {r.params.wording}{r.params.weather ? ` · ${r.params.weather}` : ""} · stage {r.params.stage}</span></div>
           <div className="row" style={{ gap: 6 }}>
             {r.params.expect === "avoid" && <span className="badge warn">Deliberate mismatch</span>}
-            <span className="badge">Sandbox test · watermarked</span>
+            <span className="badge">{r.params.billing === "paid" ? `Paid test · ${r.params.credits ?? "?"} credit${r.params.credits === 1 ? "" : "s"} · not deliverable` : "Sandbox test · watermarked"}</span>
             {r.verdict && <span className={`badge ${r.verdict === "acceptable" ? "ok" : r.verdict === "unacceptable" ? "bad" : "warn"}`}>{r.verdict === "acceptable" ? "You approved the look" : r.verdict === "unacceptable" ? "You rejected it" : "Needs correction"}</span>}
           </div>
         </div>
@@ -89,9 +90,9 @@ export default async function CollectionTests({ searchParams }: { searchParams: 
             </p>
             <details className="small" style={{ marginTop: 8 }}><summary>Settings and technical indicators</summary>
               <p className="muted" style={{ margin: "6px 0" }}>{r.params.purpose}</p>
-              <p style={{ margin: "6px 0" }}><b>Prompt:</b> {r.params.prompt}</p>
+              <p style={{ margin: "6px 0" }}><b>Prompt (revision {r.params.promptRevision ?? 1}):</b> {r.params.prompt}</p>
               {(() => { const c = cond.get(r.photo_id); return <p style={{ margin: "6px 0" }}><b>Original's conditions (local estimate):</b> {c ? `${c.place} (${Math.round(c.place_confidence * 100)}%)${c.place === "outdoor" ? ` · light: ${c.light}${c.details.light?.reason ? ` — ${c.details.light.reason}` : ""}` : ""}` : "not measured yet"}</p>; })()}
-              <p style={{ margin: "6px 0" }}><b>Processing time:</b> {(r.params.ms / 1000).toFixed(1)} s (Photoroom sandbox)</p>
+              <p style={{ margin: "6px 0" }}><b>Processing time:</b> {(r.params.ms / 1000).toFixed(1)} s ({r.params.billing === "paid" ? "Photoroom, paid" : "Photoroom sandbox"})</p>
               <p style={{ margin: "6px 0" }}><b>Vehicle pixels vs original:</b> {pres ? `${(pres.changedShare * 100).toFixed(2)}% changed, mean difference ${pres.meanDiff.toFixed(1)} of 255 (outline: ${pres.outline})` : "not measured (no local vehicle outline yet)"}</p>
               {warn.map((f) => <p key={f.code} className="ds-note bad" style={{ margin: "6px 0" }}>{f.label}</p>)}
               <p className="muted" style={{ margin: "6px 0" }}>Indicators help you look; they never decide that a photo is acceptable.</p>
@@ -122,6 +123,7 @@ export default async function CollectionTests({ searchParams }: { searchParams: 
     <>
       <div className="ds-head"><div><h1>Collection tests</h1>
         <p className="sub">Free sandbox renders of the six signature collections, organised by {byVehicle ? "vehicle" : "collection"}. Nothing here is deliverable or approved automatically.</p></div></div>
+      {auth && <p className="small muted" style={{ margin: "0 0 12px" }}>Paid test credits: {Number(auth.used).toFixed(1)} of {auth.max} authorized used (from your existing Plus subscription; within the monthly limit).</p>}
       {sp.err ? <div className="ds-note bad">{sp.err}</div> : sp.msg ? <div className="ds-note ok">{sp.msg}</div> : null}
       <div className="ds-kpis three" style={{ marginBottom: 16 }}>
         {stages.map((s) => <div key={s.s} className="ds-kpi"><span className="ds-kpi-label">Stage {s.s}</span>

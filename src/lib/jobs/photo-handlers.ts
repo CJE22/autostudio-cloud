@@ -84,6 +84,56 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
       throw err;
     }
   },
+  /** PAID collection test render (authorized 28 Dec 2026 23:25: up to 100 existing Photoroom credits, within the
+   *  monthly spending limit; no purchases, no upgrades). Same request as the free sandbox test it replaces. A credit is
+   *  claimed BEFORE the call (an interrupted call counts), the real cost is read from the account balance afterwards,
+   *  each test runs once and is never retried, and the account and monthly limits are checked first. */
+  "photo.collection_test_paid": async ({ db, job, fetch: f }) => {
+    const { testId } = job.payload as { testId: string };
+    const stop = (m: string): never => { throw new PermanentPhotoError(`Paid test ${testId}: ${m.replace(/HTTP 429/g, "status 429").replace(/^Could not reach/, "No connection to")} Not retried.`); };
+    const { runCollectionTest, testItem, TEST_PROVIDER } = await import("@/lib/photo/collection-test");
+    const t = testItem(testId);
+    if ((job.payload as { photoId?: string }).photoId !== t.photoId) stop("test and photo do not match.");
+    const done = await db.query("SELECT 1 FROM photo_versions WHERE photo_id = $1 AND provider = $2 AND params->>'testId' = $3", [t.photoId, TEST_PROVIDER, testId]);
+    if (done.length) return { reused: true };
+    const ph = (await db.query<PhotoRow>("SELECT * FROM photos WHERE id = $1", [t.photoId]))[0];
+    if (!ph) stop("photo not found.");
+    const ok = await externalAllowed(db, ph);
+    if (!ok.ok) stop(`${ok.reason}.`);
+    const { vehicleGuard } = await import("@/lib/photo/collection-test");
+    const guard = await vehicleGuard(db, t.photoId);
+    if (guard) stop(`not rendered: ${guard}. Nothing was sent.`);
+    const { isSet } = await import("@/lib/env");
+    if (!isSet("PHOTOROOM_PRODUCTION_KEY")) stop("no paid key is saved.");
+    const { getAccount, liveGuidedBackground } = await import("@/lib/providers/photoroom-live");
+    const { evaluateProduction, productionPlan, productionCallsThisMonth } = await import("@/lib/photo/production");
+    const plan = await productionPlan(db);
+    const before = await getAccount(f, "production");
+    const reasons = evaluateProduction(before, plan, 1, await productionCallsThisMonth(db));
+    if (reasons.length) stop(reasons.join(" "));
+    const claimed = await db.query(`UPDATE app_settings SET value = jsonb_set(jsonb_set(value, '{used}', to_jsonb((value->>'used')::numeric + 1)),
+        '{done}', COALESCE(value->'done', '[]'::jsonb) || to_jsonb($1::text)), updated_at = now()
+      WHERE key = 'collection_paid_authorization' AND (value->>'used')::numeric + 1 <= (value->>'max')::numeric AND NOT (COALESCE(value->'done', '[]'::jsonb) ? $1) RETURNING value`, [testId]);
+    if (!claimed.length) stop("the authorized credits are used up, or this test already ran on paid credits.");
+    let called = false;
+    try {
+      const r = await runCollectionTest(db, testId, async (image, filename, dims, o) => {
+        called = true;
+        return (await liveGuidedBackground(f, image, filename, dims, null, { prompt: o.prompt, seed: o.seed, scale: 0, expand: "never" })).png;
+      }, "paid");
+      const after = await getAccount(f, "production").catch(() => null);
+      const used = after?.available != null && before.available != null ? Math.max(0, +(before.available - after.available).toFixed(2)) : 1;
+      const price = plan ? plan.monthly_price_usd / plan.subscription : 0;
+      if (used !== 1) await db.query("UPDATE app_settings SET value = jsonb_set(value, '{used}', to_jsonb((value->>'used')::numeric + $1::numeric)) WHERE key = 'collection_paid_authorization'", [used - 1]);
+      await recordUsage(db, { provider: "photoroom", operation: "production.collection_test", ok: true, sandbox: false, units: used, costUsd: price * used, jobId: job.id, detail: testId });
+      if ("versionId" in r && !("reused" in r)) await db.query("UPDATE photo_versions SET params = params || $2::jsonb WHERE id = $1", [r.versionId, JSON.stringify({ credits: used, balanceAfter: after?.available ?? null })]);
+      return { ...r, credits: used };
+    } catch (err) {
+      await recordUsage(db, { provider: "photoroom", operation: "production.collection_test", ok: false, sandbox: false, units: 0, costUsd: 0, jobId: job.id, detail: `${testId}: ${String(err).slice(0, 280)}${called ? "" : " (not sent)"}` });
+      if (!called) await db.query("UPDATE app_settings SET value = jsonb_set(jsonb_set(value, '{used}', to_jsonb((value->>'used')::numeric - 1)), '{done}', (value->'done') - $1) WHERE key = 'collection_paid_authorization'", [testId]);
+      stop(err instanceof Error ? err.message : String(err));
+    }
+  },
   /** PAID run of one experiment you authorized (Dec 27, 2026: at most five calls, from the Plus subscription). The
    *  request is identical to the free sandbox experiment it replaces. Each experiment is claimed BEFORE its call (an
    *  interrupted call counts), can run only once, and is never retried; the account and monthly limits are checked first. */
@@ -348,7 +398,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
  *  not exterior (dashboard, seats, cargo, engine...): those go through the interior background-only process. A photo
  *  with an unsettled automatic type is refused too, so a guess can never send an interior through extraction. */
 export const EXTERIOR_ONLY = new Set(["photo.live_trial", "photo.live_analysis", "photo.shadow_style", "photo.sandbox_full", "photo.style_test",
-  "photo.environment", "photo.screen", "photo.composite", "photo.pr_edit", "photo.guided_bg_test", "photo.guided_bg_paid", "photo.collection_test"]);
+  "photo.environment", "photo.screen", "photo.composite", "photo.pr_edit", "photo.guided_bg_test", "photo.guided_bg_paid", "photo.collection_test", "photo.collection_test_paid"]);
 export async function assertExterior(db: Db, photoId: string | undefined): Promise<void> {
   if (!photoId) return;
   const p = (await db.query<{ shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null }>(
