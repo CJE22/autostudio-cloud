@@ -155,13 +155,21 @@ export async function backgroundCheck({ resultPath, vehicleMaskPath, modelPath, 
     // reflection of the original car); large genuine extras are seen in the whole picture (measured 29 Dec 2026)
     if (d.tile !== 0 && outside / (W * H) > 0.04 && d.score < 0.5) continue;
     // the vehicle's OWN mirror image in a glossy floor (wanted in a showroom) sits right below it: not another vehicle
+    const bw = Math.max(1, d.box[2] - d.box[0]), bh = Math.max(1, d.box[3] - d.box[1]), vh = Math.max(1, vy2 - vy1);
+    const ovX = Math.max(0, Math.min(d.box[2], vx2) - Math.max(d.box[0], vx1)) / bw;
+    const ovArea = ovX * bw * Math.max(0, Math.min(d.box[3], vy2) - Math.max(d.box[1], vy1)) / (bw * bh);
     if (d.pass === "upside-down") {
-      const ov = Math.max(0, Math.min(d.box[2], vx2) - Math.max(d.box[0], vx1)) / Math.max(1, d.box[2] - d.box[0]);
-      if (ov > 0.5 && d.box[1] >= vy2 - 0.2 * (vy2 - vy1)) continue;
+      if (ovX > 0.5 && d.box[1] >= vy2 - 0.2 * vh) continue;
+      // the upside-down pass also "finds" the lower half of the vehicle itself (seen on 2 of 12 independent photos
+      // without other vehicles): a find from that pass that largely overlaps the vehicle's box is not counted
+      if (ovArea > 0.3) continue;
     }
+    // a vehicle-shaped thing directly below the vehicle, under its own span, is most likely its reflection in a glossy
+    // floor: reported for a person to look at, never an automatic rejection
+    const reflection = isVeh && ovX > 0.5 && (d.box[1] + d.box[3]) / 2 > vy2 - 0.1 * vh;
     // augmented passes find more but also imagine more: their finds must be more confident unless seen twice
     if (d.pass !== "plain" && d.score < 0.45 && (d.seenIn ?? 1) < 2) continue;
-    found.push({ kind: isVeh ? "vehicle" : "person", name: d.name, score: +d.score.toFixed(3), box: d.box, pixels: outside, insideShare: +share.toFixed(2), tile: d.tile, pass: d.pass, seenIn: d.seenIn,
+    found.push({ kind: reflection ? "reflection" : isVeh ? "vehicle" : "person", name: d.name, score: +d.score.toFixed(3), box: d.box, pixels: outside, insideShare: +share.toFixed(2), tile: d.tile, pass: d.pass, seenIn: d.seenIn,
       size: outside / (W * H) });
   }
   return { ms: det.ms, regions: det.regions, W, H, found, detected: det.instances.map((d) => ({ name: d.name, score: +d.score.toFixed(3), box: d.box })) };

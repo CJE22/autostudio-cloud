@@ -16,8 +16,8 @@ export type Rule = { id: string; title: string; kind: string; scope: "tests" | "
 /** Rules learned so far (29 Dec 2026). Inserted once; afterwards their status is yours to change (and undo). */
 export const SEED_RULES: Rule[] = [
   { id: "qc.background_vehicles", title: "Check generated backgrounds for vehicles and people", kind: "check", scope: "tests", status: "enabled",
-    description: "After each render, RF-DETR looks for vehicles and people outside the original vehicle's outline (whole picture, 6 x 4 enlarged tiles, and the picture upside down for mirror images in glossy floors). A find marks the result 'automatically rejected'. A clean result is NOT approved: you still judge it.",
-    evidence: { stage1_real: "found the extra cars in 4 of 4 results that had clearly visible ones (dealership x2, landscape x2) and the faint ghost car only at low confidence", synthetic: "34 of 44 inserted cars found; misses: tiny cars (3% of the width: 2 of 5), distant blurred cars (2 of 5), mirror-image floor reflections (2 of 5)", false_alarms: "0 in 39 clean photos" } },
+    description: "After each render, RF-DETR looks for vehicles and people outside the original vehicle's outline (whole picture, 6 x 4 enlarged tiles, and the picture upside down). Confident finds (40% or more) mark the result 'automatically rejected'; weaker finds and possible floor reflections of the vehicle only ask you to look. A clean result is NOT approved: you still judge it.",
+    evidence: { stage1_real: "rejected 4 of the 5 Stage 1 results with extra cars (dealership x2, landscape x2); missed the faint ghost car; 2 weak finds on clean grey studio results now go to review instead of rejection; Stage 2: 0 finds in 9 clean results", synthetic: "36 of 44 inserted cars found (tiny 3%: 4 of 5, distant blurred: 2 of 5, mirror images: 2 of 5); 0 false finds on 4 clean backgrounds (the 'clean' landscape background turned out to contain a real distant car, now found)", independent_originals: "other vehicles found in 33 of 33 independent photos that had them; false finds in 2 of 11 without (a garden ornament, the car's own floor reflection) after the upside-down rule was fixed on 2 of these photos" } },
   { id: "qc.suitability_gate", title: "Check originals before any credit is used", kind: "check", scope: "tests", status: "enabled",
     description: "Objects in front of the vehicle, a vehicle cut off by the frame, or another vehicle beside it stop the photo before Photoroom is called. Uncertain cases wait for you; nothing is reconstructed.",
     evidence: { labelled_photos: 51, clear_problems_stopped: "5 of 7", missed: "a display stand (not a class the model knows) and children at the edge of a car", false_stops_on_good_photos: "0 of 30 (3 sent to review)", review_cases_caught: "5 of 14 flagged, 2 stopped, 7 missed" } },
@@ -122,7 +122,7 @@ export async function preRenderGate(db: Db, photoId: string): Promise<{ send: bo
   return { send: false, checked: true, why: d.verdict === "block" ? `unsuitable original: ${d.reasons.join("; ")}` : `needs your check first: ${d.review.join("; ")}` };
 }
 
-export type PostChecks = { found: { kind: string; name: string; score: number; box: number[]; size: number }[]; kept: { keptShare: number; regions: { share: number; detail: number; box: number[] }[] };
+export type PostChecks = { notes?: string[]; found: { kind: string; name: string; score: number; box: number[]; size: number }[]; kept: { keptShare: number; regions: { share: number; detail: number; box: number[] }[] };
   stats: unknown; autoRejected: boolean; reasons: string[]; ms: number };
 /** Checks after a render; writes flags into the version's checks and records automatic failures. */
 export async function postRenderChecks(db: Db, versionId: string): Promise<PostChecks | null> {
@@ -139,15 +139,23 @@ export async function postRenderChecks(db: Db, versionId: string): Promise<PostC
   const kept = keptOn ? await engineCall<PostChecks["kept"]>("keptForeground", { originalPath: abs(orig.original_path), resultPath: file, vehicleMaskPath: mask }) : { keptShare: 0, regions: [] };
   const stats = await engineCall("backgroundStats", { resultPath: file, vehicleMaskPath: mask });
   const reasons: string[] = [];
-  const veh = bg.found.filter((f) => f.kind === "vehicle"), ppl = bg.found.filter((f) => f.kind === "person");
+  // confident finds reject automatically; weak ones (below 0.4) only ask a person to look: on Stage 1 results the
+  // finer 6x4 tiling produced two weak false finds (0.33, 0.34) on clean grey studio backgrounds
+  const vehAll = bg.found.filter((f) => f.kind === "vehicle"), ppl = bg.found.filter((f) => f.kind === "person" && f.score >= 0.4);
+  const veh = vehAll.filter((f) => f.score >= 0.4), weak = bg.found.filter((f) => (f.kind === "vehicle" || f.kind === "person") && f.score < 0.4);
   if (veh.length) reasons.push(`${veh.length} other vehicle${veh.length > 1 ? "s" : ""} in the background (confidence ${veh.map((f) => Math.round(f.score * 100) + "%").join(", ")})`);
   if (ppl.length) reasons.push(`${ppl.length} person${ppl.length > 1 ? "s" : ""} in the background`);
+  const refl = bg.found.filter((f) => f.kind === "reflection");
+  const notes: string[] = refl.length ? [`possible reflection of the vehicle in the floor, or a vehicle right below it: please look (not rejected automatically)`] : [];
+  if (weak.length) notes.push(`possible ${weak.map((f) => f.name).join(", ")} in the background at low confidence (${weak.map((f) => Math.round(f.score * 100) + "%").join(", ")}): please look (not rejected automatically)`);
+  void vehAll;
   const bigKept = kept.regions.filter((r) => r.detail >= 0.1);
   const keptShare = bigKept.reduce((s, r) => s + r.share, 0);
   if (keptShare >= 0.08) reasons.push(`objects kept from the original photo (${Math.round(keptShare * 100)}% of the vehicle's size)`);
   const autoRejected = reasons.length > 0;
-  const res: PostChecks = { found: bg.found, kept, stats, autoRejected, reasons, ms: Date.now() - t0 };
-  const flags = (v.checks.flags ?? []).filter((f) => !["background_vehicle", "background_person", "kept_foreground", "auto_rejected"].includes(f.code));
+  const res: PostChecks = { found: bg.found, kept, stats, autoRejected, reasons, notes, ms: Date.now() - t0 };
+  const flags = (v.checks.flags ?? []).filter((f) => !["background_vehicle", "background_person", "kept_foreground", "auto_rejected", "floor_reflection", "possible_background_object"].includes(f.code));
+  for (const n of notes) flags.push({ code: n.startsWith("possible reflection") ? "floor_reflection" : "possible_background_object", severity: "warning", label: n });
   if (veh.length) flags.push({ code: "background_vehicle", severity: "critical", label: reasons[0] });
   if (ppl.length) flags.push({ code: "background_person", severity: "critical", label: `${ppl.length} person(s) in the background` });
   if (keptShare >= 0.08) flags.push({ code: "kept_foreground", severity: "critical", label: `Objects kept from the original (${Math.round(keptShare * 100)}% of the vehicle's size)` });
