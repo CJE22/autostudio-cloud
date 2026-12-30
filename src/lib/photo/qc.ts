@@ -29,7 +29,7 @@ export const SEED_RULES: Rule[] = [
     evidence: { before: "s1-showroom-A: ghost car behind the glass", after: "s1-showroom-B: no ghost car; s1-lot-modern: cars still visible through the glass, so revision 3 goes further" } },
   { id: "prompt.outdoor_no_parking", title: "Outdoor scenes with nowhere for a car to be (revision 3)", kind: "prompt", scope: "tests", status: "testing",
     description: "Dealership glass is opaque and tinted, the forecourt is closed off by low planters, the park has lawns and trees only with no road or parking in view.",
-    evidence: { reason: "4 of 7 Stage 1 collections showed other vehicles in deep backgrounds", test: "Stage 3 (not yet run)" } },
+    evidence: { reason: "4 of 7 Stage 1 collections showed other vehicles in deep backgrounds", stage3a: "NOT solved: 15 of 23 outdoor-lot results (6 galleries, 30 Dec 2026) had small generated parked cars in the distance or behind the building glass; indoor environments: 0 of 50. Outdoor collections stay on hold until a revised wording passes a free sandbox test." } },
   { id: "selection.reflection_colour", title: "Match environments to the colours reflected in the paint", kind: "selection", scope: "tests", status: "testing",
     description: "Strong coloured reflections (green foliage, coloured walls) count against environments that could not contain them; the vehicle's reflections are never changed.",
     evidence: { case: "s1-lot-minimal: green wall reflected on hood and windscreen, gray concrete scene -> looked composited; the recommender now ranks Natural Landscape first for that photo and Minimalist Outdoor low" } },
@@ -39,6 +39,19 @@ export const SEED_RULES: Rule[] = [
   { id: "gallery.locked_configuration", title: "One environment per vehicle gallery", kind: "gallery", scope: "tests", status: "enabled",
     description: "All photos of one vehicle use the same collection, variation, wording, weather and seed; the gallery is checked for floor and wall colour differences (indicator only).",
     evidence: { test: "Stage 2" } },
+  // Stage 3a (30 Dec 2026, 73 free sandbox renders on 12 independent galleries). Proposed: test independently before enabling.
+  { id: "autoscene.indoor_hero_guidance", title: "Indoor galleries: guide the other angles with the hero result", kind: "gallery", scope: "tests", status: "testing",
+    description: "Indoor collections render the hero photo first and guide the other angles with its background (scale 0.6). Outdoor collections do not use guidance.",
+    evidence: { stage3a: "wall colour spread fell from dE 7.7 to 2.5 (Mazda 6) and 7.7 to 3.3 (Hilux); the room looks like the same room by eye. Outdoors (Bronco) guidance copied distant parked cars into all 3 guided angles (all rejected)." } },
+  { id: "autoscene.reflection_environment_map", title: "Choose the environment from what the paint reflects", kind: "selection", scope: "tests", status: "proposed",
+    description: "Long tube reflections (garages) -> showroom with tube ceiling; dark surroundings or black paint in a dark place -> charcoal; many small point reflections -> spotlight grid; window-lit showroom -> daylight grid; sky and buildings reflected -> outdoor (when outdoor is enabled).",
+    evidence: { stage3a: "Kia Carnival (black, dark garage): charcoal looked natural, the bright daylight showroom AutoScene chose looked composited. KGM Musso (outdoor): AutoScene chose a showroom after misreading 2 outdoor photos as indoor; the outdoor result matched its reflections. Kia Ray, Volvo XC40: tube ceiling matched the garage tube reflections slightly better than daylight." } },
+  { id: "autoscene.exclusions_to_review", title: "Framing and overlap exclusions go to a person, not straight out", kind: "check", scope: "tests", status: "proposed",
+    description: "Photos AutoScene would exclude for tight framing, a car overlapping behind or small joined objects are shown to a person with the reason instead of being dropped.",
+    evidence: { stage3a: "8 of 14 exclusions were wrong (the rendered result was clean: Avante x2, Camry x3, Proton, Mazda side, Carnival rear); 6 were right (white SUV roof kept on the Camry, half a pickup kept beside the Musso, front cut off on the Hilux and Innova, promotional board in the Hilux bed, Mazda roof cut off)." } },
+  { id: "autoscene.person_confirms_environment", title: "AutoScene suggests the environment; a person confirms it", kind: "gallery", scope: "tests", status: "proposed",
+    description: "Until indoor/outdoor and weather reading is reliable, the environment AutoScene suggests is confirmed with one click before rendering.",
+    evidence: { stage3a: "AutoScene could not or did not choose well for 6 of 12 galleries: outdoor photos read as indoor (Proton 3 of 4, Musso 2 of 4), no usable photo found (Camry), weather unreadable (Bronco, F-150), dark car put in a bright room (Carnival)." } },
 ];
 
 /** Inserts new rules once. For existing rules, new measurements replace the description and evidence (noted in the
