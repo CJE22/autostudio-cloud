@@ -96,21 +96,22 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   /** AutoScene gallery run on the FREE sandbox (watermarked): the hero photo first, then the other angles with the
    *  locked scene prompt and seed, optionally guided by the hero's result; then the gallery consistency check. */
   "scene.run_gallery": async ({ db, job }) => {
-    const pl = job.payload as { sceneId: string; expPrefix: string; guidance?: { scale: number } | null };
-    const sc = (await db.query<{ photo_ids: string[]; analysis: { choice?: { usable: string[] } }; status: string }>("SELECT photo_ids, analysis, status FROM scenes WHERE id = $1", [pl.sceneId]))[0];
+    const pl = job.payload as { sceneId: string; expPrefix: string; guidance?: { scale: number } | null; testOverride?: boolean };
+    const sc = (await db.query<{ photo_ids: string[]; analysis: { choice?: { usable: string[] }; testOverride?: { photos: string[] } }; status: string }>("SELECT photo_ids, analysis, status FROM scenes WHERE id = $1", [pl.sceneId]))[0];
     if (!sc) throw new PermanentPhotoError("Scene not found.");
-    if (sc.status === "flagged") throw new PermanentPhotoError("This gallery was flagged by AutoScene (no compatible environment, or a person must decide): nothing was sent.");
-    const usable = sc.analysis.choice?.usable ?? [];
+    if (sc.status === "flagged" && !pl.testOverride) throw new PermanentPhotoError("This gallery was flagged by AutoScene (no compatible environment, or a person must decide): nothing was sent.");
+    // a logged free-sandbox test override renders every photo of the gallery, so the automatic decisions can be scored
+    const usable = pl.testOverride ? (sc.analysis.testOverride?.photos ?? []) : (sc.analysis.choice?.usable ?? []);
     if (!usable.length) throw new PermanentPhotoError("No usable photo in this gallery: nothing was sent.");
     const hero = usable[0];
     const heroExp = `${pl.expPrefix}-hero`;
-    await enqueue(db, "photo.scene_render", { sceneId: pl.sceneId, photoId: hero, expId: heroExp, guidance: null }, { key: `scene_render:${heroExp}:${hero}`, maxAttempts: 2, priority: 8 });
+    await enqueue(db, "photo.scene_render", { sceneId: pl.sceneId, photoId: hero, expId: heroExp, guidance: null, testOverride: !!pl.testOverride }, { key: `scene_render:${heroExp}:${hero}`, maxAttempts: 2, priority: 8 });
     // the others wait for the hero when guidance is used (scene.finish_gallery re-checks and queues them)
     await enqueue(db, "scene.finish_gallery", { ...pl, hero, heroExp, others: usable.slice(1) }, { key: `scene_finish:${pl.expPrefix}`, maxAttempts: 30, priority: 7 });
     return { hero, others: usable.length - 1 };
   },
   "scene.finish_gallery": async ({ db, job }) => {
-    const pl = job.payload as { sceneId: string; expPrefix: string; guidance?: { scale: number } | null; hero: string; heroExp: string; others: string[] };
+    const pl = job.payload as { sceneId: string; expPrefix: string; guidance?: { scale: number } | null; hero: string; heroExp: string; others: string[]; testOverride?: boolean };
     const hv = (await db.query<{ id: string }>("SELECT id FROM photo_versions WHERE photo_id = $1 AND provider = 'autoscene' AND params->>'expId' = $2", [pl.hero, pl.heroExp]))[0];
     if (!hv) {
       const hj = (await db.query<{ status: string }>("SELECT status FROM jobs WHERE kind = 'photo.scene_render' AND payload->>'expId' = $1 ORDER BY id DESC LIMIT 1", [pl.heroExp]))[0];
@@ -120,7 +121,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     let n = 0;
     for (const p of pl.others) {
       const exp = `${pl.expPrefix}-${pl.guidance ? "guided" : "prompt"}`;
-      const q = await enqueue(db, "photo.scene_render", { sceneId: pl.sceneId, photoId: p, expId: exp, guidance: pl.guidance ? { versionId: hv.id, scale: pl.guidance.scale, includeCar: false } : null },
+      const q = await enqueue(db, "photo.scene_render", { sceneId: pl.sceneId, photoId: p, expId: exp, guidance: pl.guidance ? { versionId: hv.id, scale: pl.guidance.scale, includeCar: false } : null, testOverride: !!pl.testOverride },
         { key: `scene_render:${exp}:${p}`, maxAttempts: 2, priority: 8 });
       if (q.created) n++;
     }
@@ -140,7 +141,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   /** AutoScene consistency experiment on the FREE sandbox only (watermarked, never deliverable): the locked scene
    *  prompt and seed, optionally guided by the hero photo's result. */
   "photo.scene_render": async ({ db, job, fetch: f }) => {
-    const pl = job.payload as { sceneId: string; photoId: string; expId: string; guidance?: { versionId: string; scale: number; includeCar: boolean } | null; promptOverride?: string };
+    const pl = job.payload as { sceneId: string; photoId: string; expId: string; guidance?: { versionId: string; scale: number; includeCar: boolean } | null; promptOverride?: string; testOverride?: boolean };
     const { SCENE_PROVIDER, guidancePlate, sceneResultPath } = await import("@/lib/photo/autoscene");
     const { sandboxGuidedBackground } = await import("@/lib/providers/photoroom");
     const done = await db.query("SELECT 1 FROM photo_versions WHERE photo_id = $1 AND provider = $2 AND params->>'expId' = $3", [pl.photoId, SCENE_PROVIDER, pl.expId]);
@@ -153,7 +154,9 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     if (!ok.ok) throw new PermanentPhotoError(`Not sent: ${ok.reason}.`);
     const { preRenderGate } = await import("@/lib/photo/qc");
     const g = await preRenderGate(db, pl.photoId);
-    if (!g.send) throw new PermanentPhotoError(`Not sent: ${g.why}. Nothing was sent.`);
+    // free-sandbox test override (logged, watermarked, never deliverable): the photo is rendered anyway so the gate's
+    // decision can be scored against the result; the gate's decision is kept with the result
+    if (!g.send && !pl.testOverride) throw new PermanentPhotoError(`Not sent: ${g.why}. Nothing was sent.`);
     let guidance: Buffer | null = null;
     if (pl.guidance) {
       const hv = (await db.query<{ photo_id: string; path: string }>("SELECT photo_id, path FROM photo_versions WHERE id = $1", [pl.guidance.versionId]))[0];
@@ -183,7 +186,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const { preservation } = await import("@/lib/photo/collection-test");
     const pres = await preservation(abs(ph.original_path), png, pl.photoId).catch(() => null);
     const v = await db.query<{ id: string }>("INSERT INTO photo_versions (photo_id, kind, provider, path, sandbox, params, checks) VALUES ($1, 'composite', $2, $3, true, $4, $5) RETURNING id",
-      [pl.photoId, SCENE_PROVIDER, rel(path.join(dir, "result.jpg")), JSON.stringify({ sceneId: pl.sceneId, expId: pl.expId, testId: pl.expId, collection: sc.collection, variant: sc.variant, prompt, seed: Number(sc.seed), guidance: pl.guidance ?? null, ms, billing: "sandbox" }),
+      [pl.photoId, SCENE_PROVIDER, rel(path.join(dir, "result.jpg")), JSON.stringify({ sceneId: pl.sceneId, expId: pl.expId, testId: pl.expId, collection: sc.collection, variant: sc.variant, prompt, seed: Number(sc.seed), guidance: pl.guidance ?? null, ms, billing: "sandbox", gate: { send: g.send, why: g.why ?? null }, testOverride: !!pl.testOverride }),
         JSON.stringify({ verdict: "test", preservation: pres, flags: [{ code: "sandbox_watermark", severity: "info", label: "Free sandbox experiment (watermarked): never deliverable" }] })]);
     const { postRenderChecks } = await import("@/lib/photo/qc");
     await postRenderChecks(db, v[0].id).catch(() => null);

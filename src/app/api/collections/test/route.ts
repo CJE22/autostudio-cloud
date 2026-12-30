@@ -58,6 +58,28 @@ export async function POST(req: Request) {
     await d.query("INSERT INTO audit_log (actor, action, target, details) VALUES ('owner', 'scene.run_queued', $1, $2)", [String(b.sceneId), JSON.stringify({ expPrefix: b.expPrefix, guidance: b.guidance ?? null, sandbox: true })]);
     return NextResponse.json({ queued: q.created ? 1 : 0 });
   }
+  if (b.action === "scene-test-override") {
+    // FREE sandbox test only: sets a gallery's environment by eye and renders every photo, so AutoScene's automatic
+    // decisions can be scored. The automatic analysis is kept; the override, who made it and why are logged.
+    if (b.confirm !== "free-sandbox-only") return NextResponse.json({ error: "confirmation missing" }, { status: 400 });
+    const d = await db();
+    const { SCENE_CARDS, sceneKey, scenePrompt } = await import("@/lib/photo/autoscene");
+    const { COLLECTION } = await import("@/lib/photo/collections");
+    const sc = (await d.query<{ analysis: Record<string, unknown>; collection: string; variant: string; weather: string | null; status: string }>("SELECT analysis, collection, variant, weather, status FROM scenes WHERE id = $1", [String(b.sceneId)]))[0];
+    if (!sc) return NextResponse.json({ error: "scene not found" }, { status: 404 });
+    const collection = String(b.collection ?? sc.collection), variant = String(b.variant ?? sc.variant), weather = b.weather === undefined ? sc.weather : b.weather;
+    const card = SCENE_CARDS[sceneKey(collection, variant)];
+    if (!card || !(collection in COLLECTION)) return NextResponse.json({ error: "unknown environment" }, { status: 400 });
+    const prompt = scenePrompt(collection as never, variant, weather as string | null);
+    const override = { photos: (b.photos ?? []) as string[], by: String(b.by ?? "owner"), why: String(b.why ?? ""), at: new Date().toISOString(),
+      automatic: { collection: sc.collection, variant: sc.variant, weather: sc.weather, status: sc.status } };
+    await d.query(`UPDATE scenes SET collection = $2, variant = $3, weather = $4, card = $5, prompt = $6, seed = $7, analysis = analysis || jsonb_build_object('testOverride', $8::jsonb), updated_at = now() WHERE id = $1`,
+      [String(b.sceneId), collection, variant, weather, JSON.stringify(card), prompt, COLLECTION[collection as never as keyof typeof COLLECTION].seed, JSON.stringify(override)]);
+    await d.query("INSERT INTO audit_log (actor, action, target, details) VALUES ($1, 'scene.test_override', $2, $3)", [override.by, String(b.sceneId), JSON.stringify({ ...override, collection, variant, weather, sandbox: true })]);
+    const q = await enqueue(d, "scene.run_gallery", { sceneId: String(b.sceneId), expPrefix: String(b.expPrefix), guidance: b.guidance ? { scale: Number(b.guidance.scale) } : null, testOverride: true },
+      { key: `scene_run:${b.expPrefix}`, maxAttempts: 1, priority: 8 });
+    return NextResponse.json({ queued: q.created ? 1 : 0, collection, variant, weather });
+  }
   if (b.action === "scene-experiment") {
     // AutoScene consistency experiment: FREE sandbox only (watermarked). Each run is queued once.
     if (b.confirm !== "free-sandbox-only") return NextResponse.json({ error: "confirmation missing" }, { status: 400 });
