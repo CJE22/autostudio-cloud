@@ -27,7 +27,10 @@ export async function measureOutdoorLight(file, maskFile) {
   const W = info.width, H = info.height;
   let vehicle;
   if (maskFile && fs.existsSync(maskFile)) {
-    vehicle = new Uint8Array(await sharp(maskFile).resize(W, H, { fit: "fill" }).greyscale().blur(6).threshold(20).extractChannel(0).raw().toBuffer());
+    const g = await sharp(maskFile).resize(W, H, { fit: "fill" }).greyscale().extractChannel(0).raw().toBuffer();
+    for (let i = 0; i < g.length; i++) g[i] = g[i] > 127 ? 255 : 0;
+    const { growMask } = await import("./detect.mjs");
+    vehicle = new Uint8Array(await growMask(g, W, H, 6, 20));
   } else {
     vehicle = new Uint8Array(W * H);
     for (let y = Math.floor(H * 0.3); y < Math.floor(H * 0.95); y++) for (let x = Math.floor(W * 0.2); x < Math.floor(W * 0.8); x++) vehicle[y * W + x] = 255;

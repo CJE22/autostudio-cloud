@@ -116,15 +116,82 @@ export async function analyseGallery(db: Db, vehicle: string, photoIds: string[]
 /** A guidance image from the hero photo's result: the vehicle area is replaced by the blurred surroundings so the
  *  guidance carries the room, not the car. */
 export async function guidancePlate(resultFile: string, vehicleMaskFile: string, out: string): Promise<string> {
-  const img = sharp(resultFile); const { width: W = 0, height: H = 0 } = await img.metadata();
-  const k = Math.min(1, 2048 / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k);
-  const base = await sharp(resultFile).resize(w, h).removeAlpha().png().toBuffer();
-  const blurred = await sharp(base).blur(Math.max(20, Math.round(w / 25))).png().toBuffer();
-  const mask = await sharp(vehicleMaskFile).resize(w, h, { fit: "fill" }).greyscale().blur(12).threshold(10).blur(8).extractChannel(0).png().toBuffer();
-  const fill = await sharp(blurred).joinChannel(mask).png().toBuffer();
+  // push-pull fill: the vehicle area is filled only from the pixels AROUND it (an image pyramid of the kept pixels,
+  // then back up), so the guidance shows the room continuing behind where the car stood, smoothly; the hero's own
+  // room stays sharp everywhere else
+  const { width: W0 = 0, height: H0 = 0 } = await sharp(resultFile).metadata();
+  const k = Math.min(1, 1600 / Math.max(W0, H0)), W = Math.round(W0 * k), H = Math.round(H0 * k);
+  const img = await sharp(resultFile).resize(W, H).removeAlpha().raw().toBuffer();
+  // widened generously: the model's outline is coarse, and car-coloured edge pixels would otherwise bleed into the fill
+  const g = await sharp(vehicleMaskFile).resize(W, H, { fit: "fill" }).greyscale().extractChannel(0).raw().toBuffer();
+  for (let i = 0; i < g.length; i++) g[i] = g[i] > 127 ? 255 : 0;
+  // @ts-expect-error plain JS module
+  const { growMask } = await import("@/photo-engine/detect.mjs");
+  const mask: Buffer = await growMask(g, W, H, Math.max(12, W / 70), 4);
+  type L = { w: number; h: number; c: Float32Array; wt: Float32Array };
+  const base: L = { w: W, h: H, c: new Float32Array(W * H * 3), wt: new Float32Array(W * H) };
+  for (let i = 0; i < W * H; i++) if (mask[i] <= 127) { base.wt[i] = 1; for (let c = 0; c < 3; c++) base.c[i * 3 + c] = img[i * 3 + c]; }
+  const levels: L[] = [base];
+  while (levels[levels.length - 1].w > 4 && levels[levels.length - 1].h > 4) {
+    const p = levels[levels.length - 1], w = Math.ceil(p.w / 2), h = Math.ceil(p.h / 2);
+    const q: L = { w, h, c: new Float32Array(w * h * 3), wt: new Float32Array(w * h) };
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) { const a = y * p.w + x, b = (y >> 1) * w + (x >> 1); const t = p.wt[a]; if (!t) continue; q.wt[b] += t; for (let c = 0; c < 3; c++) q.c[b * 3 + c] += p.c[a * 3 + c]; }
+    for (let b = 0; b < w * h; b++) if (q.wt[b]) { for (let c = 0; c < 3; c++) q.c[b * 3 + c] /= q.wt[b]; q.wt[b] = Math.min(1, q.wt[b]); }
+    levels.push(q);
+  }
+  for (let l = levels.length - 2; l >= 0; l--) {
+    const p = levels[l], q = levels[l + 1];
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+      const a = y * p.w + x; if (p.wt[a] >= 1) continue;
+      // bilinear sample of the coarser level
+      const fx = Math.min(q.w - 1, Math.max(0, (x + 0.5) / 2 - 0.5)), fy = Math.min(q.h - 1, Math.max(0, (y + 0.5) / 2 - 0.5));
+      const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(q.w - 1, x0 + 1), y1 = Math.min(q.h - 1, y0 + 1), tx = fx - x0, ty = fy - y0;
+      const t = p.wt[a];
+      for (let c = 0; c < 3; c++) {
+        const v = (q.c[(y0 * q.w + x0) * 3 + c] * (1 - tx) + q.c[(y0 * q.w + x1) * 3 + c] * tx) * (1 - ty) + (q.c[(y1 * q.w + x0) * 3 + c] * (1 - tx) + q.c[(y1 * q.w + x1) * 3 + c] * tx) * ty;
+        p.c[a * 3 + c] = t * (p.c[a * 3 + c] / Math.max(t, 1e-6)) + (1 - t) * v;
+      }
+      p.wt[a] = 1;
+    }
+  }
+  const outBuf = Buffer.alloc(W * H * 3);
+  for (let i = 0; i < W * H * 3; i++) outBuf[i] = Math.max(0, Math.min(255, Math.round(base.c[i])));
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  await sharp(base).composite([{ input: fill }]).png().toFile(out);
+  await sharp(outBuf, { raw: { width: W, height: H, channels: 3 } }).png().toFile(out);
   return out;
+}
+
+/** Gallery consistency verdict (floor and wall colour per photo vs the rest of the gallery). A photo far from the
+ *  others (median dE above REJECT) is automatically rejected; above FLAG it is flagged for you. Calibrated on Stage 2:
+ *  the warm-beige-floor outlier measured 24-29, photos that looked like the same room measured 6-21 on the floor
+ *  (lighting differs by angle), so the floor limit is deliberately loose; architecture and materials are judged by you. */
+export const CONSISTENCY = { FLAG: 18, REJECT: 30 };
+export async function checkGallery(db: Db, sceneId: string, versions: { id: string; photo_id: string; checks: { qc?: { stats?: unknown } } }[]) {
+  // @ts-expect-error plain JS module
+  const { galleryConsistency } = await import("@/photo-engine/detect.mjs");
+  const withStats = versions.filter((v) => v.checks.qc?.stats);
+  if (withStats.length < 2) return { checked: withStats.length, note: "fewer than two results with measurements" };
+  const g = galleryConsistency(withStats.map((v) => ({ id: v.id, ...(v.checks.qc!.stats as object) })), { limit: CONSISTENCY.FLAG });
+  const out: { versionId: string; floorDE: number | null; wallDE: number | null; verdict: string }[] = [];
+  for (const r of g.rows as { id: string; floorDE: number | null; wallDE: number | null; flags: string[] }[]) {
+    const worst = Math.max(r.floorDE ?? 0, r.wallDE ?? 0);
+    const verdict = worst > CONSISTENCY.REJECT ? "inconsistent_rejected" : worst > CONSISTENCY.FLAG ? "inconsistent_flagged" : "consistent";
+    out.push({ versionId: r.id, floorDE: r.floorDE, wallDE: r.wallDE, verdict });
+    const v = (await db.query<{ checks: { flags?: { code: string; severity: string; label: string }[]; autoVerdict?: string } }>("SELECT checks FROM photo_versions WHERE id = $1", [r.id]))[0];
+    const flags = (v.checks.flags ?? []).filter((f) => f.code !== "inconsistent_gallery");
+    if (verdict !== "consistent") flags.push({ code: "inconsistent_gallery", severity: verdict === "inconsistent_rejected" ? "critical" : "warning", label: `Does not match the rest of the gallery: ${r.flags.join(", ")}` });
+    const autoVerdict = verdict === "inconsistent_rejected" ? "auto_rejected" : v.checks.autoVerdict ?? "needs_person";
+    await db.query("UPDATE photo_versions SET checks = checks || $2::jsonb WHERE id = $1", [r.id, JSON.stringify({ flags, autoVerdict, gallery: { floorDE: r.floorDE, wallDE: r.wallDE, verdict } })]);
+    await db.query("DELETE FROM quality_failures WHERE version_id = $1 AND code = 'inconsistent_gallery' AND source = 'auto'", [r.id]);
+    if (verdict !== "consistent") {
+      const { recordFailure } = await import("@/lib/photo/qc");
+      const vv = versions.find((x) => x.id === r.id)!;
+      await recordFailure(db, { source: "auto", photoId: vv.photo_id, versionId: r.id, code: "inconsistent_gallery", cause: `does not match the rest of the gallery (${r.flags.join(", ")})`,
+        settings: { sceneId }, correctiveAction: verdict === "inconsistent_rejected" ? "Automatically rejected; re-render with the hero photo as guidance, or leave this angle out" : "Check by eye", ruleId: "gallery.locked_configuration" });
+    }
+  }
+  await db.query("UPDATE scenes SET consistency = $2, updated_at = now() WHERE id = $1", [sceneId, JSON.stringify({ at: new Date().toISOString(), rows: out, consistent: out.every((o) => o.verdict === "consistent") })]);
+  return { checked: out.length, rows: out };
 }
 
 export const SCENE_PROVIDER = "autoscene";

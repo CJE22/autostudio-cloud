@@ -10,6 +10,7 @@ import { FLAWS } from "@/lib/photo/flaws";
 import { View } from "../workspace/client";
 import { allowPhoto, reviewTest, setRule } from "./actions";
 import { ensureRules } from "@/lib/photo/qc";
+import { readinessMetrics } from "@/lib/photo/metrics";
 // @ts-expect-error plain JS module
 import { galleryConsistency } from "@/photo-engine/detect.mjs";
 
@@ -39,6 +40,9 @@ export default async function CollectionTests({ searchParams }: { searchParams: 
   const auth = (await d.query<{ value: { max: number; used: number } }>("SELECT value FROM app_settings WHERE key = 'collection_paid_authorization'"))[0]?.value ?? null;
   const jobOf = new Map(jobs.map((j) => [j.test, j]));
   await ensureRules(d);
+  const rm = await readinessMetrics(d);
+  const scenes = await d.query<{ id: string; vehicle: string; collection: string; variant: string; weather: string | null; status: string; analysis: { choice?: { flagged: string[]; excluded: { photoId: string; why: string }[]; minScore: number } }; consistency: unknown }>(
+    "SELECT id, vehicle, collection, variant, weather, status, analysis, consistency FROM scenes ORDER BY updated_at DESC");
   const rules = await d.query<{ id: string; title: string; kind: string; status: string; description: string; evidence: Record<string, string>; history: { at: string; status: string; by: string; reason?: string }[] }>(
     "SELECT id, title, kind, status, description, evidence, history FROM learned_rules ORDER BY kind, id");
   const failures = await d.query<{ id: number; created_at: string; source: string; test_id: string | null; code: string; cause: string; settings: Record<string, unknown>; corrective_action: string | null; status: string; original_name: string | null }>(
@@ -47,7 +51,8 @@ export default async function CollectionTests({ searchParams }: { searchParams: 
   for (const a of await d.query<{ photo_id: string; kind: string; result: never; override: unknown }>("SELECT photo_id, kind, result, override FROM photo_analysis WHERE photo_id = ANY($1::uuid[])", [[...new Set(TEST_PLAN.map((t) => t.photoId))]])) {
     const x = analysis.get(a.photo_id) ?? {}; if (a.kind === "suitability") { x.suitability = a.result; x.suitOverride = a.override; } else if (a.kind === "compatibility") x.compatibility = a.result; analysis.set(a.photo_id, x);
   }
-  const photoName = new Map((await d.query<{ id: string; original_name: string }>("SELECT id, original_name FROM photos WHERE id = ANY($1::uuid[])", [[...new Set(TEST_PLAN.map((t) => t.photoId))]])).map((p) => [p.id, p.original_name]));
+  const sceneIds = (await d.query<{ id: string }>("SELECT DISTINCT unnest(photo_ids)::text id FROM scenes")).map((x) => x.id);
+  const photoName = new Map((await d.query<{ id: string; original_name: string }>("SELECT id, original_name FROM photos WHERE id = ANY($1::uuid[])", [[...new Set([...TEST_PLAN.map((t) => t.photoId), ...sceneIds])]])).map((p) => [p.id, p.original_name]));
   const cond = new Map((await d.query<{ photo_id: string; place: string; place_confidence: number; light: string | null; details: { light?: { reason: string } | null } }>(
     "SELECT photo_id, place, place_confidence, light, details FROM photo_conditions WHERE photo_id = ANY($1::uuid[])", [[...new Set(TEST_PLAN.map((t) => t.photoId))]])).map((c) => [c.photo_id, c]));
   const stage = Number(sp.stage) || 0;
@@ -150,6 +155,28 @@ export default async function CollectionTests({ searchParams }: { searchParams: 
     <>
       <div className="ds-head"><div><h1>Collection tests</h1>
         <p className="sub">Free sandbox renders of the six signature collections, organised by {byVehicle ? "vehicle" : "collection"}. Nothing here is deliverable or approved automatically.</p></div></div>
+      <details className="ds-panel" style={{ marginBottom: 16 }}>
+        <summary className="ds-panel-head"><strong>Commercial readiness</strong> <span className="muted small">— {rm.reviewed} of {rm.renders} test renders reviewed by you{rm.reviewed < 30 ? " (too few for firm conclusions)" : ""}</span></summary>
+        <div className="small" style={{ padding: 16, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 10 }}>
+          <div>Acceptance rate: <b>{rm.acceptanceRate == null ? "—" : `${Math.round(rm.acceptanceRate * 100)}%`}</b> ({rm.accepted} approved)</div>
+          <div>Automatic rejections confirmed by you: <b>{rm.rejectionAccuracy == null ? "—" : `${rm.correctRejections} of ${rm.autoRejected}`}</b></div>
+          <div>False rejections: <b>{rm.falseRejections}</b></div>
+          <div>Missed defects (you rejected for an object the checks should find): <b>{rm.missedDefects}</b></div>
+          <div>Rejected by you after passing the checks: <b>{rm.rejectedByYouAfterPassing}</b></div>
+          <div>Regeneration rate: <b>{rm.regenerationRate == null ? "—" : `${Math.round(rm.regenerationRate * 100)}%`}</b> of photo/collection pairs rendered more than once</div>
+          <div>Paid credits used: <b>{rm.paidCredits}</b> (${rm.paidUsd.toFixed(2)})</div>
+          <div>Cost per approved photo: <b>{rm.costPerAccepted == null ? "—" : `$${rm.costPerAccepted.toFixed(2)}`}</b></div>
+          <div>Median review time: <b>{rm.medianReviewSeconds == null ? "—" : `${rm.medianReviewSeconds} s`}</b></div>
+        </div>
+      </details>
+      {scenes.length > 0 && <details className="ds-panel" style={{ marginBottom: 16 }} open>
+        <summary className="ds-panel-head"><strong>AutoScene</strong> <span className="muted small">— one environment per vehicle gallery</span></summary>
+        <div className="small" style={{ padding: 16, display: "grid", gap: 8 }}>{scenes.map((sc) => (
+          <div key={sc.id}><b>{sc.vehicle}</b>: {sc.status === "flagged" ? <span className="ds-note bad" style={{ display: "inline" }}>flagged — {sc.analysis.choice?.flagged.join("; ")}</span>
+            : <>{COLLECTIONS.find((c) => c.key === sc.collection)?.name} – {vname(sc.collection as CollectionKey, sc.variant)}{sc.weather ? ` (${sc.weather})` : ""} <span className="muted">(lowest match across the gallery: {sc.analysis.choice?.minScore})</span></>}
+            {(sc.analysis.choice?.excluded.length ?? 0) > 0 && <span className="muted"> · left out: {sc.analysis.choice!.excluded.map((e) => `${nice(photoName.get(e.photoId) ?? e.photoId)} (${e.why})`).join("; ")}</span>}
+          </div>))}</div>
+      </details>}
       {auth && <p className="small muted" style={{ margin: "0 0 12px" }}>Paid test credits: {Number(auth.used).toFixed(1)} of {auth.max} authorized used (from your existing Plus subscription; within the monthly limit).</p>}
       {sp.err ? <div className="ds-note bad">{sp.err}</div> : sp.msg ? <div className="ds-note ok">{sp.msg}</div> : null}
       <div className="ds-kpis three" style={{ marginBottom: 16 }}>

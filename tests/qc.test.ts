@@ -35,6 +35,9 @@ describe("suitability decision", () => {
     expect(suitabilityDecision({ ...base, vehicleScore: 0.4 }).verdict).toBe("review");
     expect(suitabilityDecision({ ...base, otherVehicles: [{ name: "car", relation: "beside it", sizeVsMain: 0.9 }] }).verdict).toBe("block");
     expect(suitabilityDecision({ vehicleFound: false }).verdict).toBe("block");
+    // class-agnostic: an unknown object (stand, easel, sign) standing inside the vehicle's outline
+    expect(suitabilityDecision({ ...base, hiddenBySalient: 0.06 }).verdict).toBe("block");
+    expect(suitabilityDecision({ ...base, hiddenBySalient: 0.03 }).verdict).toBe("review");
   });
 });
 
@@ -109,5 +112,17 @@ describe("rules and the gate", () => {
     await setRuleStatus(db, "qc.suitability_gate", "disabled", "owner", "test"); await put("block");
     expect((await preRenderGate(db, id)).send).toBe(true);   // undo: the rule no longer stops anything
     await setRuleStatus(db, "qc.suitability_gate", "enabled", "owner", "test");
+  });
+});
+
+describe("mask widening", () => {
+  it("growMask really widens and narrows (a blur and threshold in one sharp pipeline did not)", async () => {
+    // @ts-expect-error plain JS module
+    const { growMask } = await import("@/photo-engine/detect.mjs");
+    const W = 60, H = 40, m = Buffer.alloc(W * H);
+    for (let y = 15; y < 25; y++) for (let x = 20; x < 40; x++) m[y * W + x] = 255;
+    const count = (b: Buffer) => b.reduce((s: number, v: number) => s + (v > 127 ? 1 : 0), 0);
+    expect(count(await growMask(m, W, H, 3, 8))).toBeGreaterThan(count(m));
+    expect(count(await growMask(m, W, H, 3, 250))).toBeLessThan(count(m));
   });
 });

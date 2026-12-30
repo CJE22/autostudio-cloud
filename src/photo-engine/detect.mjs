@@ -14,6 +14,13 @@ export const VEHICLE_CLASSES = new Set([3, 4, 6, 8]);
 export const CLASS_NAMES = { 1: "person", 2: "bicycle", 3: "car", 4: "motorcycle", 6: "bus", 8: "truck", 15: "bench", 27: "backpack", 28: "umbrella",
   31: "handbag", 44: "bottle", 62: "chair", 63: "couch", 64: "potted plant", 67: "dining table", 72: "tv", 84: "book", 85: "clock", 86: "vase", 13: "stop sign", 10: "traffic light", 11: "fire hydrant", 14: "parking meter" };
 
+/** Widens (or, with a high level, narrows) a 0/255 mask: blur, then threshold. Done in two steps on purpose: within one
+ *  sharp pipeline the threshold is applied BEFORE the blur, which silently left masks unwidened (found 29 Dec 2026). */
+export async function growMask(buf, W, H, sigma, level = 8) {
+  const b = await sharp(Buffer.from(buf), { raw: { width: W, height: H, channels: 1 } }).blur(Math.max(0.3, sigma)).extractChannel(0).raw().toBuffer();
+  const out = Buffer.alloc(W * H); for (let i = 0; i < W * H; i++) out[i] = b[i] >= level ? 255 : 0; return out;
+}
+
 let cached = null;
 async function session(modelPath) {
   if (cached?.path === modelPath) return cached;
@@ -25,7 +32,7 @@ async function session(modelPath) {
 
 /** Runs the model on one region (x, y, w, h) of an RGB raster (W x H). Returns instances with boxes in raster pixels and
  *  a mask cropped to the box. */
-async function runRegion(modelPath, rgb, W, H, region, threshold) {
+async function runRegion(modelPath, rgb, W, H, region, threshold, flipped = false) {
   const { session: s, ort } = await session(modelPath);
   const [rx, ry, rw, rh] = region;
   const crop = await sharp(rgb, { raw: { width: W, height: H, channels: 3 } }).extract({ left: rx, top: ry, width: rw, height: rh })
@@ -47,8 +54,9 @@ async function runRegion(modelPath, rgb, W, H, region, threshold) {
     const base = q * M * M;
     for (let j = 0; j < M * M; j++) if (mk[base + j] > 0) { n++; const u = j % M, v = Math.floor(j / M); if (u < x1) x1 = u; if (u > x2) x2 = u; if (v < y1) y1 = v; if (v > y2) y2 = v; }
     if (!n) continue;
-    const box = [rx + x1 * rw / M, ry + y1 * rh / M, rx + (x2 + 1) * rw / M, ry + (y2 + 1) * rh / M];
-    const mask = { M, data: mk.slice(base, base + M * M), region };
+    let box = [rx + x1 * rw / M, ry + y1 * rh / M, rx + (x2 + 1) * rw / M, ry + (y2 + 1) * rh / M];
+    if (flipped) box = [box[0], H - box[3], box[2], H - box[1]];   // detections on the upside-down picture, mapped back
+    const mask = { M, data: mk.slice(base, base + M * M), region, flipped, H };
     res.push({ cls, score, box, mask, maskPixels: n * (rw / M) * (rh / M) });
   }
   return res;
@@ -71,7 +79,9 @@ export function tileGrid(W, H, cols, rows) {
 
 /** Detects objects in an image file. `tiles` = [cols, rows] (default 3 x 2). Returns instances in the coordinates of a
  *  working copy `width` x `height` (at most 1600 px on the long side), with each instance's mask rasterised on demand. */
-export async function detectInstances({ imagePath, modelPath, tiles = [3, 2], threshold = 0.3 }) {
+/** `augment`: also look at the picture upside down (a car mirrored in a glossy floor or wet ground appears the right
+ *  way up), in 4 x 3 tiles. */
+export async function detectInstances({ imagePath, modelPath, tiles = [3, 2], threshold = 0.3, augment = false }) {
   const t0 = Date.now();
   const img = sharp(imagePath, { failOn: "none" }).rotate();
   const meta = await img.metadata();
@@ -80,7 +90,13 @@ export async function detectInstances({ imagePath, modelPath, tiles = [3, 2], th
   const rgb = await sharp(imagePath, { failOn: "none" }).rotate().resize(W, H, { fit: "fill" }).removeAlpha().toColourspace("srgb").raw().toBuffer();
   const regions = tileGrid(W, H, tiles[0], tiles[1]);
   let all = [];
-  for (const [i, r] of regions.entries()) for (const d of await runRegion(modelPath, rgb, W, H, r, threshold)) all.push({ ...d, tile: i });
+  for (const [i, r] of regions.entries()) for (const d of await runRegion(modelPath, rgb, W, H, r, threshold)) all.push({ ...d, tile: i, pass: "plain" });
+  if (augment) {
+    // measured 29 Dec 2026 (synthetic challenge set): the upside-down pass found 2 more of 5 mirrored cars with no
+    // false alarms; a contrast-boosted pass added nothing and was dropped
+    const flip = await sharp(rgb, { raw: { width: W, height: H, channels: 3 } }).flip().raw().toBuffer();
+    for (const [i, r] of tileGrid(W, H, 4, 3).entries()) for (const d of await runRegion(modelPath, flip, W, H, r, threshold, true)) all.push({ ...d, tile: i, pass: "upside-down" });
+  }
   // merge duplicates across tiles: same class group, heavy overlap (IoU > 0.5, or one mostly inside the other)
   all.sort((a, b) => b.score - a.score);
   const kept = [];
@@ -93,17 +109,17 @@ export async function detectInstances({ imagePath, modelPath, tiles = [3, 2], th
     if (dup) { dup.seenIn = (dup.seenIn ?? 1) + 1; continue; }
     kept.push(d);
   }
-  return { W, H, w0, h0, ms: Date.now() - t0, regions: regions.length, instances: kept.map((d) => ({ cls: d.cls, name: CLASS_NAMES[d.cls] ?? `class ${d.cls}`, score: d.score, box: d.box.map((v) => Math.round(v)), tile: d.tile, seenIn: d.seenIn ?? 1, mask: d.mask, maskPixels: d.maskPixels })) };
+  return { W, H, w0, h0, ms: Date.now() - t0, regions: regions.length, instances: kept.map((d) => ({ cls: d.cls, name: CLASS_NAMES[d.cls] ?? `class ${d.cls}`, score: d.score, box: d.box.map((v) => Math.round(v)), tile: d.tile, pass: d.pass, seenIn: d.seenIn ?? 1, mask: d.mask, maskPixels: d.maskPixels })) };
 }
 
 /** Rasterises an instance mask into a W x H Uint8Array (1 = object). */
 export function rasterise(inst, W, H) {
-  const out = new Uint8Array(W * H), { M, data, region: [rx, ry, rw, rh] } = inst.mask;
+  const out = new Uint8Array(W * H), { M, data, region: [rx, ry, rw, rh], flipped } = inst.mask;
   for (let y = Math.max(0, Math.floor(ry)); y < Math.min(H, ry + rh); y++) {
     const v = Math.min(M - 1, Math.floor((y - ry) * M / rh));
     for (let x = Math.max(0, Math.floor(rx)); x < Math.min(W, rx + rw); x++) {
       const u = Math.min(M - 1, Math.floor((x - rx) * M / rw));
-      if (data[v * M + u] > 0) out[y * W + x] = 1;
+      if (data[v * M + u] > 0) out[(flipped ? H - 1 - y : y) * W + x] = 1;
     }
   }
   return out;
@@ -111,18 +127,20 @@ export function rasterise(inst, W, H) {
 
 /** Loads a vehicle mask (white = vehicle) at W x H as a Uint8Array (1 = vehicle). */
 export async function loadMask(file, W, H, { dilate = 0 } = {}) {
-  let p = sharp(file).resize(W, H, { fit: "fill" }).greyscale();
-  if (dilate > 0) p = p.blur(dilate).threshold(8); else p = p.threshold(128);
-  const d = await p.extractChannel(0).raw().toBuffer();
+  const g = await sharp(file).resize(W, H, { fit: "fill" }).greyscale().extractChannel(0).raw().toBuffer();
+  for (let i = 0; i < g.length; i++) g[i] = g[i] > 127 ? 255 : 0;
+  const d = dilate > 0 ? await growMask(g, W, H, dilate, 8) : g;
   const out = new Uint8Array(W * H); for (let i = 0; i < out.length; i++) out[i] = d[i] > 127 ? 1 : 0; return out;
 }
 
 /** Background check of a generated photo: vehicles (and people) outside the original vehicle's outline.
  *  An instance counts as "the original vehicle" when most of it lies inside the (slightly widened) outline. */
-export async function backgroundCheck({ resultPath, vehicleMaskPath, modelPath, tiles = [3, 2], threshold = 0.3, minPixels = 120 }) {
-  const det = await detectInstances({ imagePath: resultPath, modelPath, tiles, threshold });
+export async function backgroundCheck({ resultPath, vehicleMaskPath, modelPath, tiles = [3, 2], threshold = 0.3, minPixels = 120, augment = false }) {
+  const det = await detectInstances({ imagePath: resultPath, modelPath, tiles, threshold, augment });
   const { W, H } = det;
   const veh = await loadMask(vehicleMaskPath, W, H, { dilate: 6 });
+  let vx1 = W, vx2 = 0, vy1 = H, vy2 = 0;
+  for (let i = 0; i < W * H; i++) if (veh[i]) { const x = i % W, y = (i / W) | 0; if (x < vx1) vx1 = x; if (x > vx2) vx2 = x; if (y < vy1) vy1 = y; if (y > vy2) vy2 = y; }
   const found = [];
   for (const d of det.instances) {
     const isVeh = VEHICLE_CLASSES.has(d.cls), isPerson = d.cls === 1;
@@ -136,7 +154,14 @@ export async function backgroundCheck({ resultPath, vehicleMaskPath, modelPath, 
     // a large object seen only in a tile and not in the whole picture is usually a fragment (a shadow, a floor
     // reflection of the original car); large genuine extras are seen in the whole picture (measured 29 Dec 2026)
     if (d.tile !== 0 && outside / (W * H) > 0.04 && d.score < 0.5) continue;
-    found.push({ kind: isVeh ? "vehicle" : "person", name: d.name, score: +d.score.toFixed(3), box: d.box, pixels: outside, insideShare: +share.toFixed(2), tile: d.tile, seenIn: d.seenIn,
+    // the vehicle's OWN mirror image in a glossy floor (wanted in a showroom) sits right below it: not another vehicle
+    if (d.pass === "upside-down") {
+      const ov = Math.max(0, Math.min(d.box[2], vx2) - Math.max(d.box[0], vx1)) / Math.max(1, d.box[2] - d.box[0]);
+      if (ov > 0.5 && d.box[1] >= vy2 - 0.2 * (vy2 - vy1)) continue;
+    }
+    // augmented passes find more but also imagine more: their finds must be more confident unless seen twice
+    if (d.pass !== "plain" && d.score < 0.45 && (d.seenIn ?? 1) < 2) continue;
+    found.push({ kind: isVeh ? "vehicle" : "person", name: d.name, score: +d.score.toFixed(3), box: d.box, pixels: outside, insideShare: +share.toFixed(2), tile: d.tile, pass: d.pass, seenIn: d.seenIn,
       size: outside / (W * H) });
   }
   return { ms: det.ms, regions: det.regions, W, H, found, detected: det.instances.map((d) => ({ name: d.name, score: +d.score.toFixed(3), box: d.box })) };
@@ -156,7 +181,7 @@ export async function keptForeground({ originalPath, resultPath, vehicleMaskPath
   const same = new Uint8Array(W * H);
   for (let i = 0; i < W * H; i++) if (!veh[i]) { const d = Math.abs(a[i * 3] - b[i * 3]) + Math.abs(a[i * 3 + 1] - b[i * 3 + 1]) + Math.abs(a[i * 3 + 2] - b[i * 3 + 2]); if (d < 18) same[i] = 1; }
   // clean speckle (flat areas that happen to match), keep solid regions
-  const solid = await sharp(Buffer.from(same.map((v) => v * 255)), { raw: { width: W, height: H, channels: 1 } }).blur(3).threshold(200).extractChannel(0).raw().toBuffer();
+  const solid = await growMask(Buffer.from(same.map((v) => v * 255)), W, H, 3, 200);
   const seen = new Uint8Array(W * H), regions = [], st = [];
   for (let s0 = 0; s0 < W * H; s0++) {
     if (solid[s0] < 128 || seen[s0]) continue;

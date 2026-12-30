@@ -5,9 +5,11 @@
 //  - photos where the vehicle itself is not recognised confidently.
 // It never repairs anything: a clear problem stops the photo, an uncertain one goes to a person.
 import sharp from "sharp";
-import { detectInstances, rasterise, VEHICLE_CLASSES } from "./detect.mjs";
+import { detectInstances, growMask, rasterise, VEHICLE_CLASSES } from "./detect.mjs";
 import { independentOutline } from "./independent.mjs";
 
+export let HIDDEN_BLOCK = 0.05, HIDDEN_REVIEW = 0.02;
+export function setHiddenThresholds(b, r) { HIDDEN_BLOCK = b; HIDDEN_REVIEW = r; }
 /** Pure decision from the measurements (tested). */
 export function suitabilityDecision(m) {
   const reasons = [], review = [];
@@ -17,6 +19,10 @@ export function suitabilityDecision(m) {
     const t = `${o.name} in front of the vehicle, hiding ${(o.hides * 100).toFixed(1)}% of it`;
     if (o.hides >= 0.02 && o.score >= 0.45) reasons.push(t); else review.push(t);
   }
+  // class-agnostic: something the background remover would keep (salient) standing INSIDE the vehicle's outline
+  // where the vehicle is hidden (a display stand, an easel, a sign, a table, any unknown object)
+  if ((m.hiddenBySalient ?? 0) >= HIDDEN_BLOCK) reasons.push(`an object in front hides part of the vehicle (${((m.hiddenBySalient) * 100).toFixed(1)}% of it)`);
+  else if ((m.hiddenBySalient ?? 0) >= HIDDEN_REVIEW) review.push(`something may be standing in front of the vehicle (${((m.hiddenBySalient) * 100).toFixed(1)}% of it)`);
   if (m.attachedSalient >= 0.06) reasons.push(`other objects joined to the vehicle would be kept with it (${(m.attachedSalient * 100).toFixed(0)}% of the vehicle's size)`);
   else if (m.attachedSalient >= 0.025) review.push(`possible objects joined to the vehicle (${(m.attachedSalient * 100).toFixed(1)}% of its size)`);
   for (const [side, share] of Object.entries(m.cut)) {
@@ -53,7 +59,7 @@ export async function suitability({ originalPath, rfModel, isnetModel, workPrefi
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (vm[y * W + x]) { if (x < rowL[y]) rowL[y] = x; if (x > rowR[y]) rowR[y] = x; if (y < colT[x]) colT[x] = y; if (y > colB[x]) colB[x] = y; }
   const inSil = (x, y) => x >= rowL[y] && x <= rowR[y] && y >= colT[x] && y <= colB[x];
   // widened vehicle zone for "touching"
-  const near = await sharp(Buffer.from(vm.map((v) => v * 255)), { raw: { width: W, height: H, channels: 1 } }).blur(8).threshold(10).extractChannel(0).raw().toBuffer();
+  const near = await growMask(Buffer.from(vm.map((v) => v * 255)), W, H, 8, 10);
   // 1. recognised objects over or touching the vehicle (not the vehicle itself)
   const obstructions = [], otherVehicles = [];
   for (const d of det.instances) {
@@ -80,7 +86,7 @@ export async function suitability({ originalPath, rfModel, isnetModel, workPrefi
   const salPath = `${workPrefix}-isnet.png`;
   await independentOutline({ originalPath, modelPath: isnetModel, outPath: salPath, model: "isnet-general-use" });
   const sal = await sharp(salPath).resize(W, H, { fit: "fill" }).greyscale().raw().toBuffer();
-  const wide = await sharp(Buffer.from(vm.map((v) => v * 255)), { raw: { width: W, height: H, channels: 1 } }).blur(14).threshold(10).extractChannel(0).raw().toBuffer();
+  const wide = await growMask(Buffer.from(vm.map((v) => v * 255)), W, H, 14, 10);
   // connected components of salient pixels outside the widened vehicle, keep those touching the widened vehicle edge
   const outside = new Uint8Array(W * H); for (let i = 0; i < outside.length; i++) outside[i] = sal[i] > 127 && wide[i] <= 127 ? 1 : 0;
   const lab = new Int32Array(W * H); let attached = 0, next = 1;
@@ -94,6 +100,11 @@ export async function suitability({ originalPath, rfModel, isnetModel, workPrefi
     if (touches && size > 0.002 * vn) attached += size;
     next++;
   }
+  // 2b. salient pixels inside the vehicle's filled outline that are not the vehicle (the vehicle outline widened by
+  // a few pixels first, because the model's outline is coarse)
+  const vmWide = await growMask(Buffer.from(vm.map((v) => v * 255)), W, H, 3, 40);
+  let hidden = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (sal[i] > 127 && vmWide[i] <= 127 && inSil(x, y)) hidden++; }
   // 3. frame edges: share of the vehicle's side touched by its outline
   // the model's outline is coarse (about 15 px steps at 1600 px), so "touching" means reaching a band at the edge
   const band = Math.max(3, Math.round(0.012 * Math.max(W, H)));
@@ -101,7 +112,7 @@ export async function suitability({ originalPath, rfModel, isnetModel, workPrefi
   for (let y = 0; y < H; y++) { let l = 0, r = 0; for (let k = 0; k < band; k++) { l |= vm[y * W + k]; r |= vm[y * W + W - 1 - k]; } left += l; right += r; }
   for (let x = 0; x < W; x++) { let t = 0, b = 0; for (let k = 0; k < band; k++) { t |= vm[k * W + x]; b |= vm[(H - 1 - k) * W + x]; } top += t; bottom += b; }
   const measures = { vehicleFound: true, vehicleScore: +main.score.toFixed(3), vehicleShare: +(vn / (W * H)).toFixed(3), vehicleBox: [bx1, by1, bx2, by2],
-    obstructions, attachedSalient: +(attached / vn).toFixed(4), otherVehicles,
+    obstructions, attachedSalient: +(attached / vn).toFixed(4), hiddenBySalient: +(hidden / vn).toFixed(4), otherVehicles,
     cut: { left: +(left / vh).toFixed(3), right: +(right / vh).toFixed(3), top: +(top / vw).toFixed(3), bottom: +(bottom / vw).toFixed(3) } };
   return { ms: Date.now() - t0, decision: suitabilityDecision(measures), measures, W, H };
 }

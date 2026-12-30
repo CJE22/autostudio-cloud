@@ -93,6 +93,50 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const r = await analyseGallery(db, vehicle, photoIds);
     return { scene: r.id, choice: { collection: r.choice.collection, variant: r.choice.variant, weather: r.choice.weather, flagged: r.choice.flagged } };
   },
+  /** AutoScene gallery run on the FREE sandbox (watermarked): the hero photo first, then the other angles with the
+   *  locked scene prompt and seed, optionally guided by the hero's result; then the gallery consistency check. */
+  "scene.run_gallery": async ({ db, job }) => {
+    const pl = job.payload as { sceneId: string; expPrefix: string; guidance?: { scale: number } | null };
+    const sc = (await db.query<{ photo_ids: string[]; analysis: { choice?: { usable: string[] } }; status: string }>("SELECT photo_ids, analysis, status FROM scenes WHERE id = $1", [pl.sceneId]))[0];
+    if (!sc) throw new PermanentPhotoError("Scene not found.");
+    if (sc.status === "flagged") throw new PermanentPhotoError("This gallery was flagged by AutoScene (no compatible environment, or a person must decide): nothing was sent.");
+    const usable = sc.analysis.choice?.usable ?? [];
+    if (!usable.length) throw new PermanentPhotoError("No usable photo in this gallery: nothing was sent.");
+    const hero = usable[0];
+    const heroExp = `${pl.expPrefix}-hero`;
+    await enqueue(db, "photo.scene_render", { sceneId: pl.sceneId, photoId: hero, expId: heroExp, guidance: null }, { key: `scene_render:${heroExp}:${hero}`, maxAttempts: 2, priority: 8 });
+    // the others wait for the hero when guidance is used (scene.finish_gallery re-checks and queues them)
+    await enqueue(db, "scene.finish_gallery", { ...pl, hero, heroExp, others: usable.slice(1) }, { key: `scene_finish:${pl.expPrefix}`, maxAttempts: 30, priority: 7 });
+    return { hero, others: usable.length - 1 };
+  },
+  "scene.finish_gallery": async ({ db, job }) => {
+    const pl = job.payload as { sceneId: string; expPrefix: string; guidance?: { scale: number } | null; hero: string; heroExp: string; others: string[] };
+    const hv = (await db.query<{ id: string }>("SELECT id FROM photo_versions WHERE photo_id = $1 AND provider = 'autoscene' AND params->>'expId' = $2", [pl.hero, pl.heroExp]))[0];
+    if (!hv) {
+      const hj = (await db.query<{ status: string }>("SELECT status FROM jobs WHERE kind = 'photo.scene_render' AND payload->>'expId' = $1 ORDER BY id DESC LIMIT 1", [pl.heroExp]))[0];
+      if (hj?.status === "failed" || hj?.status === "cancelled") throw new PermanentPhotoError("The hero photo could not be rendered: the gallery stops here.");
+      throw new Error("waiting for the hero photo");   // retried later (attempts are many and cheap: no call is made here)
+    }
+    let n = 0;
+    for (const p of pl.others) {
+      const exp = `${pl.expPrefix}-${pl.guidance ? "guided" : "prompt"}`;
+      const q = await enqueue(db, "photo.scene_render", { sceneId: pl.sceneId, photoId: p, expId: exp, guidance: pl.guidance ? { versionId: hv.id, scale: pl.guidance.scale, includeCar: false } : null },
+        { key: `scene_render:${exp}:${p}`, maxAttempts: 2, priority: 8 });
+      if (q.created) n++;
+    }
+    await enqueue(db, "scene.check_gallery", { sceneId: pl.sceneId, expPrefix: pl.expPrefix, photos: [pl.hero, ...pl.others] }, { key: `scene_check:${pl.expPrefix}`, maxAttempts: 40, priority: 6 });
+    return { queued: n };
+  },
+  /** Gallery consistency after all renders: flags (or, when far apart, rejects) photos that do not look like the same place. */
+  "scene.check_gallery": async ({ db, job }) => {
+    const pl = job.payload as { sceneId: string; expPrefix: string; photos: string[] };
+    const vs = await db.query<{ id: string; photo_id: string; checks: { qc?: { stats?: unknown } } }>(
+      "SELECT id, photo_id, checks FROM photo_versions WHERE provider = 'autoscene' AND params->>'sceneId' = $1 AND params->>'expId' LIKE $2", [pl.sceneId, `${pl.expPrefix}-%`]);
+    const pending = await db.query<{ n: number }>("SELECT count(*)::int n FROM jobs WHERE kind = 'photo.scene_render' AND payload->>'sceneId' = $1 AND payload->>'expId' LIKE $2 AND status IN ('queued', 'running')", [pl.sceneId, `${pl.expPrefix}-%`]);
+    if (Number(pending[0]?.n ?? 0) > 0) throw new Error("waiting for the gallery's renders");
+    const { checkGallery } = await import("@/lib/photo/autoscene");
+    return checkGallery(db, pl.sceneId, vs);
+  },
   /** AutoScene consistency experiment on the FREE sandbox only (watermarked, never deliverable): the locked scene
    *  prompt and seed, optionally guided by the hero photo's result. */
   "photo.scene_render": async ({ db, job, fetch: f }) => {

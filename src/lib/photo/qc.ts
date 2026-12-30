@@ -16,7 +16,7 @@ export type Rule = { id: string; title: string; kind: string; scope: "tests" | "
 /** Rules learned so far (29 Dec 2026). Inserted once; afterwards their status is yours to change (and undo). */
 export const SEED_RULES: Rule[] = [
   { id: "qc.background_vehicles", title: "Check generated backgrounds for vehicles and people", kind: "check", scope: "tests", status: "enabled",
-    description: "After each render, RF-DETR looks for vehicles and people outside the original vehicle's outline (whole picture plus 4 x 3 enlarged tiles). A find marks the result 'automatically rejected'. A clean result is NOT approved: you still judge it.",
+    description: "After each render, RF-DETR looks for vehicles and people outside the original vehicle's outline (whole picture, 6 x 4 enlarged tiles, and the picture upside down for mirror images in glossy floors). A find marks the result 'automatically rejected'. A clean result is NOT approved: you still judge it.",
     evidence: { stage1_real: "found the extra cars in 4 of 4 results that had clearly visible ones (dealership x2, landscape x2) and the faint ghost car only at low confidence", synthetic: "34 of 44 inserted cars found; misses: tiny cars (3% of the width: 2 of 5), distant blurred cars (2 of 5), mirror-image floor reflections (2 of 5)", false_alarms: "0 in 39 clean photos" } },
   { id: "qc.suitability_gate", title: "Check originals before any credit is used", kind: "check", scope: "tests", status: "enabled",
     description: "Objects in front of the vehicle, a vehicle cut off by the frame, or another vehicle beside it stop the photo before Photoroom is called. Uncertain cases wait for you; nothing is reconstructed.",
@@ -41,10 +41,16 @@ export const SEED_RULES: Rule[] = [
     evidence: { test: "Stage 2" } },
 ];
 
+/** Inserts new rules once. For existing rules, new measurements replace the description and evidence (noted in the
+ *  history) but the STATUS stays whatever you set: a rule you disabled stays disabled. */
 export async function ensureRules(db: Db) {
-  for (const r of SEED_RULES)
-    await db.query(`INSERT INTO learned_rules (id, title, kind, scope, status, description, evidence, history) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING`,
+  for (const r of SEED_RULES) {
+    const ins = await db.query(`INSERT INTO learned_rules (id, title, kind, scope, status, description, evidence, history) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING RETURNING id`,
       [r.id, r.title, r.kind, r.scope, r.status, r.description, JSON.stringify(r.evidence), JSON.stringify([{ at: new Date().toISOString(), status: r.status, by: "initial" }])]);
+    if (!ins.length) await db.query(`UPDATE learned_rules SET title = $2, description = $3, evidence = $4, updated_at = now(),
+        history = history || jsonb_build_array(jsonb_build_object('at', now(), 'status', status, 'by', 'new measurements', 'reason', 'evidence updated'))
+      WHERE id = $1 AND (description <> $3 OR evidence <> $4::jsonb)`, [r.id, r.title, r.description, JSON.stringify(r.evidence)]);
+  }
 }
 export async function ruleEnabled(db: Db, id: string): Promise<boolean> {
   await ensureRules(db);
@@ -100,7 +106,7 @@ export async function analyseCompatibility(db: Db, photoId: string) {
   // @ts-expect-error plain JS module
   const { recommend } = await import("@/photo-engine/compatibility.mjs");
   const rec = place ? recommend(m, place, COLLECTIONS) : { ranked: [], best: null, needsPerson: true, note: "indoor/outdoor not measured yet" };
-  const result = { measures: m, place, ranked: rec.ranked.map((x: { collection: string; variant: string; score: number; against: string[]; weather: string | null }) => ({ collection: x.collection, variant: x.variant, score: x.score, against: x.against, weather: x.weather })), recommendation: { best: rec.best, top: rec.ranked.slice(0, 4), avoid: rec.ranked.filter((x: { score: number }) => x.score <= -2).slice(0, 6), needsPerson: rec.needsPerson, note: rec.note } };
+  const result = { measures: m, place, ranked: rec.ranked.map((x: { collection: string; variant: string; score: number; against: string[]; weather: string | null }) => ({ collection: x.collection, variant: x.variant, score: x.score, against: x.against, weather: x.weather })), recommendation: { best: rec.best, top: rec.ranked.slice(0, 4), avoid: rec.ranked.filter((x: { score: number }) => x.score <= -2).slice(0, 6), needsPerson: rec.needsPerson, noCompatible: rec.noCompatible ?? false, note: rec.note } };
   await db.query(`INSERT INTO photo_analysis (photo_id, kind, result) VALUES ($1, 'compatibility', $2) ON CONFLICT (photo_id, kind) DO UPDATE SET result = EXCLUDED.result, measured_at = now()`, [photoId, JSON.stringify(result)]);
   return result;
 }
@@ -129,7 +135,7 @@ export async function postRenderChecks(db: Db, versionId: string): Promise<PostC
   const mask = await vehicleMask(db, v.photo_id);
   const t0 = Date.now();
   const bgOn = await ruleEnabled(db, "qc.background_vehicles"), keptOn = await ruleEnabled(db, "qc.kept_foreground");
-  const bg = bgOn ? await engineCall<{ found: PostChecks["found"] }>("backgroundCheck", { resultPath: file, vehicleMaskPath: mask, modelPath: rf, tiles: [4, 3], threshold: 0.3 }) : { found: [] };
+  const bg = bgOn ? await engineCall<{ found: PostChecks["found"] }>("backgroundCheck", { resultPath: file, vehicleMaskPath: mask, modelPath: rf, tiles: [6, 4], threshold: 0.3, augment: true }) : { found: [] };
   const kept = keptOn ? await engineCall<PostChecks["kept"]>("keptForeground", { originalPath: abs(orig.original_path), resultPath: file, vehicleMaskPath: mask }) : { keptShare: 0, regions: [] };
   const stats = await engineCall("backgroundStats", { resultPath: file, vehicleMaskPath: mask });
   const reasons: string[] = [];

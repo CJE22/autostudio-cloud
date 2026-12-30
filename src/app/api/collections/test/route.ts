@@ -37,6 +37,27 @@ export async function POST(req: Request) {
     const r = await enqueue(d, "scene.analyse", { vehicle: String(b.vehicle), photoIds: b.photoIds.map(String) }, { key: `scene_analyse:${b.vehicle}:${Date.now()}`, maxAttempts: 1, priority: 7 });
     return NextResponse.json({ queued: r.created ? 1 : 0 });
   }
+  if (b.action === "stage3-analyse") {
+    // AutoScene analysis of every proposed Stage 3 gallery (local only, $0; renders nothing)
+    const d = await db();
+    const { STAGE3 } = await import("@/lib/photo/stage3");
+    let n = 0;
+    for (const g of STAGE3) {
+      for (const p of [...g.photos, ...g.gate]) await enqueue(d, "siglip.scene", { photoId: p.id }, { key: `scene:${p.id}`, maxAttempts: 2, priority: 7 });
+      if ((await enqueue(d, "scene.analyse", { vehicle: g.vehicle, photoIds: g.photos.map((p) => p.id) }, { key: `scene_analyse:${g.vehicle}:${Date.now()}`, maxAttempts: 2, priority: 6, runAfter: new Date(Date.now() + 120_000) })).created) n++;
+      for (const p of g.gate) await enqueue(d, "photo.qc_analyse", { photoId: p.id }, { key: `qc_analyse:${p.id}:${Date.now()}`, maxAttempts: 1, priority: 6 });
+    }
+    return NextResponse.json({ galleries: n });
+  }
+  if (b.action === "scene-run") {
+    // run one AutoScene gallery on the FREE sandbox (watermarked): hero first, then the other angles
+    if (b.confirm !== "free-sandbox-only") return NextResponse.json({ error: "confirmation missing" }, { status: 400 });
+    const d = await db();
+    const q = await enqueue(d, "scene.run_gallery", { sceneId: String(b.sceneId), expPrefix: String(b.expPrefix), guidance: b.guidance ? { scale: Number(b.guidance.scale) } : null },
+      { key: `scene_run:${b.expPrefix}`, maxAttempts: 1, priority: 8 });
+    await d.query("INSERT INTO audit_log (actor, action, target, details) VALUES ('owner', 'scene.run_queued', $1, $2)", [String(b.sceneId), JSON.stringify({ expPrefix: b.expPrefix, guidance: b.guidance ?? null, sandbox: true })]);
+    return NextResponse.json({ queued: q.created ? 1 : 0 });
+  }
   if (b.action === "scene-experiment") {
     // AutoScene consistency experiment: FREE sandbox only (watermarked). Each run is queued once.
     if (b.confirm !== "free-sandbox-only") return NextResponse.json({ error: "confirmation missing" }, { status: 400 });

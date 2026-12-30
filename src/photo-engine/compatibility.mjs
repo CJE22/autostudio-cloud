@@ -12,7 +12,9 @@ export async function measureCompatibility({ originalPath, vehicleMaskPath }) {
   const { data, info } = await sharp(originalPath, { failOn: "none" }).rotate().resize(1200, 1200, { fit: "inside" }).removeAlpha().toColourspace("srgb").raw().toBuffer({ resolveWithObject: true });
   const W = info.width, H = info.height;
   const mk = await sharp(vehicleMaskPath).resize(W, H, { fit: "fill" }).greyscale().extractChannel(0).raw().toBuffer();
-  const body = await sharp(mk, { raw: { width: W, height: H, channels: 1 } }).blur(4).threshold(250).extractChannel(0).raw().toBuffer();   // eroded
+  const { growMask } = await import("./detect.mjs");
+  for (let i = 0; i < mk.length; i++) mk[i] = mk[i] > 127 ? 255 : 0;
+  const body = await growMask(mk, W, H, 4, 250);   // eroded (narrowed) outline: the body without its edges
   let x1 = W, y1 = H, x2 = 0, y2 = 0, vn = 0;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (mk[y * W + x] > 127) { vn++; if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y; }
   if (!vn) return { ok: false, reason: "no vehicle outline" };
@@ -58,7 +60,9 @@ export async function measureCompatibility({ originalPath, vehicleMaskPath }) {
   }
   const density = points / Math.max(1, upN / 1e4), clipPct = 100 * clipN / Math.max(1, upN);
   const highlights = { points, lines, density: +density.toFixed(2), clippedPct: +clipPct.toFixed(2),
-    pattern: clipPct > 10 ? "unreadable (very bright paint)" : lines >= 3 && density < 4 ? "long light lines (tubes, panels or windows)" : density >= 2 ? "many small point lights" : lines >= 3 ? "long light lines (tubes, panels or windows)" : clipPct < 0.3 && density < 1 ? "soft, diffuse light" : "mixed" };
+    // thresholds set 29 Dec 2026 on 30 hand-labelled indoor photos (17 right, 7 wrong, 6 undecided; tuning data, not validated)
+    pattern: clipPct > 10 ? "unreadable (very bright paint)" : lines >= 4 ? "long light lines (tubes, panels or windows)" : density >= 2.5 ? "many small point lights"
+      : density < 2 && clipPct < 1.5 && lines <= 2 ? "soft, diffuse light" : "mixed" };
   // ground shadow beside / under the vehicle: darkness left vs right of the vehicle at its base -> light direction
   const lum = (i) => 0.299 * data[i * 3] + 0.587 * data[i * 3 + 1] + 0.114 * data[i * 3 + 2];
   const band = (xa, xb) => { const v = []; for (let y = Math.min(H - 1, y2 - Math.round(0.03 * vh)); y < Math.min(H, y2 + Math.round(0.08 * vh)); y++) for (let x = Math.max(0, xa); x < Math.min(W, xb); x++) { const i = y * W + x; if (mk[i] <= 127) v.push(lum(i)); } v.sort((a, b) => a - b); return v.length > 50 ? v[Math.floor(v.length / 2)] : null; };
@@ -125,5 +129,7 @@ export function recommend(m, place, collections) {
   out.sort((a, b) => b.score - a.score);
   const best = out[0];
   const certain = best && best.score >= 3 && !best.against.length && (out[1]?.score ?? -99) <= best.score;
-  return { ranked: out, best, needsPerson: !certain, note: "Recommendations never change the vehicle or its reflections; an incompatible photo gets another environment or goes to a person." };
+  // nothing suits this photo well enough: flag it rather than produce an unrealistic result
+  const noCompatible = !best || best.score < 1;
+  return { ranked: out, best, needsPerson: !certain || noCompatible, noCompatible, note: "Recommendations never change the vehicle or its reflections; an incompatible photo gets another environment or goes to a person." };
 }
