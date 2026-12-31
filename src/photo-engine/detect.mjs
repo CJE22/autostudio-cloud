@@ -230,7 +230,9 @@ export async function keptForeground({ originalPath, resultPath, vehicleMaskPath
  *  Chance matches (a plain dark wall that happens to look like the dark original) have no detail and no cut edge.
  *  Tuned on Stage 3a + Phase 3b (92 results: the Mazda 6 stand, a sign board fused to a Hilux, the SUV roof behind a
  *  Camry, the pickup beside a Musso were found, no clean result was); tested on results never used for tuning. */
-export const KEPT_OBJECT = { minShare: 0.004, minDetail: 0.05, minCutEdge: 0.5, maxShadow: 0.6 };
+// bigShare/bigDetail (added 31 Dec 2026 after the first independent check): a LARGE area of original detail is an object
+// even where its outline blends into the new floor (Stage 1 Gray Studio: a table with brochures, cut edge 0.44)
+export const KEPT_OBJECT = { minShare: 0.004, minDetail: 0.05, minCutEdge: 0.5, maxShadow: 0.6, bigShare: 0.05, bigDetail: 0.1 };
 export async function keptObjects({ originalPath, resultPath, vehicleMaskPath }) {
   const meta = await sharp(resultPath).metadata();
   const k = Math.min(1, 1200 / Math.max(meta.width, meta.height)), W = Math.round(meta.width * k), H = Math.round(meta.height * k);
@@ -273,7 +275,7 @@ export async function keptObjects({ originalPath, resultPath, vehicleMaskPath })
   }
   regions.sort((p, q) => q.share - p.share);
   const c = KEPT_OBJECT;
-  const objects = regions.filter((r) => r.touchesVehicle && r.shadow < c.maxShadow && r.share >= c.minShare && r.detail >= c.minDetail && r.cutEdge >= c.minCutEdge);
+  const objects = regions.filter((r) => r.touchesVehicle && r.shadow < c.maxShadow && r.share >= c.minShare && r.detail >= c.minDetail && (r.cutEdge >= c.minCutEdge || (r.share >= c.bigShare && r.detail >= c.bigDetail)));
   return { regions: regions.slice(0, 8), objects };
 }
 
