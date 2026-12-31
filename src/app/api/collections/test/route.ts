@@ -29,7 +29,7 @@ export async function GET(req: Request) {
   // account counter (the account check is free and is not an image call)
   let spend: unknown = undefined;
   if (new URL(req.url).searchParams.get("spend") === "1") {
-    const rows = await d.query(`SELECT to_char(created_at AT TIME ZONE 'America/New_York', 'YYYY-MM-DD') day, operation, ok, state, count(*)::int n, COALESCE(sum(units), 0)::float units, COALESCE(sum(cost_usd), 0)::float usd
+    const rows = await d.query(`SELECT to_char(created_at AT TIME ZONE 'America/New_York', 'YYYY-MM-DD') AS d, operation, ok, state, count(*)::int n, COALESCE(sum(units), 0)::float units, COALESCE(sum(cost_usd), 0)::float usd
       FROM usage_events WHERE provider = 'photoroom' AND NOT sandbox AND created_at >= date_trunc('month', now()) GROUP BY 1, 2, 3, 4 ORDER BY 1, 2`);
     let account: unknown = null;
     try { const { getAccount } = await import("@/lib/providers/photoroom-live"); const a = await getAccount(fetch, "production"); account = { available: a.available, subscription: (a as { subscription?: number | null }).subscription ?? null, raw: (a as { raw?: unknown }).raw ?? null }; } catch (e) { account = { error: e instanceof Error ? e.message : String(e) }; }
