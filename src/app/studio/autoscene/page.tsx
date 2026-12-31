@@ -93,7 +93,8 @@ export default async function AutoScenePage({ searchParams }: { searchParams: Pr
                 </div>
               </form>
               {groups.map((g) => {
-                const gv = vs.filter((v) => v.params.expId.startsWith(g + "-"));
+                const gv = vs.filter((v) => v.params.expId === g || v.params.expId.startsWith(g + "-"));
+                if (!gv.length) return null;
                 const paid = gv.some((v) => !v.sandbox);
                 return (<details key={g} open={paid}>
                   <summary className="small"><b>{paid ? "Full resolution (paid)" : "Sandbox test (watermarked)"}</b> · {envName(gv[0].params.collection, gv[0].params.variant)}{gv.some((v) => v.params.guidance) ? " · hero guidance" : ""} · {gv.length} photos <span className="muted">({g})</span></summary>
