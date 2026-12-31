@@ -25,12 +25,23 @@ export async function GET(req: Request) {
   const paid = (await d.query<{ value: unknown }>("SELECT value FROM app_settings WHERE key = 'collection_paid_authorization'"))[0]?.value ?? null;
   const scenes = await d.query("SELECT id, vehicle, collection, variant, weather, status, analysis, consistency, prompt FROM scenes ORDER BY updated_at DESC");
   const sceneVersions = await d.query("SELECT id, photo_id, path, params->>'expId' exp, (params->>'ms')::int ms, checks->'preservation' preservation, checks->'qc'->'reasons' qc, checks->>'autoVerdict' auto, (checks->'qc'->>'ms')::int qc_ms, sandbox, (params->>'credits')::numeric credits, created_at FROM photo_versions WHERE provider = 'autoscene' ORDER BY created_at");
+  // spending reconciliation (31 Dec 2026): the app's records of paid Photoroom use this month, and Photoroom's own
+  // account counter (the account check is free and is not an image call)
+  let spend: unknown = undefined;
+  if (new URL(req.url).searchParams.get("spend") === "1") {
+    const rows = await d.query(`SELECT to_char(created_at AT TIME ZONE 'America/New_York', 'YYYY-MM-DD') day, operation, ok, state, count(*)::int n, COALESCE(sum(units), 0)::float units, COALESCE(sum(cost_usd), 0)::float usd
+      FROM usage_events WHERE provider = 'photoroom' AND NOT sandbox AND created_at >= date_trunc('month', now()) GROUP BY 1, 2, 3, 4 ORDER BY 1, 2`);
+    let account: unknown = null;
+    try { const { getAccount } = await import("@/lib/providers/photoroom-live"); const a = await getAccount(fetch, "production"); account = { available: a.available, subscription: (a as { subscription?: number | null }).subscription ?? null, raw: (a as { raw?: unknown }).raw ?? null }; } catch (e) { account = { error: e instanceof Error ? e.message : String(e) }; }
+    const plan = (await d.query<{ value: unknown }>("SELECT value FROM app_settings WHERE key = 'photoroom_production'"))[0]?.value ?? null;
+    spend = { rows, account, plan };
+  }
   const conditions = await d.query("SELECT photo_id, place, place_confidence, light, measured_at FROM photo_conditions");
   const jobTimes = await d.query(`SELECT kind, payload->>'expId' exp, payload->>'photoId' "photoId", status, started_at, finished_at, created_at FROM jobs WHERE kind IN ('photo.scene_render', 'photo.scene_render_paid', 'photo.scene_qc') ORDER BY id`);
   const rc = (await d.query<{ value: { n: number; by?: string; reason?: string; at?: string } }>("SELECT value FROM app_settings WHERE key = 'render_concurrency'"))[0]?.value ?? null;
   const renderConcurrency = rc?.n ?? 0;
   const perf = b_perf ? (await d.query<{ value: unknown }>("SELECT value FROM app_settings WHERE key = 'perf_samples'"))[0]?.value ?? [] : undefined;
-  return NextResponse.json({ planned: TEST_PLAN.length, jobs, versions, paid, scenes, sceneVersions, jobTimes, renderConcurrency, renderSetting: rc, perf, conditions, twoVehicleGuard: { photo: MUST_FLAG.photo, stoppedBecause: await vehicleGuard(d, MUST_FLAG.photoId) } });
+  return NextResponse.json({ planned: TEST_PLAN.length, jobs, versions, paid, scenes, sceneVersions, jobTimes, renderConcurrency, renderSetting: rc, perf, spend, conditions, twoVehicleGuard: { photo: MUST_FLAG.photo, stoppedBecause: await vehicleGuard(d, MUST_FLAG.photoId) } });
 }
 
 export async function POST(req: Request) {
