@@ -24,9 +24,10 @@ export async function GET(req: Request) {
   const paid = (await d.query<{ value: unknown }>("SELECT value FROM app_settings WHERE key = 'collection_paid_authorization'"))[0]?.value ?? null;
   const scenes = await d.query("SELECT id, vehicle, collection, variant, weather, status, analysis, consistency, prompt FROM scenes ORDER BY updated_at DESC");
   const sceneVersions = await d.query("SELECT id, photo_id, path, params->>'expId' exp, (params->>'ms')::int ms, checks->'preservation' preservation, checks->'qc'->'reasons' qc, checks->>'autoVerdict' auto, (checks->'qc'->>'ms')::int qc_ms, sandbox, (params->>'credits')::numeric credits, created_at FROM photo_versions WHERE provider = 'autoscene' ORDER BY created_at");
+  const conditions = await d.query("SELECT photo_id, place, place_confidence, light, measured_at FROM photo_conditions");
   const jobTimes = await d.query(`SELECT kind, payload->>'expId' exp, payload->>'photoId' "photoId", status, started_at, finished_at, created_at FROM jobs WHERE kind IN ('photo.scene_render', 'photo.scene_render_paid', 'photo.scene_qc') ORDER BY id`);
   const renderConcurrency = (await d.query<{ value: { n: number } }>("SELECT value FROM app_settings WHERE key = 'render_concurrency'"))[0]?.value?.n ?? 0;
-  return NextResponse.json({ planned: TEST_PLAN.length, jobs, versions, paid, scenes, sceneVersions, jobTimes, renderConcurrency, twoVehicleGuard: { photo: MUST_FLAG.photo, stoppedBecause: await vehicleGuard(d, MUST_FLAG.photoId) } });
+  return NextResponse.json({ planned: TEST_PLAN.length, jobs, versions, paid, scenes, sceneVersions, jobTimes, renderConcurrency, conditions, twoVehicleGuard: { photo: MUST_FLAG.photo, stoppedBecause: await vehicleGuard(d, MUST_FLAG.photoId) } });
 }
 
 export async function POST(req: Request) {
@@ -45,7 +46,7 @@ export async function POST(req: Request) {
     const { STAGE3 } = await import("@/lib/photo/stage3");
     let n = 0;
     for (const g of STAGE3) {
-      for (const p of [...g.photos, ...g.gate]) await enqueue(d, "siglip.scene", { photoId: p.id }, { key: `scene:${p.id}`, maxAttempts: 2, priority: 7 });
+      for (const p of [...g.photos, ...g.gate]) await enqueue(d, "siglip.scene", { photoId: p.id }, { key: b.fresh ? `scene:${p.id}:${Date.now()}` : `scene:${p.id}`, maxAttempts: 2, priority: 7 });
       if ((await enqueue(d, "scene.analyse", { vehicle: g.vehicle, photoIds: g.photos.map((p) => p.id) }, { key: `scene_analyse:${g.vehicle}:${Date.now()}`, maxAttempts: 2, priority: 6, runAfter: new Date(Date.now() + 120_000) })).created) n++;
       for (const p of g.gate) await enqueue(d, "photo.qc_analyse", { photoId: p.id }, { key: `qc_analyse:${p.id}:${Date.now()}`, maxAttempts: 1, priority: 6 });
     }
@@ -189,7 +190,7 @@ export async function POST(req: Request) {
     const d = await db();
     const ids = [...new Set(TEST_PLAN.map((t) => t.photoId))];
     let n = 0;
-    for (const id of ids) if ((await enqueue(d, "siglip.scene", { photoId: id }, { key: `scene:${id}`, maxAttempts: 2, priority: 6 })).created) n++;
+    for (const id of ids) if ((await enqueue(d, "siglip.scene", { photoId: id }, { key: b.fresh ? `scene:${id}:${Date.now()}` : `scene:${id}`, maxAttempts: 2, priority: 6 })).created) n++;
     return NextResponse.json({ photos: ids.length, queued: n });
   }
   if (b.mode === "paid") {
