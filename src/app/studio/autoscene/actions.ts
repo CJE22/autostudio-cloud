@@ -64,3 +64,46 @@ export async function releaseGallery(form: FormData) {
   } catch (e) { unstable_rethrow(e); redirect(back(e instanceof Error ? e.message : String(e), true, sceneId)); }
   redirect(back("The other angles are queued.", false, sceneId));
 }
+
+/** Free watermarked preview of a dealership's confirmed gallery (never delivered). */
+export async function previewGallery(form: FormData) {
+  const sceneId = String(form.get("scene") ?? "");
+  let msg = "";
+  try {
+    const { db } = await import("@/lib/db"); const { previewDemo } = await import("@/lib/demos");
+    const r = await previewDemo(await db(), { sceneId, by: "owner" });
+    msg = `Free preview of ${r.photos} photos for ${r.dealer} queued (watermarked, never delivered).`;
+  } catch (e) { unstable_rethrow(e); redirect(back(e instanceof Error ? e.message : String(e), true, sceneId)); }
+  redirect(back(msg, false, sceneId));
+}
+
+/** Paid demonstration within the standing allowance (10 dealerships, 6 credits each, 60 in total, from 1 Jan 2027). */
+export async function runDemonstration(form: FormData) {
+  const sceneId = String(form.get("scene") ?? "");
+  let msg = "";
+  try {
+    if (form.get("checked") !== "yes") throw new Error("Tick that you checked the free preview (or chose to skip it) first.");
+    const { db } = await import("@/lib/db"); const { startDemo } = await import("@/lib/demos");
+    const r = await startDemo(await db(), { sceneId, by: "owner" });
+    msg = `Paid demonstration for ${r.dealer} queued: ${r.photos} photos, ${r.creditsLeft} demonstration credits left for them afterwards.`;
+  } catch (e) { unstable_rethrow(e); redirect(back(e instanceof Error ? e.message : String(e), true, sceneId)); }
+  redirect(back(msg, false, sceneId));
+}
+
+export async function approveDemonstration(form: FormData) {
+  const id = String(form.get("dealer") ?? "");
+  try {
+    const { db } = await import("@/lib/db"); const { approveDemo } = await import("@/lib/demos");
+    await approveDemo(await db(), id, String(form.get("note") ?? ""));
+  } catch (e) { unstable_rethrow(e); redirect(back(e instanceof Error ? e.message : String(e), true, "demos")); }
+  redirect(back("Demonstration approved: you can send the approved photos to the dealership yourself.", false, "demos"));
+}
+
+export async function saveDemonstrationFollowUp(form: FormData) {
+  const id = String(form.get("dealer") ?? "");
+  try {
+    const { db } = await import("@/lib/db"); const { saveDemoFollowUp } = await import("@/lib/demos");
+    await saveDemoFollowUp(await db(), id, String(form.get("feedback") ?? ""), String(form.get("outcome") ?? ""));
+  } catch (e) { unstable_rethrow(e); redirect(back(e instanceof Error ? e.message : String(e), true, "demos")); }
+  redirect(back("Saved.", false, "demos"));
+}

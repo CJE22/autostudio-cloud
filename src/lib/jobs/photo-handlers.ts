@@ -96,7 +96,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   /** AutoScene gallery run on the FREE sandbox (watermarked): the hero photo first, then the other angles with the
    *  locked scene prompt and seed, optionally guided by the hero's result; then the gallery consistency check. */
   "scene.run_gallery": async ({ db, job }) => {
-    const pl = job.payload as { sceneId: string; expPrefix: string; guidance?: { scale: number } | null; testOverride?: boolean; paid?: boolean; stage?: string };
+    const pl = job.payload as { sceneId: string; expPrefix: string; guidance?: { scale: number } | null; testOverride?: boolean; paid?: boolean; stage?: string; auth?: string };
     const sc = (await db.query<{ photo_ids: string[]; collection: string; analysis: { choice?: { usable: string[] }; testOverride?: { photos: string[] }; confirmation?: { photos: string[] } }; status: string }>("SELECT photo_ids, collection, analysis, status FROM scenes WHERE id = $1", [pl.sceneId]))[0];
     if (!sc) throw new PermanentPhotoError("Scene not found.");
     // nothing renders until a person has confirmed the gallery's environment (one click on the AutoScene page)
@@ -110,13 +110,13 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const hero = usable[0];
     const heroExp = `${pl.expPrefix}-hero`;
     const kind = pl.paid ? "photo.scene_render_paid" : "photo.scene_render";
-    await enqueue(db, kind, { sceneId: pl.sceneId, photoId: hero, expId: heroExp, guidance: null, testOverride: !!pl.testOverride, stage: pl.stage }, { key: `${kind}:${heroExp}:${hero}`, maxAttempts: pl.paid ? 1 : 2, priority: 8 });
+    await enqueue(db, kind, { sceneId: pl.sceneId, photoId: hero, expId: heroExp, guidance: null, testOverride: !!pl.testOverride, stage: pl.stage, auth: pl.auth }, { key: `${kind}:${heroExp}:${hero}`, maxAttempts: pl.paid ? 1 : 2, priority: 8 });
     // the others wait for the hero when guidance is used (scene.finish_gallery re-checks and queues them)
     await enqueue(db, "scene.finish_gallery", { ...pl, guidance, hero, heroExp, others: usable.slice(1) }, { key: `scene_finish:${pl.expPrefix}`, maxAttempts: 60, priority: 7 });
     return { hero, others: usable.length - 1, guidance };
   },
   "scene.finish_gallery": async ({ db, job }) => {
-    const pl = job.payload as { sceneId: string; expPrefix: string; guidance?: { scale: number } | null; hero: string; heroExp: string; others: string[]; testOverride?: boolean; paid?: boolean; stage?: string };
+    const pl = job.payload as { sceneId: string; expPrefix: string; guidance?: { scale: number } | null; hero: string; heroExp: string; others: string[]; testOverride?: boolean; paid?: boolean; stage?: string; auth?: string };
     const kind = pl.paid ? "photo.scene_render_paid" : "photo.scene_render";
     const hv = (await db.query<{ id: string }>("SELECT id FROM photo_versions WHERE photo_id = $1 AND provider = 'autoscene' AND params->>'expId' = $2", [pl.hero, pl.heroExp]))[0];
     if (!hv) {
@@ -146,7 +146,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     let n = 0;
     for (const p of pl.others) {
       const exp = `${pl.expPrefix}-${pl.guidance ? "guided" : "prompt"}`;
-      const q = await enqueue(db, kind, { sceneId: pl.sceneId, photoId: p, expId: exp, guidance: pl.guidance ? { versionId: hv.id, scale: pl.guidance.scale, includeCar: false } : null, testOverride: !!pl.testOverride, stage: pl.stage },
+      const q = await enqueue(db, kind, { sceneId: pl.sceneId, photoId: p, expId: exp, guidance: pl.guidance ? { versionId: hv.id, scale: pl.guidance.scale, includeCar: false } : null, testOverride: !!pl.testOverride, stage: pl.stage, auth: pl.auth },
         { key: `${kind}:${exp}:${p}`, maxAttempts: pl.paid ? 1 : 2, priority: 8 });
       if (q.created) n++;
     }
@@ -232,10 +232,13 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
    *  account and monthly limits are checked first, an interrupted call stays counted, nothing is retried. A result is
    *  never approved automatically. */
   "photo.scene_render_paid": async ({ db, job, fetch: f }) => {
-    const pl = job.payload as { sceneId: string; photoId: string; expId: string; guidance?: { versionId: string; scale: number; includeCar: boolean } | null; stage?: string };
+    const pl = job.payload as { sceneId: string; photoId: string; expId: string; guidance?: { versionId: string; scale: number; includeCar: boolean } | null; stage?: string; auth?: string };
     const stage = String(pl.stage ?? "");
+    // which standing allowance pays: the test credits, or the dealership demonstrations (from 1 Jan 2027)
+    const authKey = pl.auth === "demo" ? "demo_paid_authorization" : "collection_paid_authorization";
     const claimKey = `scene:${pl.expId}:${pl.photoId}`;
     const stop = (m: string): never => { throw new PermanentPhotoError(`Paid render ${pl.expId}: ${m.replace(/HTTP 429/g, "status 429").replace(/^Could not reach/, "No connection to")} Not retried.`); };
+    if (pl.auth === "demo" && !stage.startsWith("demo:")) stop("a demonstration needs its dealership.");
     if (!stage) stop("no stage allowance given.");
     const { SCENE_PROVIDER, guidancePlate, sceneResultPath } = await import("@/lib/photo/autoscene");
     const done = await db.query("SELECT 1 FROM photo_versions WHERE photo_id = $1 AND provider = $2 AND params->>'expId' = $3", [pl.photoId, SCENE_PROVIDER, pl.expId]);
@@ -249,6 +252,14 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     if (!ph) stop("photo not found.");
     const ok = await externalAllowed(db, ph);
     if (!ok.ok) stop(`${ok.reason}.`);
+    if (pl.auth === "demo") {
+      const { demoAuth } = await import("@/lib/demos");
+      const da = await demoAuth(db);
+      if (!da) stop("no demonstration allowance is recorded.");
+      if (Date.now() < new Date(da!.startsAt).getTime()) stop("the demonstration allowance starts on 1 January 2027.");
+      const owner = (await db.query<{ dealership_id: string | null }>("SELECT c.dealership_id FROM clients c WHERE c.id = $1", [ph.client_id ?? null]))[0]?.dealership_id;
+      if (!owner || `demo:${owner}` !== stage) stop("a demonstration may only use that dealership's own photos.");
+    }
     const { isSet } = await import("@/lib/env");
     if (!isSet("PHOTOROOM_PRODUCTION_KEY")) stop("no paid key is saved.");
     let guidance: Buffer | null = null;
@@ -271,10 +282,10 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const claimed = await db.query(`UPDATE app_settings SET value = jsonb_set(jsonb_set(jsonb_set(value, '{used}', to_jsonb((value->>'used')::numeric + 1)),
         '{done}', COALESCE(value->'done', '[]'::jsonb) || to_jsonb($1::text)),
         '{stageUsed}', COALESCE(value->'stageUsed', '{}'::jsonb) || jsonb_build_object($2::text, COALESCE((value->'stageUsed'->>$2)::numeric, 0) + 1)), updated_at = now()
-      WHERE key = 'collection_paid_authorization' AND (value->>'used')::numeric + 1 <= (value->>'max')::numeric AND NOT (COALESCE(value->'done', '[]'::jsonb) ? $1)
-        AND value->'caps'->>$2 IS NOT NULL AND COALESCE((value->'stageUsed'->>$2)::numeric, 0) + 1 <= (value->'caps'->>$2)::numeric RETURNING value`, [claimKey, stage]);
+      WHERE key = $3 AND (value->>'used')::numeric + 1 <= (value->>'max')::numeric AND NOT (COALESCE(value->'done', '[]'::jsonb) ? $1)
+        AND value->'caps'->>$2 IS NOT NULL AND COALESCE((value->'stageUsed'->>$2)::numeric, 0) + 1 <= (value->'caps'->>$2)::numeric RETURNING value`, [claimKey, stage, authKey]);
     if (!claimed.length) {
-      const a = (await db.query<{ value: { done?: string[]; caps?: Record<string, number>; stageUsed?: Record<string, number> } }>("SELECT value FROM app_settings WHERE key = 'collection_paid_authorization'"))[0]?.value;
+      const a = (await db.query<{ value: { done?: string[]; caps?: Record<string, number>; stageUsed?: Record<string, number> } }>("SELECT value FROM app_settings WHERE key = $1", [authKey]))[0]?.value;
       if (a?.done?.includes(claimKey)) stop("this photo already ran on paid credits (never sent twice).");
       if (a?.caps?.[stage] == null) stop(`no credit allowance is set for ${stage}.`);
       const cap = a?.caps?.[stage] ?? 0;
@@ -283,7 +294,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     }
     const price = plan ? plan.monthly_price_usd / plan.subscription : 0;
     try { await assertAllowed(db, "photoroom", { estCostUsd: price, sandbox: false, units: 1 }); }
-    catch (e) { await refund(db, claimKey, stage); stop(e instanceof Error ? e.message : String(e)); }
+    catch (e) { await refund(db, claimKey, stage, authKey); stop(e instanceof Error ? e.message : String(e)); }
     const img = fs.readFileSync(abs(ph.original_path));
     const dims = { width: ph.width ?? 0, height: ph.height ?? 0 };
     let called = false, png: Buffer;
@@ -677,9 +688,9 @@ export async function assertExterior(db: Db, photoId: string | undefined): Promi
 }
 
 /** Gives back a paid-test claim whose call was never sent. */
-async function refund(db: Db, testId: string, stage: string) {
+async function refund(db: Db, testId: string, stage: string, key = "collection_paid_authorization") {
   await db.query(`UPDATE app_settings SET value = jsonb_set(jsonb_set(jsonb_set(value, '{used}', to_jsonb((value->>'used')::numeric - 1)), '{done}', (value->'done') - $1),
-      '{stageUsed}', COALESCE(value->'stageUsed', '{}'::jsonb) || jsonb_build_object($2::text, GREATEST(COALESCE((value->'stageUsed'->>$2)::numeric, 0) - 1, 0))) WHERE key = 'collection_paid_authorization'`, [testId, stage]);
+      '{stageUsed}', COALESCE(value->'stageUsed', '{}'::jsonb) || jsonb_build_object($2::text, GREATEST(COALESCE((value->'stageUsed'->>$2)::numeric, 0) - 1, 0))) WHERE key = $3`, [testId, stage, key]);
 }
 
 /** Suitability gate before a collection test render: an unsuitable or uncertain original is stopped before any call

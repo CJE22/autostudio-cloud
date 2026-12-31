@@ -191,6 +191,16 @@ export async function POST(req: Request) {
     await setRuleStatus(d, String(b.id), b.status, String(b.by ?? "owner"), String(b.reason ?? ""));
     return NextResponse.json({ id: b.id, before, after: await ruleStatus(d, String(b.id)) });
   }
+  if (b.action === "demo-authorize") {
+    // records Casey's standing allowance for dealership demonstrations (terms are fixed in code: 10 x 6 = 60 credits from 1 Jan 2027)
+    if (b.confirm !== "demo-allowance-approved-2026-12-31") return NextResponse.json({ error: "confirmation missing" }, { status: 400 });
+    const { authorizeDemos } = await import("@/lib/demos");
+    return NextResponse.json(await authorizeDemos(await db(), String(b.by ?? "owner")));
+  }
+  if (b.action === "demo-status") {
+    const d = await db(); const { demoAuth, demoRows } = await import("@/lib/demos");
+    return NextResponse.json({ auth: await demoAuth(d), rows: await demoRows(d) });
+  }
   if (b.action === "scene-recheck") {
     // runs the after-render checks again ($0, local) on AutoScene results whose experiment starts with the prefix
     const d = await db();

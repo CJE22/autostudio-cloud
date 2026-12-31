@@ -6,7 +6,8 @@ import { db } from "@/lib/db";
 import { COLLECTIONS, isLaunch } from "@/lib/photo/collections";
 import { SCENE_CARDS } from "@/lib/photo/autoscene";
 import { FLAWS } from "@/lib/photo/flaws";
-import { confirmGallery, releaseGallery, reviewSceneResult } from "./actions";
+import { approveDemonstration, confirmGallery, previewGallery, releaseGallery, reviewSceneResult, runDemonstration, saveDemonstrationFollowUp } from "./actions";
+import { demoAuth, demoRows, galleryDealer, OUTCOMES } from "@/lib/demos";
 import { autosceneMetrics } from "@/lib/photo/metrics";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +35,11 @@ export default async function AutoScenePage({ searchParams }: { searchParams: Pr
   const envs = Object.keys(SCENE_CARDS).map((k) => k.split("/")).sort((a, b) => Number(isLaunch(b[0])) - Number(isLaunch(a[0])));
   const now = Date.now();
   const m = await autosceneMetrics(d);
+  const da = await demoAuth(d);
+  const demos = await demoRows(d);
+  const dealerOf = new Map<string, Awaited<ReturnType<typeof galleryDealer>>>();
+  for (const sc of scenes) if (sc.status === "locked") dealerOf.set(sc.id, await galleryDealer(d, sc.id));
+  const demoStarted = da ? Date.now() >= new Date(da.startsAt).getTime() : false;
   return (
     <div className="ds-page">
       <h1>AutoScene galleries</h1>
@@ -48,8 +54,23 @@ export default async function AutoScenePage({ searchParams }: { searchParams: Pr
         <div className="ds-kpi"><span className="ds-kpi-label">Your review</span><strong className="ds-kpi-value">{m.reviewed} / {m.paidRenders}</strong>
           <span className="ds-kpi-note">{m.approved} approved · {m.needsCorrection} to correct · {m.rejected} rejected · median {m.medianReviewSeconds ?? "—"} s</span></div>
       </div>
+      {da && <section id="demos" className="ds-panel" style={{ marginBottom: 18 }}>
+        <div className="ds-panel-head"><strong>Dealership demonstrations</strong> <span className="muted small">paid allowance: {da.used} of {da.max} credits used · {Object.keys(da.caps).length} of {da.maxDealers} dealerships · {da.perDealer} credits each · {demoStarted ? "active" : "starts 1 January 2027"}</span></div>
+        <div style={{ padding: 16, display: "grid", gap: 10 }}>
+          <div className="muted small">Only for a dealership whose permission to send its photos to Photoroom is recorded. Run the free preview first where practical. Nothing goes to a dealership until you approve the demonstration here; you send it yourself.</div>
+          {demos.length === 0 ? <div className="muted small">No demonstrations yet.</div> : <table className="ds-table small"><thead><tr><th>Dealership</th><th>Credits</th><th>Photos</th><th>Processing</th><th>Your review</th><th>Approved to send</th><th>Feedback and outcome</th></tr></thead><tbody>
+            {demos.map((r) => <tr key={r.dealershipId}><td>{r.name}<div className="muted">since {new Date(r.startedAt).toLocaleDateString()}</div></td><td>{r.credits} / {r.cap} (≈ ${(r.credits * 0.1).toFixed(2)})</td>
+              <td>{r.photos} · {r.approved} approved · {r.photos - r.reviewed} to review</td><td>{Math.round(r.processingS / 60)} min</td><td>{r.reviewS == null ? "—" : `${Math.round(r.reviewS / 60 * 10) / 10} min`}</td>
+              <td>{r.approvedAt ? new Date(r.approvedAt).toLocaleString() : <form action={approveDemonstration} style={{ display: "grid", gap: 4 }}><input type="hidden" name="dealer" value={r.dealershipId} /><input name="note" placeholder="Note (optional)" /><button className="ds-btn">Approve demonstration</button></form>}</td>
+              <td><form action={saveDemonstrationFollowUp} style={{ display: "grid", gap: 4 }}><input type="hidden" name="dealer" value={r.dealershipId} />
+                <select name="outcome" defaultValue={r.outcome}>{OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}</select>
+                <textarea name="feedback" defaultValue={r.feedback} placeholder="What they said" rows={2} /><button className="ds-btn">Save</button></form></td></tr>)}
+          </tbody></table>}
+        </div>
+      </section>}
       {scenes.map((sc) => {
         const ch = sc.analysis.choice, conf = sc.analysis.confirmation;
+        const dl = dealerOf.get(sc.id);
         const vs = versions.filter((v) => v.params.sceneId === sc.id);
         const groups = [...new Set(vs.map((v) => v.params.expId.replace(/-(hero|prompt|guided)$/, "")))];
         return (
@@ -66,6 +87,15 @@ export default async function AutoScenePage({ searchParams }: { searchParams: Pr
                   <label><input type="checkbox" name="checked" value="yes" required /> I looked at the hero result and the finding is a false alarm{sc.analysis.hold.payload.paid ? ` (continuing uses up to ${sc.analysis.hold.payload.others.length} paid credit${sc.analysis.hold.payload.others.length === 1 ? "" : "s"})` : ""}</label>
                   <div><button className="ds-btn">Render the other angles</button></div>
                 </form>}
+                {dl && typeof dl !== "string" && <div className="ds-note" style={{ display: "grid", gap: 6 }}>
+                  <div><b>{dl.name}</b> · {dl.photos.length} photos · {dl.permitted ? <>Photoroom permission recorded ({dl.evidence})</> : <b>no recorded permission to send these photos to Photoroom: record it on the prospect page first</b>}</div>
+                  {dl.permitted && <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                    <form action={previewGallery}><input type="hidden" name="scene" value={sc.id} /><button className="ds-btn">Free preview (watermarked)</button></form>
+                    {da && <form action={runDemonstration} className="row" style={{ gap: 6, alignItems: "center" }}><input type="hidden" name="scene" value={sc.id} />
+                      <label className="small"><input type="checkbox" name="checked" value="yes" required /> preview checked</label>
+                      <button className="ds-btn primary" disabled={!demoStarted}>Paid demonstration ({dl.photos.length} credits)</button></form>}
+                  </div>}
+                </div>}
                 {conf && <div className="muted">Confirmed {conf.corrected ? <b>with a different environment</b> : "as suggested"}: {envName(sc.collection, sc.variant)}{sc.weather ? ` (${sc.weather})` : ""} · by {conf.by}{conf.seconds != null ? ` in ${conf.seconds} s` : ""} · {conf.photos.length} photos</div>}
               </div>
               <form action={confirmGallery} style={{ display: "grid", gap: 10 }}>
