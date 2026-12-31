@@ -88,9 +88,11 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   },
   /** AutoScene: analyse a vehicle gallery and choose one environment ($0, local). */
   "scene.analyse": async ({ db, job }) => {
-    const { vehicle, photoIds } = job.payload as { vehicle: string; photoIds: string[] };
+    const { vehicle, photoIds, prefer } = job.payload as { vehicle: string; photoIds: string[]; prefer?: string | null };
     const { analyseGallery } = await import("@/lib/photo/autoscene");
     const r = await analyseGallery(db, vehicle, photoIds);
+    // the collection you chose when creating the job is shown first when you confirm (you still confirm it)
+    if (prefer) await db.query("UPDATE scenes SET analysis = analysis || jsonb_build_object('preferred', $2::text) WHERE id = $1", [r.id, prefer]);
     return { scene: r.id, choice: { collection: r.choice.collection, variant: r.choice.variant, weather: r.choice.weather, flagged: r.choice.flagged } };
   },
   /** AutoScene gallery run on the FREE sandbox (watermarked): the hero photo first, then the other angles with the

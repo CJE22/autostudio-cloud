@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { addExpense } from "../business-actions";
 import { efficiency, MIN_N } from "@/lib/efficiency";
 import { Badge, Card, Empty, Page, usd } from "../ui";
+import { isV2 } from "@/lib/ui-mode";
 
 const n = (v: unknown) => Number(v ?? 0);
 
@@ -33,8 +34,36 @@ export default async function Business() {
   const p = Object.fromEntries(pipe.map((r) => [r.pipeline, n(r.n)])) as Record<string, number>;
   const contacted = ["contacted", "interested", "proposal_sent", "follow_up", "converted", "not_interested"].reduce((a, k) => a + (p[k] ?? 0), 0);
   const activeClients = clients.filter((c) => ["active", "onboarding"].includes(c.status)).reduce((a, c) => a + n(c.n), 0);
+  const v2 = await isV2();
+  // the real Photoroom cost is the flat subscription; credits are an allocation inside it, never a cost of their own
+  const subMonthly = eff.subscription.confirmed ? n(eff.subscription.monthly) : 0;
+  const subUnrecorded = eff.subscription.confirmed && !eff.subscription.recordedThisMonth ? subMonthly : 0;
+  const costsMonth = n(exp[0].month) + subUnrecorded;
+  const creditPrice = eff.subscription.confirmed && eff.subscription.included ? subMonthly / n(eff.subscription.included) : 0.1;
+  const creditsMonth = Math.round((apiCost / creditPrice) * 10) / 10;
+  const allow = Object.fromEntries((await d.query<{ key: string; value: { used: number; max: number } }>("SELECT key, value FROM app_settings WHERE key IN ('collection_paid_authorization', 'demo_paid_authorization')")).map((r) => [r.key, r.value]));
   return (
     <Page title="Business" sub="Revenue, costs and profit from recorded payments and expenses. Estimates are labelled.">
+      {v2 ? <>
+      <h2 className="ds-section"><span className="badge ok">Actual</span> Money in and out this month</h2>
+      <div className="ds-kpis">
+        <div className="ds-kpi"><div className="ds-kpi-label">Revenue received</div><div className="ds-kpi-value">{usd(n(m.paid_month))}</div><div className="ds-kpi-note">{usd(n(m.paid_all))} in total</div></div>
+        <div className="ds-kpi"><div className="ds-kpi-label">Costs</div><div className="ds-kpi-value">{usd(costsMonth)}</div><div className="ds-kpi-note">{usd(n(exp[0].month))} recorded expenses{subUnrecorded ? ` + ${usd(subUnrecorded)} Photoroom subscription` : ""}</div></div>
+        <div className="ds-kpi"><div className="ds-kpi-label">Profit</div><div className="ds-kpi-value">{usd(n(m.paid_month) - costsMonth)}</div><div className="ds-kpi-note">received minus costs</div></div>
+        <div className="ds-kpi"><div className="ds-kpi-label">Outstanding invoices</div><div className="ds-kpi-value">{usd(n(m.outstanding))}</div><div className="ds-kpi-note">{n(m.overdue) ? `${usd(n(m.overdue))} overdue` : "nothing overdue"}</div></div>
+        <div className="ds-kpi"><div className="ds-kpi-label">Agreed monthly revenue</div><div className="ds-kpi-value">{usd(n(recurring[0].s))}</div><div className="ds-kpi-note">{recurring[0].n} agreement{recurring[0].n === 1 ? "" : "s"}, not yet received</div></div>
+        <div className="ds-kpi"><div className="ds-kpi-label">Photos approved</div><div className="ds-kpi-value">{volume[0].approved}</div><div className="ds-kpi-note">{volume[0].delivered} delivered this month</div></div>
+      </div>
+      <section className="ds-panel">
+        <div className="ds-panel-head"><h2>Photoroom</h2><Link href="/settings?tab=spending">Spending &amp; credit limits</Link></div>
+        <ul className="ds-rows">
+          <li><span className="ds-row-main"><b>Subscription</b><span className="ds-row-sub">the actual cost: a flat monthly fee, whatever the use</span></span><span className="ds-row-end">{eff.subscription.confirmed ? `${usd(subMonthly)} / month for ${eff.subscription.included} images` : "not confirmed"}</span></li>
+          <li><span className="ds-row-main"><b>Credits used this month</b><span className="ds-row-sub">part of the subscription, shown as credit value ({usd(apiCost)}), not an extra cost</span></span><span className="ds-row-end">{creditsMonth} of {eff.subscription.included || 1000}</span></li>
+          {allow.collection_paid_authorization && <li><span className="ds-row-main">Test credits you authorized</span><span className="ds-row-end">{allow.collection_paid_authorization.used} of {allow.collection_paid_authorization.max} used</span></li>}
+          {allow.demo_paid_authorization && <li><span className="ds-row-main">Demonstration allowance</span><span className="ds-row-end">{allow.demo_paid_authorization.used} of {allow.demo_paid_authorization.max} used</span></li>}
+        </ul>
+      </section>
+      </> : <>
       <h2 className="ds-section"><span className="badge ok">Actual</span> Recorded results</h2>
       <div className="grid">
         <Card title="Revenue this month"><div className="stat">{usd(n(m.paid_month))}</div><p className="muted small">{usd(n(m.paid_all))} received in total</p></Card>
@@ -44,16 +73,17 @@ export default async function Business() {
         <Card title="Recurring revenue"><div className="stat">{usd(n(recurring[0].s))}<span className="small muted">/month</span></div><p className="muted small">{recurring[0].n} monthly agreement{recurring[0].n === 1 ? "" : "s"} (agreed, not yet received)</p></Card>
         <Card title="Photography this month"><div className="row"><div><div className="stat">{volume[0].processed}</div><div className="muted small">processed</div></div><div><div className="stat">{volume[0].approved}</div><div className="muted small">approved</div></div><div><div className="stat">{volume[0].delivered}</div><div className="muted small">delivered</div></div></div></Card>
       </div>
+      </>}
       <div className="grid two" style={{ marginTop: 16 }}>
         <Card title="Customer acquisition">
           <p className="small">Prospects contacted: <b>{contacted}</b> · interested: <b>{p.interested ?? 0}</b> · proposals: <b>{p.proposal_sent ?? 0}</b> · converted: <b>{p.converted ?? 0}</b> · active clients: <b>{activeClients}</b></p>
           <p className="small muted">{contacted ? `Conversion so far: ${Math.round(((p.converted ?? 0) / contacted) * 100)}% of contacted prospects.` : "No prospects contacted yet."} <Link href="/prospects">Prospects →</Link></p>
         </Card>
-        <Card title="Photoroom and API usage this month">
+        {!v2 && <Card title="Photoroom and API usage this month">
           {api.length ? <table><thead><tr><th>Service</th><th>Calls</th><th>Free (sandbox)</th><th>Cost</th></tr></thead><tbody>{api.map((u) => <tr key={u.provider}><td>{u.provider}</td><td>{u.calls}</td><td>{u.free}</td><td>{usd(u.cost)}</td></tr>)}</tbody></table>
             : <Empty>No external calls this month.</Empty>}
           <p className="small muted">Photoroom Plus: each exterior photo uses one image of your subscription (about $0.10 at $100 for 1,000); the background-removal outline used for interiors uses 0.2.</p>
-        </Card>
+        </Card>}
         <Card title="Revenue by client">
           {byClient.length ? <table><thead><tr><th>Client</th><th>Received</th><th>Unpaid</th></tr></thead><tbody>{byClient.map((r) => <tr key={r.name}><td>{r.name}</td><td>{usd(r.paid)}</td><td>{usd(r.open)}</td></tr>)}</tbody></table>
             : <Empty>No invoices yet. Record them on each client&apos;s page.</Empty>}

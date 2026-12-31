@@ -3,17 +3,22 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 /** ← / → move through the gallery; A approves the current photo (only when nothing else has focus). */
-export function Keys({ prev, next }: { prev?: string; next?: string }) {
+export function Keys({ prev, next, full }: { prev?: string; next?: string; full?: string }) {
   const r = useRouter();
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "ArrowLeft" && prev) r.push(prev);
       if (e.key === "ArrowRight" && next) r.push(next);
+      // A / C / R decide the current photo exactly like the buttons (every approval rule still applies)
+      const verdict = ({ a: "acceptable", c: "needs_correction", r: "unacceptable" } as Record<string, string>)[e.key.toLowerCase()];
+      if (verdict) { const b = document.querySelector<HTMLButtonElement>(`#sw-review button[value="${verdict}"]`); if (b) { e.preventDefault(); b.click(); } }
+      if (e.key.toLowerCase() === "f" && full) window.open(full, "_blank", "noopener");
     };
     window.addEventListener("keydown", on); return () => window.removeEventListener("keydown", on);
-  }, [prev, next, r]);
+  }, [prev, next, full, r]);
   return null;
 }
 
@@ -28,8 +33,10 @@ export function StripFocus() {
 }
 
 /** Original vs edited. Aligned results (the vehicle in the same place) get a slider; others a toggle. */
-export function View({ original, edited, aligned, frame, ow, oh }: { original: string; edited: string | null; aligned: boolean;
-  frame?: { ox: number; oy: number; W: number; H: number } | null; ow: number; oh: number }) {
+export function View({ original, edited, aligned, frame, ow, oh, boxes = [] }: { original: string; edited: string | null; aligned: boolean;
+  frame?: { ox: number; oy: number; W: number; H: number } | null; ow: number; oh: number; boxes?: number[][] }) {
+  const marks = (show: boolean) => show ? boxes.map((b, k) => <span key={k} className="sw-box-flag" title="Marked by the automatic check"
+    style={{ left: `${b[0] * 100}%`, top: `${b[1] * 100}%`, width: `${(b[2] - b[0]) * 100}%`, height: `${(b[3] - b[1]) * 100}%` }} />) : null;
   const [mode, setMode] = useState<"edited" | "original" | "compare">(edited ? (aligned ? "compare" : "edited") : "original");
   const [pos, setPos] = useState(50);
   const box = useRef<HTMLDivElement>(null);
@@ -51,8 +58,9 @@ export function View({ original, edited, aligned, frame, ow, oh }: { original: s
             </div>
             <div className="sw-handle" style={{ left: `${pos}%` }}><span /></div>
             <span className="sw-tag l">Original</span><span className="sw-tag r">Edited</span>
+            {marks(true)}
           </div>
-        ) : <img loading="lazy" decoding="async" className="sw-single" src={mode === "original" || !edited ? original : edited} alt={mode === "original" ? "Original" : "Edited"} />}
+        ) : <div style={{ position: "relative" }}><img loading="lazy" decoding="async" className="sw-single" src={mode === "original" || !edited ? original : edited} alt={mode === "original" ? "Original" : "Edited"} style={{ display: "block" }} />{marks(mode !== "original" && !!edited)}</div>}
       </div>
     </div>
   );

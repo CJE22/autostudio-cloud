@@ -18,13 +18,28 @@ const STATE: Record<string, { tone: "" | "ok" | "warn" | "bad" | "info"; label: 
   unavailable: { tone: "bad", label: "API not available on this account" },
   blocked: { tone: "bad", label: "Blocked" },
 };
-const V2_TITLES: Record<string, string> = { business: "Business profile", appearance: "Appearance", advanced: "Integrations", photography: "Photography",
-  research: "Automation", quality: "Quality control", spending: "Spending limits", storage: "Storage & backups", permissions: "Privacy & security" };
-const V2_SUBS: Record<string, string> = { business: "Your details, used in call scripts, quotes and emails, and your prices.", appearance: "Theme and interface.",
+const V2_TITLES: Record<string, string> = { system: "Advanced settings", business: "Business profile", appearance: "Appearance", advanced: "Integrations", photography: "Photography preferences",
+  research: "Automation", quality: "Quality control", spending: "Spending & credit limits", storage: "Storage & backups", permissions: "Privacy & security" };
+const V2_SUBS: Record<string, string> = { system: "Technical settings and diagnostics. Nothing here is needed for everyday work.", business: "Your details, used in call scripts, quotes and emails, and your prices.", appearance: "Theme and interface.",
   advanced: "Connected services and workflow tools. Keys are stored on this PC and never shown.", photography: "Photoroom connection, paid production and safeguards.",
   research: "Dealership discovery, website verification and AutoLearn.", quality: "How photographs are checked before delivery.",
   spending: "Monthly limits for every paid service.", storage: "Local database, files and backups.", permissions: "Dealership permissions you have recorded." };
 
+async function CreditCard() {
+  const d = await db();
+  const rows = Object.fromEntries((await d.query<{ key: string; value: { used: number; max: number; perDealer?: number; maxDealers?: number; caps?: Record<string, number>; startsAt?: string } }>(
+    "SELECT key, value FROM app_settings WHERE key IN ('collection_paid_authorization', 'demo_paid_authorization')")).map((r) => [r.key, r.value]));
+  const t = rows.collection_paid_authorization, dm = rows.demo_paid_authorization;
+  return (
+    <Card title="Credit allowances you approved">
+      <ul className="plain small">
+        {t && <li className="spread"><span>Photography testing</span><b>{t.used} of {t.max} credits used</b></li>}
+        {dm && <li className="spread"><span>Dealership demonstrations ({dm.maxDealers} dealerships × {dm.perDealer} credits, from {new Date(dm.startsAt ?? "").toLocaleDateString()})</span><b>{dm.used} of {dm.max} used · {Object.keys(dm.caps ?? {}).length} dealerships</b></li>}
+        {!t && !dm && <li className="muted">No credit allowances recorded.</li>}
+      </ul>
+      <p className="small muted" style={{ marginBottom: 0 }}>Allowances are counted by AutoStudio, one credit per successful Photoroom call, and checked before every paid call. They are part of your Photoroom subscription, not an extra cost. Changing an allowance needs your instruction.</p>
+    </Card>);
+}
 async function QualityCard() {
   const { activeProfile } = await import("@/lib/photo/profiles");
   const p = await activeProfile(await db());
@@ -79,6 +94,11 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <p className="small">You are previewing the new interface. The classic interface stays available until you approve the new one.</p>
         <a className="btn" href="/api/ui?mode=classic&to=/settings">Switch to the classic interface</a></Card>}
       {v2 && tab === "quality" && <QualityCard />}
+      {v2 && ["system", "research", "quality", "storage", "permissions"].includes(tab) && <nav className="tabs" aria-label="Advanced sections" style={{ marginBottom: 14 }}>
+        {([["system", "Overview"], ["quality", "Quality control"], ["research", "Automation & AutoLearn"], ["storage", "Storage & backups"], ["permissions", "Privacy & permissions"]] as const).map(([k, l]) =>
+          <a key={k} href={`/settings?tab=${k}`} className={tab === k ? "active" : ""}>{l}</a>)}
+        <a href="/studio/testing">Studio testing tools</a><a href="/api/system/diagnostics">System diagnostics</a></nav>}
+      {v2 && tab === "spending" && <CreditCard />}
       {!v2 && <nav className="tabs">{([["business", "Business"], ["photography", "Photography and Photoroom"], ["research", "Research"], ["spending", "Spending"], ["storage", "Storage and backups"], ["permissions", "Permissions"], ["advanced", "Advanced"]] as const).map(([k, l]) =>
         <a key={k} href={`/settings?tab=${k}`} className={tab === k ? "active" : ""}>{l}</a>)}</nav>}
       {tab === "business" && <Card title="Business preferences" id="business">
@@ -210,7 +230,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <p className="muted small">Every external call is checked against these limits first. At $0 nothing billable can run. Dealership research uses only free sources and costs $0.</p>
         </Card>}
 
-        {tab === "advanced" && <><Card title="Workflow test records">
+        {((tab === "advanced" && !v2) || (tab === "system" && v2)) && <><Card title="Workflow test records">
           <p className="small">Creates a clearly marked TEST dealership with simulated research, to walk through the whole workflow (prospect → client → gallery → simulated processing → review → download → delivery → invoice). Test records are kept out of Discover, Prospects, Clients, Home and Business.</p>
           <div className="row"><form action={createTestDealership}><button>Create a test dealership</button></form>
             <a href="/prospects?test=1">Test prospects</a> · <a href="/clients?test=1">Test clients</a></div>

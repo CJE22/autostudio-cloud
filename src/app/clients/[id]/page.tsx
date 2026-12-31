@@ -26,14 +26,32 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   const waiting = galleries.reduce((a, g) => a + g.waiting, 0);
   const bg = c.preferences.background ?? "light_gray";
   const externalOk = perms.find((p) => p.scope === "external_ai")?.granted;
+  const demo = v2 ? (await (await import("@/lib/demos")).demoRows(await db())).find((r) => r.dealershipId === c.dealership_id) : undefined;
+  const log = v2 ? await (await db()).query<{ id: number; channel: string; outcome: string | null; notes: string | null; created_at: string }>("SELECT id, channel, outcome, notes, created_at FROM contact_log WHERE dealership_id = $1 ORDER BY created_at DESC LIMIT 12", [c.dealership_id]) : [];
   return (
     <Page title={c.name} sub={[c.city, c.state].filter(Boolean).join(", ") + ` · client (${c.status})`}>
       {c.is_test && <p className="small"><Badge tone="warn">TEST CLIENT</Badge> Photos are given SIMULATED results (stamped, nothing sent anywhere). Kept out of your real figures.</p>}
       {simulated && <p className="small"><Badge tone="info">done</Badge> {simulated} simulated result{simulated === "1" ? "" : "s"} created. Review them in the gallery.</p>}
-      {v2 ? <nav className="tabs" aria-label="Client sections">
-          <a href="#inventory">Inventory & photography</a><a href="#branding">Branding</a><a href="#environments">Environment</a>
-          <a href="#recurring">Recurring services</a><a href="#invoices">Invoices</a><Link href={`/prospects/${c.dealership_id}`}>Contacts & permissions</Link></nav>
-        : <p className="small"><Link href="/clients">← Clients</Link> · <Link href={`/prospects/${c.dealership_id}`}>Dealership profile, contacts and permissions</Link></p>}
+      {v2 ? <>
+        <nav className="tabs" aria-label="Client sections">
+          <a href="#profile">Profile</a><a href="#inventory">Inventory &amp; jobs</a><a href="#demos">Demonstrations</a><a href="#branding">Branding</a>
+          <a href="#environments">Photography preferences</a><a href="#history">Communication</a><a href="#invoices">Invoices &amp; payments</a></nav>
+        <div className="grid" id="profile">
+          <Card title="Business and contact">
+            <ul className="plain small">
+              <li><b>{c.name}</b> · {[c.city, c.state].filter(Boolean).join(", ") || "location not set"}</li>
+              <li>{c.website ? <a href={c.website} target="_blank" rel="noreferrer noopener">{c.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}</a> : <span className="muted">no website</span>}</li>
+              <li>{c.phone ?? <span className="muted">no phone</span>} · {c.email ?? <span className="muted">no email</span>}</li>
+              <li>{c.decision_maker ? <>Decision-maker: {c.decision_maker}</> : <span className="muted">Decision-maker not recorded</span>}</li>
+              <li>Status: {c.status}</li>
+            </ul></Card>
+          <Card title="Permissions" right={<Link href={`/prospects/${c.dealership_id}#perm`} className="small">Record a permission</Link>}>
+            <ul className="plain small">{([["photos", "Use their photos"], ["external_ai", "Send photos to Photoroom"], ["branding", "Use their branding"], ["publishing", "Publish results"], ["ongoing", "Ongoing inventory"]] as const).map(([k, l]) => {
+              const g = perms.find((q) => q.scope === k);
+              return <li key={k} className="spread"><span>{l}</span>{g ? (g.granted ? <Badge tone="ok">granted</Badge> : <Badge tone="bad">refused</Badge>) : <Badge>not recorded</Badge>}</li>;
+            })}</ul></Card>
+        </div>
+      </> : <p className="small"><Link href="/clients">← Clients</Link> · <Link href={`/prospects/${c.dealership_id}`}>Dealership profile, contacts and permissions</Link></p>}
       <Card title="Vehicle inventory and photography" id="inventory" right={waiting ? <form action={processClientNew}><input type="hidden" name="client" value={id} /><button className="primary">{c.is_test ? "Simulate" : "Process"} {waiting} new photo{waiting === 1 ? "" : "s"} ({SIMPLE_BACKGROUNDS[bg as keyof typeof SIMPLE_BACKGROUNDS]?.name ?? ENV[bg]?.name ?? bg})</button></form> : null}>
         {w.galleries.some((g) => g.approved > 0) && <p className="small"><a className="btn" href={`/api/clients/${id}/inventory-zip`}>Download finished inventory (all vehicles)</a>
           {" "}{brand.b.style !== "none" && brand.authorized && <><a className="btn" href={`/api/clients/${id}/inventory-zip?which=branded`}>Branded only</a> <a className="btn" href={`/api/clients/${id}/inventory-zip?which=unbranded`}>Unbranded only</a></>}
@@ -62,6 +80,20 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
         ) : <Empty>No vehicle photos yet. Import a vehicle&apos;s photos above.</Empty>}
         {deliveries.length > 0 && <><h3>Deliveries</h3><ul className="small plain">{deliveries.map((x) => <li key={x.id}>{new Date(x.delivered_at).toLocaleDateString()} · {x.gallery_tag.slice(8).replace(/-/g, " ")} · {x.photos} photos{x.note ? ` · ${x.note}` : ""}</li>)}</ul></>}
       </Card>
+      {v2 && <div className="grid">
+        <Card title="Demonstrations" id="demos" right={<Link href="/studio/autoscene#demos" className="small">All demonstrations</Link>}>
+          {demo ? <ul className="plain small">
+            <li>{demo.photos} photos · {demo.approved} approved · {demo.credits} of {demo.cap} demonstration credits</li>
+            <li>Processing {Math.round(demo.processingS / 60)} min · your review {demo.reviewS == null ? "—" : `${Math.round(demo.reviewS / 6) / 10} min`}</li>
+            <li>{demo.approvedAt ? <>Approved to send on {new Date(demo.approvedAt).toLocaleDateString()}</> : "Not approved yet"} · outcome: {demo.outcome}</li>
+            {demo.feedback && <li>Feedback: {demo.feedback}</li>}</ul>
+            : <p className="small muted" style={{ margin: 0 }}>No demonstration yet. <Link href={`/studio/new?client=${id}`}>Create one</Link> once their Photoroom permission is recorded.</p>}
+        </Card>
+        <Card title="Communication history" id="history" right={<Link href={`/prospects/${c.dealership_id}#log`} className="small">Record a call or email</Link>}>
+          {log.length ? <ul className="plain small">{log.map((l) => <li key={l.id}><b>{new Date(l.created_at).toLocaleDateString()}</b> {l.channel}{l.outcome ? ` · ${l.outcome}` : ""}{l.notes ? <span className="muted"> · {l.notes}</span> : null}</li>)}</ul>
+            : <p className="small muted" style={{ margin: 0 }}>No calls or emails recorded yet.</p>}
+        </Card>
+      </div>}
       <div className="grid">
         <Card title="Branding" id="branding">
           {brandError && <p className="small"><Badge tone="bad">Logo not saved</Badge> {brandError}</p>}
@@ -96,7 +128,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
           </div>}
           <p className="small muted">Added on this PC to copies of finished photos when you download (no Photoroom credits). It applies to the whole inventory and to every future vehicle. The logo is only scaled, never redrawn. Wall and corner logos go only on empty studio background, never on the vehicle; where that isn&apos;t possible (interiors, tight framing) the logo is left off that photo and noted. The banner and frame add space around the photo instead.</p>
         </Card>
-        <Card title="Preferred environment" id="environments">
+        <Card title={v2 ? "Photography preferences" : "Preferred environment"} id="environments">
           <form action={saveClientPrefs} className="stack">
             <input type="hidden" name="client" value={id} />
             <label className="small">Status <select name="status" defaultValue={c.status}>{["onboarding", "active", "paused", "ended"].map((s) => <option key={s}>{s}</option>)}</select></label>

@@ -10,13 +10,16 @@ const backTo = (tag: string, photo?: string, extra: Record<string, string> = {})
 };
 
 export async function reviewOne(form: FormData) {
-  const tag = String(form.get("tag") ?? ""), photo = String(form.get("photo") ?? ""), next = String(form.get("next_photo") ?? "");
+  const tag0 = String(form.get("tag") ?? ""), photo = String(form.get("photo") ?? "");
+  let next = String(form.get("next_photo") ?? ""), tag = tag0;
   const f = new FormData();
-  for (const k of ["version", "verdict", "note", "components_present", "opened_at"]) { const v = form.get(k); if (v !== null) f.set(k, v); }
+  for (const k of ["version", "verdict", "note", "components_present", "opened_at", "flags_checked"]) { const v = form.get(k); if (v !== null) f.set(k, v); }
   for (const fl of form.getAll("flaw")) f.append("flaw", fl);
   try { await reviewVersion(f); }
   catch (e) { unstable_rethrow(e); redirect(backTo(tag, photo, { err: e instanceof Error ? e.message.slice(0, 300) : String(e) })); }
-  redirect(backTo(tag, next || photo, { msg: String(form.get("verdict")) === "acceptable" ? "Approved." : String(form.get("verdict")) === "unacceptable" ? "Rejected." : "Marked for correction." }));
+  // the gallery is finished: continue with the next vehicle that still has photographs to review
+  if (!next && form.get("next_tag")) { tag = String(form.get("next_tag")); next = ""; }
+  redirect(backTo(tag, next || (tag === tag0 ? photo : undefined), { msg: String(form.get("verdict")) === "acceptable" ? "Approved." : String(form.get("verdict")) === "unacceptable" ? "Rejected." : "Marked for correction." }));
 }
 
 export async function reviewMany(form: FormData) {

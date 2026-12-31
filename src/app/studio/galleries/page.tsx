@@ -11,8 +11,9 @@ export const dynamic = "force-dynamic";
 const STUDIOS = ["soft-gray-booth", "bright-white-studio", "charcoal-studio", "warm-concrete-loft"];
 
 /** Complete vehicle sets: every angle of one vehicle side by side in one studio, with the consistency check. */
-export default async function Galleries({ searchParams }: { searchParams: Promise<{ studio?: string; v?: string; page?: string; q?: string }> }) {
+export default async function Galleries({ searchParams }: { searchParams: Promise<{ studio?: string; v?: string; page?: string; q?: string; tools?: string }> }) {
   const sp = await searchParams;
+  if (!sp.tools && (await (await import("@/lib/ui-mode")).isV2())) return <Completed />;
   const studio = STUDIOS.includes(sp.studio ?? "") ? sp.studio! : "soft-gray-booth";
   const version = sp.v ? Number(sp.v) : null;
   const d = await db();
@@ -114,4 +115,26 @@ export default async function Galleries({ searchParams }: { searchParams: Promis
       }))}
       <Pager page={page} pages={pages} total={matching.length} size={SIZE} href={base} noun="vehicle sets" />
     </Page>);
+}
+
+/** New interface: finished vehicles (every result decided, at least one approved), ready to export or deliver. */
+async function Completed() {
+  const { reviewQueue } = await import("@/lib/review-queue");
+  const rows = (await reviewQueue(await db())).filter((r) => r.pending === 0 && r.approved > 0);
+  const groups = new Map<string, typeof rows>();
+  for (const r of rows) { const k = r.dealer ?? "Sample and test photography"; groups.set(k, [...(groups.get(k) ?? []), r]); }
+  return (
+    <>
+      <div className="ds-head"><div><h1>Completed jobs</h1><p>Vehicles you have fully reviewed. Downloads contain approved, unwatermarked photographs only.</p></div></div>
+      {rows.length === 0 && <div className="ds-panel"><ul className="ds-rows"><li className="ds-empty">No completed vehicles yet. Finish reviewing a vehicle and it appears here.</li></ul></div>}
+      {[...groups.entries()].map(([dealer, list]) => (
+        <section key={dealer} className="ds-panel">
+          <div className="ds-panel-head"><h2>{dealer}</h2>{list[0].clientId ? <a className="small" href={`/api/clients/${list[0].clientId}/inventory-zip`}>Download whole inventory</a> : <span />}</div>
+          <table className="ds-table"><thead><tr><th>Vehicle</th><th>Approved</th><th>Rejected</th><th /></tr></thead><tbody>{list.map((r) => (
+            <tr key={r.tag}><td style={{ textTransform: "capitalize" }}><Link href={`/studio/workspace?tag=${encodeURIComponent(r.tag)}`}>{r.vehicle}</Link></td><td>{r.approved} of {r.processed}</td><td>{r.rejected || "—"}</td>
+              <td style={{ textAlign: "right" }}><a className="btn" href={`/api/studio/gallery-zip?tag=${encodeURIComponent(r.tag)}&which=approved`}>Download approved</a></td></tr>))}</tbody></table>
+        </section>))}
+      <p className="small muted"><Link href="/studio/galleries?tools=1">Complete vehicle sets and inventory triage (testing tools)</Link></p>
+    </>
+  );
 }

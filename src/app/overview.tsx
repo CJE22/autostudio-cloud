@@ -30,13 +30,21 @@ export default async function Overview() {
     d.query<{ action: string; target: string | null; created_at: string }>(
       "SELECT action, target, created_at FROM audit_log WHERE actor <> 'system' OR action LIKE 'production.%' ORDER BY created_at DESC LIMIT 8"),
   ]);
+  const { demoRows } = await import("@/lib/demos");
+  const demos = await demoRows(d);
+  const held = Number((await d.query<{ n: number }>("SELECT count(*)::int n FROM scenes WHERE analysis ? 'hold'"))[0]?.n ?? 0);
+  const toConfirm = Number((await d.query<{ n: number }>("SELECT count(*)::int n FROM scenes WHERE status = 'selected'"))[0]?.n ?? 0);
+  const opportunities = Number((await d.query<{ n: number }>("SELECT count(*)::int n FROM dealerships WHERE pipeline IN ('contacted', 'interested', 'proposal_sent', 'follow_up') AND NOT is_test"))[0]?.n ?? 0);
   const active = jobs.reduce((a, j) => a + Number(j.n), 0);
   const running = jobs.filter((j) => j.status === "running").reduce((a, j) => a + Number(j.n), 0);
   const unpaid = inv[0] ?? { n: 0, s: 0, overdue: 0 };
   const now = Date.now();
   const attention = [
     ...h.followUps.filter((f) => new Date(f.next_follow_up).getTime() < now).map((f) => ({ tone: "bad", text: `Follow-up overdue: ${f.name}`, href: `/prospects/${f.id}` })),
-    ...(h.awaitingReview ? [{ tone: "warn", text: `${h.awaitingReview} photograph${h.awaitingReview === 1 ? "" : "s"} waiting for your review`, href: "/studio/workspace" }] : []),
+    ...(h.awaitingReview ? [{ tone: "warn", text: `${h.awaitingReview} photograph${h.awaitingReview === 1 ? "" : "s"} waiting for your review`, href: "/studio/review" }] : []),
+    ...(held ? [{ tone: "bad", text: `${held} gallery${held === 1 ? "" : " galleries"} on hold: the first photo needs a look before the others are made`, href: "/studio/autoscene" }] : []),
+    ...(toConfirm ? [{ tone: "warn", text: `${toConfirm} vehicle gallery${toConfirm === 1 ? "" : " galleries"} waiting for you to confirm the environment`, href: "/studio/autoscene" }] : []),
+    ...demos.filter((x) => !x.approvedAt && x.photos > 0 && x.reviewed === x.photos).map((x) => ({ tone: "warn", text: `Demonstration for ${x.name} is reviewed: approve it before sending`, href: "/studio/autoscene#demos" })),
     ...(Number(unpaid.overdue) ? [{ tone: "bad", text: `${unpaid.overdue} invoice${unpaid.overdue === 1 ? "" : "s"} overdue`, href: "/business" }] : []),
     ...(h.failedJobs ? [{ tone: "warn", text: `${h.failedJobs} task${h.failedJobs === 1 ? "" : "s"} failed in the last 2 days`, href: "/settings?tab=advanced" }] : []),
     ...h.notifications.filter((n) => n.level !== "info").map((n) => ({ tone: n.level === "problem" ? "bad" : "warn", text: n.title, href: "/notifications" })),
@@ -44,26 +52,27 @@ export default async function Overview() {
   return (
     <>
       <div className="ds-head">
-        <div><h1>Overview</h1><p>What needs your attention today. Every figure comes from recorded data.</p></div>
-        <div className="ds-actions">
-          <Link className="btn" href="/discover">Find dealerships</Link>
-          <Link className="btn" href="/studio/simple">Import a gallery</Link>
-          <Link className="btn primary" href="/studio/workspace">Review photography</Link>
-        </div>
+        <div><h1>Home</h1><p>What needs your attention today. Every figure here is recorded, never estimated.</p></div>
+      </div>
+      <div className="ds-tiles">
+        <Link className="ds-tile" href="/discover"><b>Find dealerships</b><span>Independent dealers whose photos suit our collections</span></Link>
+        <Link className="ds-tile" href="/studio/new"><b>Create a demonstration</b><span>Pick a dealership and a vehicle, step by step</span></Link>
+        <Link className="ds-tile" href="/studio/review"><b>Review photographs</b><span>{h.awaitingReview} waiting for your decision</span></Link>
+        <Link className="ds-tile" href="/prospects?step=interested"><b>Add a client</b><span>Convert an interested prospect into a client</span></Link>
       </div>
 
       <div className="ds-kpis">
+        <Link className="ds-kpi" href="/business"><div className="ds-kpi-label">Revenue this month</div><div className="ds-kpi-value">{usd(h.revenueMonth)}</div><div className="ds-kpi-note">payments received · {usd(Number(unpaid.s))} outstanding</div></Link>
         <Link className="ds-kpi" href="/clients"><div className="ds-kpi-label">Active clients</div><div className="ds-kpi-value">{h.activeClients}</div><div className="ds-kpi-note">onboarding or active</div></Link>
-        <Link className="ds-kpi" href="/prospects"><div className="ds-kpi-label">Saved prospects</div><div className="ds-kpi-value">{h.savedProspects}</div><div className="ds-kpi-note">{h.awaitingContact} awaiting first contact</div></Link>
-        <Link className="ds-kpi" href="/studio/workspace"><div className="ds-kpi-label">Awaiting review</div><div className="ds-kpi-value">{h.awaitingReview}</div><div className="ds-kpi-note">{h.approvedPhotos} approved for delivery</div></Link>
-        <Link className="ds-kpi" href="/studio"><div className="ds-kpi-label">Processing jobs</div><div className="ds-kpi-value">{active}</div><div className="ds-kpi-note">{running} running now</div></Link>
-        <Link className="ds-kpi" href="/business"><div className="ds-kpi-label">Revenue this month</div><div className="ds-kpi-value">{usd(h.revenueMonth)}</div><div className="ds-kpi-note">payments received</div></Link>
-        <Link className="ds-kpi" href="/business"><div className="ds-kpi-label">Outstanding invoices</div><div className="ds-kpi-value">{usd(Number(unpaid.s))}</div><div className="ds-kpi-note">{unpaid.n} unpaid{Number(unpaid.overdue) ? `, ${unpaid.overdue} overdue` : ""}</div></Link>
+        <Link className="ds-kpi" href="/prospects"><div className="ds-kpi-label">Sales opportunities</div><div className="ds-kpi-value">{opportunities}</div><div className="ds-kpi-note">in conversation · {h.awaitingContact} not contacted yet</div></Link>
+        <Link className="ds-kpi" href="/studio"><div className="ds-kpi-label">Photography jobs</div><div className="ds-kpi-value">{active}</div><div className="ds-kpi-note">{running} running now</div></Link>
+        <Link className="ds-kpi" href="/studio/review"><div className="ds-kpi-label">Awaiting review</div><div className="ds-kpi-value">{h.awaitingReview}</div><div className="ds-kpi-note">{h.approvedPhotos} approved</div></Link>
+        <Link className="ds-kpi" href="#attention"><div className="ds-kpi-label">Needs attention</div><div className="ds-kpi-value">{attention.length}</div><div className="ds-kpi-note">tasks and checks below</div></Link>
       </div>
 
       <div className="ds-cols">
         <div>
-          <section className="ds-panel">
+          <section className="ds-panel" id="attention">
             <div className="ds-panel-head"><h2>Needs your attention</h2><Link href="/notifications">All notifications</Link></div>
             <ul className="ds-rows">
               {attention.length ? attention.slice(0, 7).map((a) => (
@@ -113,7 +122,7 @@ export default async function Overview() {
             <div className="ds-panel-head"><h2>This month</h2><Link href="/business">Business</Link></div>
             <ul className="ds-rows">
               <li><span className="ds-row-main">Revenue received</span><span className="ds-row-end">{usd(h.revenueMonth)}</span></li>
-              <li><span className="ds-row-main">Photoroom and other API usage</span><span className="ds-row-end">{usd(h.aiCostMonth)}</span></li>
+              <li><span className="ds-row-main">Photoroom allowance used<span className="ds-row-sub">credit value, inside the flat subscription</span></span><span className="ds-row-end">{usd(h.aiCostMonth)}</span></li>
               <li><span className="ds-row-main">Other expenses</span><span className="ds-row-end">{usd(h.expensesMonth)}</span></li>
             </ul>
           </section>

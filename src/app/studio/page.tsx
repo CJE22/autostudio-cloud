@@ -10,6 +10,15 @@ import { SIMPLE_BACKGROUNDS } from "@/lib/jobs/photo-handlers";
 import { SelectAll } from "./select-all";
 import { SCREEN_TEXT, type Screening } from "@/lib/photo/screening";
 import { Badge, Card, Empty, Page } from "../ui";
+import { isV2 } from "@/lib/ui-mode";
+import type { ReactNode } from "react";
+
+const JOB_NAMES: Record<string, string> = { "photo.scene_render": "Free preview render", "photo.scene_render_paid": "Full-resolution render", "photo.scene_qc": "Quality checks",
+  "scene.analyse": "Gallery analysis", "scene.run_gallery": "Gallery start", "scene.finish_gallery": "Gallery: remaining angles", "scene.check_gallery": "Gallery consistency check",
+  "photo.production": "Full-resolution processing", "photo.screen": "Free photo check", "photo.segment": "Vehicle outline", "photo.triage": "Photo sorting" };
+function Wrap({ v2, children }: { v2: boolean; children: ReactNode }) {
+  return v2 ? <details className="ds-panel" style={{ padding: "12px 18px" }}><summary><b>Photo library and advanced tools</b> <span className="small muted">upload, free checks, test batches, processing settings</span></summary><div style={{ marginTop: 12 }}>{children}</div></details> : <>{children}</>;
+}
 
 const BASIS: Record<string, string> = {
   own_photos: "My own photos", test_image: "Licensed test photo", dealer_written_permission: "Dealer gave written permission",
@@ -58,8 +67,26 @@ export default async function Studio({ searchParams }: { searchParams: Promise<{
     if (t) u.set("tag", t); if (c) u.set("check", c); if (k) u.set("cat", k);
     return `/studio${u.size ? `?${u}` : ""}`;
   };
+  const v2 = await isV2();
+  const live = v2 ? await d.query<{ kind: string; status: string; n: number; next: string | null; err: string | null }>(
+    `SELECT kind, status, count(*)::int n, min(run_after)::text next, max(last_error) err FROM jobs WHERE status IN ('queued', 'running') AND (kind LIKE 'photo.%' OR kind LIKE 'scene.%') GROUP BY 1, 2 ORDER BY status DESC, 1`) : [];
   return (
-    <Page title="Studio" sub="Add vehicle photos, check them for free, then review the finished studio photos before anything goes to a customer.">
+    <Page title={v2 ? "Active jobs" : "Studio"} sub={v2 ? "Photography work running or waiting on this PC, and batches that wait for your approval." : "Add vehicle photos, check them for free, then review the finished studio photos before anything goes to a customer."}>
+      {v2 && <section className="ds-panel">
+        <div className="ds-panel-head"><h2>Running and waiting</h2><Link href="/studio/review">Review photographs</Link></div>
+        {live.length ? <table className="ds-table"><thead><tr><th>Work</th><th>Status</th><th>Photos or steps</th><th>Note</th></tr></thead><tbody>{live.map((j) => (
+          <tr key={j.kind + j.status}><td>{JOB_NAMES[j.kind] ?? j.kind}</td><td><span className={`ds-pill ${j.status === "running" ? "info" : ""}`}>{j.status === "running" ? "running" : j.next && new Date(j.next).getTime() > Date.now() + 60_000 ? `waiting until ${new Date(j.next).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "waiting"}</span></td>
+            <td>{j.n}</td><td className="small muted">{j.err && /limit|quota|100/i.test(j.err) ? "free daily preview allowance reached; continues automatically" : j.err && /waiting for/.test(j.err) ? "waiting for the previous step" : ""}</td></tr>))}</tbody></table>
+          : <ul className="ds-rows"><li className="ds-empty">Nothing is running. <Link href="/studio/new">Create a job</Link></li></ul>}
+      </section>}
+      {v2 && <section className="ds-panel">
+        <div className="ds-panel-head"><h2>Batches</h2><span className="small muted">nothing is sent until you approve a batch</span></div>
+        <ul className="ds-rows">{batches.length ? batches.map((b) => (
+          <li key={b.id}><Link className="ds-row-main" href={`/studio/batches/${b.id}`}><b>{b.photo_ids.length} photo{b.photo_ids.length === 1 ? "" : "s"}</b><span className="ds-row-sub">{b.calls_planned} call{b.calls_planned === 1 ? "" : "s"} planned · {new Date(b.created_at).toLocaleDateString()}</span></Link>
+            <span className={`ds-pill ${b.status === "awaiting_approval" ? "warn" : b.status === "done" ? "ok" : ""}`}>{b.status === "awaiting_approval" ? "waiting for your approval" : b.status.replace(/_/g, " ")}</span></li>))
+          : <li className="ds-empty">No batches yet.</li>}</ul>
+      </section>}
+      <Wrap v2={v2}>
       {batches.some((b) => b.status === "awaiting_approval") && (
         <div style={{ marginBottom: 12 }}><Card title="Waiting for your approval">
           <ul className="plain">{batches.filter((b) => b.status === "awaiting_approval").map((b) => (
@@ -192,6 +219,7 @@ export default async function Studio({ searchParams }: { searchParams: Promise<{
             </Card>
           </div>)}
       </details>
+      </Wrap>
     </Page>
   );
 }

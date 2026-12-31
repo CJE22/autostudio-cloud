@@ -9,10 +9,12 @@ import { ENV } from "@/lib/photo/environments";
 import { composeSixForGallery } from "../../environment-actions";
 import { reviewMany, reviewOne } from "./actions";
 import { Keys, StripFocus, View } from "./client";
+import { FLAWS } from "@/lib/photo/flaws";
+import { nextPendingGallery, reviewQueue } from "@/lib/review-queue";
 
 export const dynamic = "force-dynamic";
 
-type Flag = { code?: string; severity?: string; label?: string };
+type Flag = { code?: string; severity?: string; label?: string; boxes?: number[][] };
 const img = (p: string, w: number) => `/api/files/${p}?w=${w}`;
 /** "2018 Honda City Hybrid (12).jpg" -> "Photo 12": the gallery name is already the page title */
 const short = (n: string) => { const m = n.match(/\((\d+)\)\.\w+$/); return m ? `Photo ${m[1]}` : n.replace(/\.\w+$/, ""); };
@@ -103,9 +105,13 @@ export default async function Workspace({ searchParams }: { searchParams: Promis
     ...flags.map((f) => f.label ?? f.code ?? "check"),
   ];
   const envVersions = versions.filter((v) => v.provider !== "original-unchanged");
+  const boxes = ((shown?.checks?.flags ?? []) as Flag[]).flatMap((f) => f.boxes ?? []);
+  const critical = ((shown?.checks?.flags ?? []) as Flag[]).some((f) => f.severity === "critical" && f.code !== "sandbox_watermark");
+  const nextTag = !nextOpen ? await nextPendingGallery(d, tag) : null;
+  const inv = clientRow ? (await reviewQueue(d)).filter((r) => r.dealer === clientRow.name) : [];
   return (
     <>
-      <Keys prev={prev} next={next} /><StripFocus />
+      <Keys prev={prev} next={next} full={shown ? `/api/files/${shown.path}` : undefined} /><StripFocus />
       <div className="ds-head">
         <div><h1 style={{ textTransform: "capitalize" }}>{gname}</h1>
           <div className="sw-legend" style={{ marginTop: 6 }}>
@@ -133,28 +139,33 @@ export default async function Workspace({ searchParams }: { searchParams: Promis
               {next && <Link className="btn" href={next} aria-label="Next photo">→</Link>}
               {shown && <a className="btn" href={`/api/files/${shown.path}`} target="_blank" rel="noreferrer">Full resolution</a>}
             </div>
-            {cur && <View original={img(cur.original_path, 1600)} edited={shown ? img(shown.path, 1600) : null} aligned={!!shown?.checks?.frame} frame={shown?.checks?.frame ?? null} ow={cur.width} oh={cur.height} />}
+            {cur && <View original={img(cur.original_path, 1600)} edited={shown ? img(shown.path, 1600) : null} aligned={!!shown?.checks?.frame} frame={shown?.checks?.frame ?? null} ow={cur.width} oh={cur.height} boxes={boxes} />}
             <nav className="sw-strip" aria-label="Gallery">{rows.map((r) => (
               <Link key={r.id} href={q({ photo: r.id })} className={r.id === cur?.id ? "on" : ""} title={`${short(r.name)} · ${label(state(r))}`}>
                 <img src={img(r.path ?? r.original_path, 240)} alt={r.name} loading="lazy" decoding="async" /><span className={`sw-st ${state(r)}`} /></Link>))}</nav>
           </section>
-          <p className="small muted" style={{ marginTop: 8 }}>Use ← and → to move through the gallery.</p>
+          <p className="small muted" style={{ marginTop: 8 }}><span className="ds-kbd">A</span> approve · <span className="ds-kbd">C</span> correction · <span className="ds-kbd">R</span> reject · <span className="ds-kbd">←</span> <span className="ds-kbd">→</span> move · <span className="ds-kbd">F</span> full resolution. After each decision the next photograph that needs you opens{nextTag ? ", then the next vehicle" : ""}.</p>
+          {inv.length > 1 && <p className="small muted">{clientRow!.name}: {inv.filter((r) => r.pending === 0).length} of {inv.length} vehicles fully reviewed · <Link href="/studio/review">all vehicles</Link></p>}
         </div>
 
         <aside className="sw-side">
           {cur && shown && shown.provider !== "original-unchanged" && (
             <div className="sw-box">
               <h3>Review</h3>
-              <form action={reviewOne}>
+              <form action={reviewOne} id="sw-review">
                 <input type="hidden" name="tag" value={tag} /><input type="hidden" name="photo" value={cur.id} /><input type="hidden" name="version" value={shown.id} />
                 <input type="hidden" name="next_photo" value={nextOpen ?? ""} /><input type="hidden" name="opened_at" value={Date.now()} />
-                <label className="small" style={{ display: "block", marginBottom: 10 }}><input type="checkbox" name="components_present" value="yes" /> All vehicle parts are present and unchanged</label>
+                {nextTag && <input type="hidden" name="next_tag" value={nextTag} />}
+                <label className="small" style={{ display: "block", marginBottom: 6 }}><input type="checkbox" name="components_present" value="yes" /> All vehicle parts are present and unchanged</label>
+                {critical && <label className="small" style={{ display: "block", marginBottom: 10 }}><input type="checkbox" name="flags_checked" value="yes" /> I checked the area marked in red</label>}
                 <div className="sw-actions">
                   <button name="verdict" value="acceptable" className="primary">{shown.sandbox ? "Looks right (test)" : "Approve"}</button>
                   <button name="verdict" value="needs_correction">Correction</button>
                   <button name="verdict" value="unacceptable" className="danger">Reject</button>
                 </div>
-                <details style={{ marginTop: 10 }}><summary className="small">Add a note</summary><textarea name="note" rows={3} style={{ width: "100%" }} placeholder="What should change?" /></details>
+                <details style={{ marginTop: 10 }}><summary className="small">What is wrong? (optional)</summary>
+                  <div className="sw-chips">{FLAWS.map(([k, l]) => <label key={k} title={l}><input type="checkbox" name="flaw" value={k} />{l.split(" (")[0]}</label>)}</div>
+                  <textarea name="note" rows={2} style={{ width: "100%", marginTop: 8 }} placeholder="Anything else?" /></details>
               </form>
             </div>)}
 

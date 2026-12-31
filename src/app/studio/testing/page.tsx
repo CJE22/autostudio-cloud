@@ -1,0 +1,20 @@
+// Testing: the technical and experimental photography tools, kept out of everyday work.
+import Link from "next/link";
+
+export default function Testing() {
+  const T: [string, string, string][] = [
+    ["/studio/collections", "Collection tests", "Paid and sandbox test runs of each collection, learned rules and their history (AutoLearn)."],
+    ["/studio/report", "Quality report", "Automatic checks across all results: outlines, kept objects, background vehicles."],
+    ["/studio/classify", "Photo types", "Exterior, interior and detail classification, and corrections you made."],
+    ["/studio/profiles", "Processing profiles", "Versions of the processing settings and how each was tested."],
+    ["/studio/galleries?tools=1", "Complete vehicle sets", "Every angle of one vehicle side by side, inventory triage and validation sets."],
+    ["/studio/simple", "Background removal (classic)", "The earlier background-removal workflow with fixed studio backgrounds."],
+    ["/portfolio?collection=1", "Experimental collections", "Gray studio, white booth, outdoor lot and landscape: not offered to clients."],
+  ];
+  return (
+    <>
+      <div className="ds-head"><div><h1>Testing</h1><p>Technical and experimental tools. Everything here keeps the same safeguards; nothing here is delivered to a dealership.</p></div></div>
+      <div className="ds-tiles">{T.map(([h, t, s]) => <Link key={h} className="ds-tile" href={h}><b>{t}</b><span>{s}</span></Link>)}</div>
+    </>
+  );
+}

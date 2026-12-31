@@ -5,6 +5,7 @@ import { addDealershipManually, decideDealership, startVerificationPlan, stopRes
 import { researchSettings, verificationToday } from "@/lib/research";
 import { evaluate } from "@/lib/autolearn";
 import { Badge, Card, Empty, Page } from "../ui";
+import { isV2 } from "@/lib/ui-mode";
 
 const FEATURE_LABELS: Record<string, string> = { "contact:verified": "verified phone numbers", "transformation:high": "big before/after potential", "bg:outdoor": "outdoor lots",
   "res:large": "large original photos", "res:standard": "standard-size photos", "res:small": "small photos" };
@@ -22,6 +23,7 @@ function Photo({ r }: { r: DiscoverRow }) {
 export default async function Discover({ searchParams }: { searchParams: Promise<DiscoverFilters> }) {
   const f = await searchParams;
   const d = await db();
+  const v2 = await isV2();
   const { rows, tierCounts, total, page, pages, states, liked } = await discoverList(d, f);
   const rs = await researchSettings(d);
   const vt = await verificationToday(d);
@@ -60,7 +62,7 @@ export default async function Discover({ searchParams }: { searchParams: Promise
           <select name="sort" defaultValue={f.sort ?? ""}><option value="">Best opportunities first</option><option value="match">Best match for me</option><option value="inventory">Largest inventory</option><option value="newest">Newest</option></select>
           <button className="primary">Apply</button> <Link href="/discover" className="small">Clear</Link>
         </form>
-        <p className="small muted">&ldquo;Best match for me&rdquo; and the Visual Review order use your profile: busy or inconsistent backgrounds, large original photos, 20–150 vehicles, confirmed phone. {learn.verdict} <Link href="/settings?tab=research#autolearn">Details</Link>. The opportunity tiers use measured facts only.</p>
+        {!v2 && <p className="small muted">&ldquo;Best match for me&rdquo; and the Visual Review order use your profile: busy or inconsistent backgrounds, large original photos, 20–150 vehicles, confirmed phone. {learn.verdict} <Link href="/settings?tab=research#autolearn">Details</Link>. The opportunity tiers use measured facts only.</p>}
         <p className="small muted">{total.toLocaleString()} dealerships · page {page} of {pages}</p>
         {rows.length ? (
           <div className="dlist">{rows.map((r) => {
@@ -71,33 +73,36 @@ export default async function Discover({ searchParams }: { searchParams: Promise
                 <div className="dhead">
                   <div>
                     <Link href={`/prospects/${r.id}`} className="dname">{r.name}</Link> <Badge tone={r.tier === "strong" ? "ok" : r.tier === "potential" ? "info" : r.tier === "low" ? "" : "warn"}>{tierLabel[r.tier]}</Badge>
-                    {r.match >= 6 && <> <Badge tone="info">fits your profile</Badge></>}{r.match <= -2 && <> <Badge>unlike what you look for</Badge></>}
+                    {!v2 && r.match >= 6 && <> <Badge tone="info">fits your profile</Badge></>}{!v2 && r.match <= -2 && <> <Badge>unlike what you look for</Badge></>}
                     <div className="small muted">{[r.city, r.state].filter(Boolean).join(", ") || "Location unknown"}
                       {r.website && <> · <a href={r.website} target="_blank" rel="noreferrer noopener">{r.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}</a></>}
-                      {r.phone && <> · {r.phone} {r.phone_verified ? <Badge tone="ok">verified</Badge> : <Badge>unverified</Badge>}</>}</div>
+                      {r.phone && <> · {r.phone} {!v2 && (r.phone_verified ? <Badge tone="ok">verified</Badge> : <Badge>unverified</Badge>)}</>}</div>
                   </div>
-                  <div className="row">{r.score != null && <span className={`score ${r.score >= 60 ? "hi" : ""}`} title="Evidence score">{r.score}</span>}
+                  <div className="row">{!v2 && r.score != null && <span className={`score ${r.score >= 60 ? "hi" : ""}`} title="Evidence score">{r.score}</span>}
+                    {v2 && <Link className="btn" href={`/prospects/${r.id}`}>Open</Link>}
                     {["discovered", "qualified", "rejected"].includes(r.stage) ? (<>
                       <form action={decideDealership}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="decision" value="saved" /><button className="primary">Save</button></form>
                       {r.stage !== "rejected"
-                        ? <form action={decideDealership}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="decision" value="rejected" /><button>Reject</button></form>
+                        ? <form action={decideDealership}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="decision" value="rejected" /><button>{v2 ? "Dismiss" : "Reject"}</button></form>
                         : <form action={decideDealership}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="decision" value="restored" /><button>Restore</button></form>}
                     </>) : <Badge tone="ok">saved</Badge>}</div>
                 </div>
                 <div className="dfacts small">
                   <span><b>Inventory</b> {inv === "counted" ? <>{r.inventory_size} <Badge tone="info">counted</Badge></> : inv === "estimate" ? <>~{r.inventory_size} <Badge>estimate</Badge></> : <span className="muted">unknown</span>}</span>
                   <span><b>Photos</b> <Photo r={r} /></span>
-                  <span><b>Originals</b> {r.best_width ? `${r.best_width} px` : <span className="muted">unknown</span>}</span>
-                  <span><Badge tone={acc.tone}>{acc.label}</Badge></span>
+                  {!v2 && <span><b>Originals</b> {r.best_width ? `${r.best_width} px` : <span className="muted">unknown</span>}</span>}
+                  {!v2 && <span><Badge tone={acc.tone}>{acc.label}</Badge></span>}
                 </div>
                 <p className="small dwhy"><b>{tierWhy(r)}</b></p>
-                <p className="small dwhy muted">{(r.recommendation.reasons ?? []).slice(0, 3).join(" · ") || "No other evidence recorded yet"}
-                  <span className="muted"> · {r.n_sources} sources · {r.researched_at ? new Date(r.researched_at).toLocaleDateString() : "date unknown"}</span></p>
+                {v2 ? <details className="small"><summary className="muted">Research details</summary><p className="small muted" style={{ margin: "6px 0 0" }}>{(r.recommendation.reasons ?? []).slice(0, 3).join(" · ") || "No other evidence recorded yet"} · originals {r.best_width ? `${r.best_width} px` : "unknown size"} · {acc.label} · evidence score {r.score ?? "—"} · {r.n_sources} sources · {r.researched_at ? new Date(r.researched_at).toLocaleDateString() : "date unknown"}</p></details>
+                  : <p className="small dwhy muted">{(r.recommendation.reasons ?? []).slice(0, 3).join(" · ") || "No other evidence recorded yet"}
+                  <span className="muted"> · {r.n_sources} sources · {r.researched_at ? new Date(r.researched_at).toLocaleDateString() : "date unknown"}</span></p>}
               </article>);
           })}</div>
         ) : <Empty>No dealerships match these filters. Import your research from the original AutoStudio in Settings, or clear the filters.</Empty>}
         {pages > 1 && <p className="row small" style={{ marginTop: 12 }}>{page > 1 && <Link href={qs({ page: String(page - 1) })}>← Previous</Link>} {page < pages && <Link href={qs({ page: String(page + 1) })}>Next →</Link>}</p>}
       </Card>
+      {v2 ? <details className="ds-panel" style={{ padding: "12px 18px", marginTop: 14 }}><summary><b>Research tools</b> <span className="small muted">website verification, add a dealership by hand, how facts are measured</span></summary><div style={{ marginTop: 12 }}>
       <div className="grid two" style={{ marginTop: 14 }}>
         <Card title="Website verification">
           <p className="small">Checks existing dealerships&apos; own websites for current contact details, inventory and listing photos, so the visual review has what it needs. Strong first, then Potential, then the most promising Awaiting verification. Anything verified in the last 30 days is reused. Respects robots.txt and terms; never bypasses a block. $0.</p>
@@ -119,6 +124,29 @@ export default async function Discover({ searchParams }: { searchParams: Promise
       <Card>
         <p className="small muted">&ldquo;Measured&rdquo; means AutoStudio analysed the dealer&apos;s own listing photos where the website allowed it. &ldquo;Estimate&rdquo; and &ldquo;reported&rdquo; come from research and are not verified. Unknown values are shown as unknown.</p>
       </Card>
+      </div></details> : <>
+      <div className="grid two" style={{ marginTop: 14 }}>
+        <Card title="Website verification">
+          <p className="small">Checks existing dealerships&apos; own websites for current contact details, inventory and listing photos, so the visual review has what it needs. Strong first, then Potential, then the most promising Awaiting verification. Anything verified in the last 30 days is reused. Respects robots.txt and terms; never bypasses a block. $0.</p>
+          {rs.website_checks && rs.verify_plan
+            ? <div className="row"><Badge tone="info">running · {vt.today} of {vt.cap} checks used today</Badge>{vt.left === 0 && <span className="small muted">Today&apos;s cap is reached; checks continue after {new Date(vt.resetsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</span>}<form action={stopResearch}><button>Stop all website research</button></form><Link href="/discover/verification" className="small">Results →</Link></div>
+            : <form action={startVerificationPlan} className="row"><input type="hidden" name="plan" value="existing-dealerships" /><select name="cap" defaultValue="60"><option value="30">30 a day</option><option value="60">60 a day</option><option value="100">100 a day</option></select>
+                <button className="primary">Verify existing dealerships</button> <Link href="/discover/verification" className="small">Results →</Link></form>}
+          <p className="small muted">Automatic nationwide discovery: {rs.discovery ? "on" : "off"}.</p>
+        </Card>
+        <Card title="Add a dealership you found">
+          <form action={addDealershipManually} className="stack">
+            <div className="row"><input name="name" placeholder="Dealership name" required /><input name="website" placeholder="Website" required /></div>
+            <div className="row"><input name="city" placeholder="City" /><input name="state" placeholder="State" style={{ width: 60 }} /><input name="source" placeholder="Where you found it (e.g. Google Maps)" /></div>
+            <div><button>Add (duplicates are refused)</button></div>
+          </form>
+          <p className="small muted">OpenStreetMap is incomplete, so add dealerships from any source you use.</p>
+        </Card>
+      </div>
+      <Card>
+        <p className="small muted">&ldquo;Measured&rdquo; means AutoStudio analysed the dealer&apos;s own listing photos where the website allowed it. &ldquo;Estimate&rdquo; and &ldquo;reported&rdquo; come from research and are not verified. Unknown values are shown as unknown.</p>
+      </Card>
+      </>}
     </Page>
   );
 }

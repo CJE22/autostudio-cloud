@@ -19,7 +19,7 @@ export async function simpleGallery(d: Db, tag: string, preferred = "light_gray"
         (SELECT pv.params->>'uncertainty' FROM photo_versions pv WHERE pv.photo_id = p.id AND pv.provider LIKE 'photoroom-%-hd-shadow-padded' AND pv.params ? 'uncertainty' ORDER BY pv.created_at DESC LIMIT 1)) uncertainty,
       (SELECT c.flags FROM outline_checks c WHERE c.photo_id = p.id AND c.model = 'rfdetr-seg-medium') rf_flags
     FROM photos p LEFT JOIN LATERAL (SELECT id, path, provider, sandbox, checks, params->>'background' background FROM photo_versions
-      WHERE photo_id = p.id AND provider IN ('photoroom-native', 'hybrid-photoroom-shadow', 'original-unchanged', 'simulated', 'interior-background', 'environment')
+      WHERE photo_id = p.id AND provider IN ('photoroom-native', 'hybrid-photoroom-shadow', 'original-unchanged', 'simulated', 'interior-background', 'environment', 'autoscene')
       ORDER BY sandbox, (COALESCE(params->>'background', '') IN ($2, $3)) DESC, created_at DESC LIMIT 1) v ON true
     WHERE $1 = ANY(p.tags) ORDER BY p.original_name`, [tag, preferred, ENV[preferred] ? preferred : INTERIOR_STUDIO[preferred] ?? "soft-gray-booth"]);
 }

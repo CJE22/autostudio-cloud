@@ -25,23 +25,34 @@ export function Icon({ d, size = 18 }: { d: string; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 }
 
-const tab = (t: string) => (p: string, q: URLSearchParams) => p === "/settings" && (q.get("tab") ?? "business") === t;
+const tab = (...t: string[]) => (p: string, q: URLSearchParams) => p === "/settings" && t.includes(q.get("tab") ?? "business");
+// Everyday navigation only. Technical and experimental tools sit one level down (Studio → Testing, Settings → Advanced).
 const SECTIONS: Section[] = [
-  { key: "overview", label: "Overview", href: "/", icon: I.overview, match: (p) => p === "/" || p === "/search" || p === "/notifications" },
+  { key: "home", label: "Home", href: "/", icon: I.overview, match: (p) => p === "/" || p === "/search" || p === "/notifications" },
   { key: "discover", label: "Discover", href: "/discover", icon: I.discover, match: (p) => p.startsWith("/discover"),
-    subs: [{ href: "/discover", label: "Dealerships", match: (p) => p === "/discover" }, { href: "/discover/review", label: "Visual review" }, { href: "/discover/verification", label: "Verification" }] },
+    subs: [{ href: "/discover", label: "Dealerships", match: (p) => p === "/discover" }, { href: "/discover/review", label: "Photo review" }, { href: "/discover/verification", label: "Website checks" }] },
   { key: "prospects", label: "Prospects", href: "/prospects", icon: I.prospects, match: (p) => p.startsWith("/prospects") },
   { key: "clients", label: "Clients", href: "/clients", icon: I.clients, match: (p) => p.startsWith("/clients") },
-  { key: "studio", label: "Studio", href: "/studio/workspace", icon: I.studio, match: (p) => p.startsWith("/studio"),
-    subs: [{ href: "/studio/workspace", label: "Workspace" }, { href: "/studio/collections", label: "Collection tests" }, { href: "/studio/autoscene", label: "AutoScene galleries" }, { href: "/studio/simple", label: "Import & process" }, { href: "/studio/galleries", label: "Galleries" },
-      { href: "/studio/classify", label: "Photo types" }, { href: "/studio/report", label: "Quality" }, { href: "/studio/profiles", label: "AutoLearn" },
-      { href: "/studio", label: "Batches & tools", match: (p) => p === "/studio" || p.startsWith("/studio/batches") || p.startsWith("/studio/photos") }] },
+  { key: "studio", label: "Studio", href: "/studio/home", icon: I.studio, match: (p) => p.startsWith("/studio"),
+    subs: [
+      { href: "/studio/home", label: "Overview", match: (p) => p === "/studio/home" },
+      { href: "/studio/new", label: "Create job", match: (p) => p === "/studio/new" || p === "/studio/simple" },
+      { href: "/studio", label: "Active jobs", match: (p) => p === "/studio" || p.startsWith("/studio/batches") },
+      { href: "/studio/review", label: "Review photographs", match: (p) => p === "/studio/review" || p === "/studio/workspace" || p.startsWith("/studio/photos") },
+      { href: "/studio/galleries", label: "Completed jobs" },
+      { href: "/studio/autoscene", label: "Galleries & demonstrations" },
+      { href: "/studio/testing", label: "Testing", match: (p) => ["/studio/testing", "/studio/collections", "/studio/classify", "/studio/report", "/studio/profiles"].includes(p) }] },
   { key: "portfolio", label: "Portfolio", href: "/portfolio", icon: I.portfolio, match: (p) => p.startsWith("/portfolio"),
-    subs: [{ href: "/portfolio", label: "Showcase", match: (p, q) => p === "/portfolio" && !q.get("collection") }, { href: "/portfolio?collection=1", label: "Environments", match: (p, q) => p === "/portfolio" && !!q.get("collection") }] },
+    subs: [{ href: "/portfolio", label: "Sample work", match: (p, q) => p === "/portfolio" && !q.get("collection") }, { href: "/portfolio?collection=1", label: "Photography styles", match: (p, q) => p === "/portfolio" && !!q.get("collection") }] },
   { key: "business", label: "Business", href: "/business", icon: I.business, match: (p) => p.startsWith("/business") },
   { key: "settings", label: "Settings", href: "/settings", icon: I.settings, match: (p) => p.startsWith("/settings"),
-    subs: [["business", "Business profile"], ["appearance", "Appearance"], ["advanced", "Integrations"], ["photography", "Photography"], ["research", "Automation"],
-      ["quality", "Quality control"], ["spending", "Spending limits"], ["storage", "Storage & backups"], ["permissions", "Privacy & security"]].map(([k, l]) => ({ href: `/settings?tab=${k}`, label: l, match: tab(k) })) },
+    subs: [
+      { href: "/settings?tab=business", label: "Business profile", match: tab("business") },
+      { href: "/settings?tab=photography", label: "Photography preferences", match: tab("photography") },
+      { href: "/settings?tab=advanced", label: "Integrations", match: tab("advanced") },
+      { href: "/settings?tab=spending", label: "Spending & credit limits", match: tab("spending") },
+      { href: "/settings?tab=appearance", label: "Appearance", match: tab("appearance") },
+      { href: "/settings?tab=system", label: "Advanced settings", match: tab("system", "research", "quality", "storage", "permissions") }] },
 ];
 
 export function Shell({ children, unread, attention, account, theme, db }: { children: ReactNode; unread: number; attention: number;

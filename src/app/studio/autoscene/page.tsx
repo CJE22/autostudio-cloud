@@ -105,7 +105,7 @@ export default async function AutoScenePage({ searchParams }: { searchParams: Pr
                     const p = photos.get(pid); const rv = ch?.review?.find((r) => r.photoId === pid), hard = ch?.excluded?.find((r) => r.photoId === pid);
                     const inConf = conf?.photos.includes(pid);
                     return (<div key={pid} className="small" style={{ opacity: hard ? 0.55 : 1 }}>
-                      {p && <a href={img(p.original_path, 2400)} target="_blank"><img src={img(p.original_path, 360)} alt="" style={{ width: "100%", borderRadius: 6 }} /></a>}
+                      {p && <a href={img(p.original_path, 2400)} target="_blank"><img loading="lazy" decoding="async" src={img(p.original_path, 360)} alt="" style={{ width: "100%", borderRadius: 6 }} /></a>}
                       <div className="muted">{p ? nice(p.original_name).slice(0, 40) : pid}</div>
                       {hard ? <div className="ds-note bad">Left out: {hard.why}</div>
                         : rv ? <label className="ds-note"><input type="checkbox" name="include" value={pid} defaultChecked={!!inConf} /> Include — AutoScene was unsure: {rv.why}</label>
@@ -114,7 +114,7 @@ export default async function AutoScenePage({ searchParams }: { searchParams: Pr
                   })}
                 </div>
                 <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                  <select name="env" defaultValue={`${sc.collection}/${sc.variant}`}>
+                  <select name="env" defaultValue={(() => { const pref = (sc.analysis as { preferred?: string }).preferred; if (!pref || pref === sc.collection) return `${sc.collection}/${sc.variant}`; const v = envs.find(([c]) => c === pref); return v ? `${v[0]}/${v[1]}` : `${sc.collection}/${sc.variant}`; })()}>
                     {envs.map(([c, v]) => <option key={`${c}/${v}`} value={`${c}/${v}`}>{envName(c, v)}{isLaunch(c) ? "" : " (in development)"}</option>)}
                   </select>
                   <select name="weather" defaultValue={sc.weather ?? ""}><option value="">Weather (outdoor only)</option><option value="sun">Sun</option><option value="overcast">Overcast</option></select>
@@ -132,8 +132,8 @@ export default async function AutoScenePage({ searchParams }: { searchParams: Pr
                     const p = photos.get(v.photo_id); const anchor = `v${v.id.slice(0, 8)}`;
                     const flags = (v.checks.flags ?? []).filter((f) => f.code !== "sandbox_watermark" && f.code !== "needs_owner_approval");
                     return (<div key={v.id} id={anchor} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 260px", gap: 10, alignItems: "start" }}>
-                      {p && <a href={img(p.original_path, 4000)} target="_blank"><img src={img(p.original_path, 640)} alt="original" style={{ width: "100%", borderRadius: 6 }} /></a>}
-                      <a href={img(v.path, 4000)} target="_blank" style={{ position: "relative", display: "block" }}><img src={img(v.path, 640)} alt="result" style={{ width: "100%", borderRadius: 6, display: "block" }} />
+                      {p && <a href={img(p.original_path, 4000)} target="_blank"><img loading="lazy" decoding="async" src={img(p.original_path, 640)} alt="original" style={{ width: "100%", borderRadius: 6 }} /></a>}
+                      <a href={img(v.path, 4000)} target="_blank" style={{ position: "relative", display: "block" }}><img loading="lazy" decoding="async" src={img(v.path, 640)} alt="result" style={{ width: "100%", borderRadius: 6, display: "block" }} />
                         {flags.flatMap((f) => f.boxes ?? []).map((b, i) => <span key={i} title="Marked by the automatic check" style={{ position: "absolute", left: `${b[0] * 100}%`, top: `${b[1] * 100}%`, width: `${(b[2] - b[0]) * 100}%`, height: `${(b[3] - b[1]) * 100}%`, border: "3px solid #e5484d", borderRadius: 4, boxShadow: "0 0 0 2px #fff" }} />)}</a>
                       <div className="small" style={{ display: "grid", gap: 6 }}>
                         <div>{p ? nice(p.original_name).slice(0, 48) : ""}</div>

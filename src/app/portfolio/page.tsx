@@ -23,20 +23,20 @@ export default async function Portfolio({ searchParams }: { searchParams: Promis
   const experimental = v2 ? Number((await d.query<{ n: number }>(`SELECT count(*)::int n FROM photo_versions v WHERE v.provider = 'environment'
     AND NOT EXISTS (SELECT 1 FROM version_reviews r WHERE r.version_id = v.id AND r.verdict = 'acceptable')`))[0]?.n ?? 0) : 0;
   if (v2 && f.collection) return (
-    <Page title="Environments" sub="Experimental: AutoStudio's environment designs on real photographs. Not offered to customers until you approve the photography.">
+    <Page title="Photography styles" sub="Traditional Showroom and Luxury Charcoal Studio are offered to dealerships. Every other style here is experimental and is never shown as finished work.">
       <BackgroundCollection gallery={f.gallery} msg={f.msg} />
     </Page>);
   const ready = cands.filter((c) => c.publishable);
   const galleries = [...new Set(ready.map((c) => c.gallery).filter((g): g is string => !!g))];
   return (
-    <Page title="Portfolio" sub="Genuine before-and-after examples to show dealerships. Only approved, unwatermarked results with publishing rights.">
+    <Page title="Portfolio" sub={v2 ? "Sample work to show dealerships: only photographs you approved, with the photographer credited where the licence requires it." : "Genuine before-and-after examples to show dealerships. Only approved, unwatermarked results with publishing rights."}>
       <div className="row" style={{ marginBottom: 12 }}>
         <Link className="btn primary" href="/portfolio?present=1" target="_blank">Open presentation for a dealer</Link>
         {items.length > 0 && <a className="btn" href={`/api/portfolio-zip?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][])}`}>Download examples (ZIP)</a>}
         <span className="small muted">{items.length} example{items.length === 1 ? "" : "s"} in the portfolio</span>
       </div>
       {v2 && <div className="ds-kpis three" style={{ marginBottom: 16 }}>
-        <div className="ds-kpi"><div className="ds-kpi-label"><span className="badge ok">Approved production</span></div><div className="ds-kpi-value">{items.length}</div><div className="ds-kpi-note">approved, unwatermarked, with publishing rights: shown to dealers</div></div>
+        <div className="ds-kpi"><div className="ds-kpi-label"><span className="badge ok">Approved sample work</span></div><div className="ds-kpi-value">{items.length}</div><div className="ds-kpi-note">approved, unwatermarked, with publishing rights: shown to dealers</div></div>
         <div className="ds-kpi"><div className="ds-kpi-label"><span className="badge warn">Experimental</span></div><div className="ds-kpi-value">{experimental}</div><div className="ds-kpi-note">environment and test results not approved for customers</div></div>
         <div className="ds-kpi"><div className="ds-kpi-label"><span className="badge">Conceptual references</span></div><div className="ds-kpi-value">—</div><div className="ds-kpi-note">design references are never presented as AutoStudio results</div></div>
       </div>}

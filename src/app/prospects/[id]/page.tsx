@@ -6,6 +6,7 @@ import { DEFAULT_BUSINESS, DEFAULT_PRICING, getSetting, problemFacts, salesPacka
 import { completeTask, decideDealership, logContact, setVisualAssessment, recordPermission, refreshDealer, saveDealerNotes, setPipeline } from "../../actions";
 import { researchSettings } from "@/lib/research";
 import { Badge, Card, Empty, Page, usd } from "../../ui";
+import { isV2 } from "@/lib/ui-mode";
 
 type X = Record<string, unknown>;
 const SCOPES: Record<string, string> = { photos: "Use their photos", automated_access: "Automated website access", external_ai: "Send photos to Photoroom", branding: "Use their branding", ongoing: "Ongoing inventory", publishing: "Publish results" };
@@ -32,11 +33,12 @@ export default async function Prospect({ params, searchParams }: { params: Promi
   const sources = (x.sources as string[]) ?? [];
   const step = x.pipeline as string | null;
   const pa = x.photo_assessment as { photo_source?: { best_width?: number } } | null;
-  return (
-    <Page title={x.name} sub={[x.city, x.state].filter(Boolean).join(", ") || "Location unknown"}>
+  const S_head = (<>
       <p className="small"><Link href="/prospects">← Prospects</Link> · <Link href="/discover">Discover</Link></p>
       {x.is_test ? <p className="small"><Badge tone="warn">TEST RECORD</Badge> Simulated data for checking the workflow. Kept out of your real lists and figures.</p> : null}
       {duplicate && <p className="small"><Badge tone="info">already here</Badge> This dealership was already in AutoStudio, so no duplicate was added.</p>}
+  </>);
+  const S_pipe = (<>
       <Card title="Sales pipeline">
         {step ? (
           <div className="row">{PIPELINE.map(([k, l]) => (
@@ -54,6 +56,8 @@ export default async function Prospect({ params, searchParams }: { params: Promi
         {client && <p className="small"><Link href={`/clients/${client.id}`} className="btn primary">Open client workspace →</Link></p>}
         {x.next_follow_up ? <p className="small">Next follow-up: <b>{new Date(String(x.next_follow_up)).toLocaleDateString()}</b></p> : null}
       </Card>
+  </>);
+  const S_facts = (<>
       <div className="grid">
         <Card title="Dealership">
           <p className="small">{x.website ? <a href={String(x.website)} target="_blank" rel="noreferrer noopener">{String(x.website)}</a> : <span className="muted">No website recorded</span>}</p>
@@ -76,6 +80,8 @@ export default async function Prospect({ params, searchParams }: { params: Promi
           <p className="small">{x.email ? String(x.email) : <span className="muted">No public email found</span>}</p>
         </Card>
       </div>
+  </>);
+  const S_photos = (<>
       <Card title="Photography opportunities">
         {facts.length ? <ul className="small">{facts.map((f) => <li key={f.text}>{f.text} {f.verified ? <Badge tone="info">measured</Badge> : <Badge>research note, not verified</Badge>}</li>)}</ul> : <Empty>No photography assessment yet.</Empty>}
         {cautions.length > 0 && <ul className="small">{cautions.map((c) => <li key={c}><Badge tone="warn">caution</Badge> {c}</li>)}</ul>}
@@ -90,6 +96,8 @@ export default async function Prospect({ params, searchParams }: { params: Promi
         })()}
         {p.listings.length > 0 && <><h3>Example listings</h3><ul className="small plain">{p.listings.map((l) => <li key={l.id}>{l.listing_url ? <a href={l.listing_url} target="_blank" rel="noreferrer noopener">{l.title ?? l.listing_url}</a> : l.title} <span className="muted">{l.photo_count ?? "?"} photos{l.price ? ` · ${usd(Number(l.price))}` : ""}</span></li>)}</ul></>}
       </Card>
+  </>);
+  const S_call = (<>
       <div className="grid">
         <Card title="Call script" id="script">
           {pkg.warnings.map((w) => <p key={w} className="small"><Badge tone="warn">note</Badge> {w}</p>)}
@@ -101,6 +109,8 @@ export default async function Prospect({ params, searchParams }: { params: Promi
           <p className="small muted">Copy it into your own email. AutoStudio never sends messages for you.</p>
         </Card>
       </div>
+  </>);
+  const S_pricing = (<>
       <div className="grid">
         <Card title="Pricing estimate" id="pricing">
           <ul className="small">{pkg.quote.lines.map((l) => <li key={l}>{l}</li>)}</ul>
@@ -112,6 +122,8 @@ export default async function Prospect({ params, searchParams }: { params: Promi
           <p className="small muted">Portfolio examples available to send: {p.portfolioCount}.</p>
         </Card>
       </div>
+  </>);
+  const S_log = (<>
       <div className="grid">
         <Card title="Record a call or email" id="log">
           <form action={logContact} className="stack">
@@ -137,10 +149,49 @@ export default async function Prospect({ params, searchParams }: { params: Promi
           </form>
         </Card>
       </div>
+  </>);
+  const S_notes = (<>
       <Card title="Notes and sources">
         <form action={saveDealerNotes} className="stack"><input type="hidden" name="id" value={id} /><textarea name="notes" rows={4} defaultValue={String(x.notes ?? "")} /><button>Save notes</button></form>
         {sources.length > 0 && <ul className="small plain">{sources.map((s) => <li key={s}><a href={s} target="_blank" rel="noreferrer noopener">{s}</a></li>)}</ul>}
       </Card>
+
+  </>);
+  const v2 = await isV2();
+  const { salesStage, stageContext, STAGES } = await import("@/lib/sales-stage");
+  const ss = salesStage({ id, pipeline: String(step ?? "new"), phone: (x.phone as string | null) ?? null, next_follow_up: (x.next_follow_up as string | null) ?? null }, await stageContext(d));
+  const stIdx = STAGES.findIndex(([k]) => k === ss.stage);
+  if (v2) return (
+    <>
+      <div className="ds-head"><div><h1>{x.name}</h1><p>{[x.city, x.state].filter(Boolean).join(", ") || "Location unknown"}{x.website ? <> · <a href={String(x.website)} target="_blank" rel="noreferrer noopener">website</a></> : null}{x.phone ? ` · ${String(x.phone)}` : ""}{x.inventory_size ? ` · ${String(x.inventory_size)} vehicles` : ""}</p></div>
+        <div className="ds-actions">{client && <Link className="btn primary" href={`/clients/${client.id}`}>Open client profile</Link>}<Link className="btn" href="/prospects">All prospects</Link></div></div>
+      {x.is_test ? <div className="ds-note">TEST RECORD: simulated data, kept out of your real lists and figures.</div> : null}
+      {duplicate && <div className="ds-note ok">This dealership was already in AutoStudio, so no duplicate was added.</div>}
+      {step ? <>
+        <ol className="ds-steps">{STAGES.map(([k, l], i) => <li key={k} className={i < stIdx ? "done" : i === stIdx ? "on" : ""}><b>{i < stIdx ? "✓" : i + 1}</b>{k === "closed" && ss.stage === "closed" ? (ss.won ? "Won" : "Lost") : l}</li>)}</ol>
+        <section className="ds-panel" style={{ padding: "14px 18px" }}>
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+            <div><div className="small muted">Next step</div><div style={{ fontSize: 15, fontWeight: 550 }}>{ss.next}</div></div>
+            <div className="row" style={{ gap: 8 }}><a className="btn" href="#call">Call script</a><a className="btn" href="#log">Record a call</a>{ss.stage === "permission" && <Link className="btn primary" href={client ? `/studio/new?client=${client.id}` : "/studio/new"}>Create demonstration</Link>}</div>
+          </div>
+          <details style={{ marginTop: 10 }}><summary className="small">Change the step by hand</summary><div style={{ marginTop: 8 }}>{S_pipe}</div></details>
+        </section></> : S_pipe}
+      <div className="ds-sec">
+        <nav className="ds-secnav" aria-label="Sections"><a href="#call">Call and email</a><a href="#log">History</a><a href="#perm">Permissions</a><a href="#photos">Their photos</a><a href="#pricing">Pricing and proposal</a><a href="#notes">Notes</a><a href="#research">Research details</a></nav>
+        <div>
+          <div id="call">{S_call}</div>
+          <div id="perm">{S_log}</div>
+          <div id="photos">{S_photos}</div>
+          {S_pricing}
+          <div id="notes">{S_notes}</div>
+          <details id="research" className="ds-panel" style={{ padding: "12px 18px" }}><summary><b>Research details</b> <span className="small muted">website facts, inventory history, phone sources</span></summary><div style={{ marginTop: 12 }}>{S_facts}</div></details>
+        </div>
+      </div>
+    </>
+  );
+  return (
+    <Page title={x.name} sub={[x.city, x.state].filter(Boolean).join(", ") || "Location unknown"}>
+      {S_head}{S_pipe}{S_facts}{S_photos}{S_call}{S_pricing}{S_log}{S_notes}
     </Page>
   );
 }
