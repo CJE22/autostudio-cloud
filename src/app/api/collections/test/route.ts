@@ -75,6 +75,21 @@ export async function POST(req: Request) {
     await d.query("INSERT INTO audit_log (actor, action, target, details) VALUES ('owner', 'scene.run_queued', $1, $2)", [String(b.sceneId), JSON.stringify({ expPrefix: b.expPrefix, guidance: b.guidance ?? null, sandbox: true })]);
     return NextResponse.json({ queued: q.created ? 1 : 0 });
   }
+  if (b.action === "reconcile-stage") {
+    // corrects a stage's credit counter to the number of paid calls that actually produced a result (one credit each),
+    // checked against Photoroom's own account; never raises a ceiling, never deletes a record (audit-logged)
+    const stage = String(b.stage ?? ""); const d = await db();
+    const n = Number((await d.query<{ n: number }>("SELECT count(*)::int n FROM photo_versions WHERE provider = 'autoscene' AND NOT sandbox AND params->>'stage' = $1", [stage]))[0].n);
+    const a = (await d.query<{ value: { used: number; stageUsed?: Record<string, number> } }>("SELECT value FROM app_settings WHERE key = 'collection_paid_authorization'"))[0]?.value;
+    const recorded = a?.stageUsed?.[stage] ?? 0, over = recorded - n;
+    if (over <= 0) return NextResponse.json({ stage, recorded, results: n, corrected: 0 });
+    await d.query(`UPDATE app_settings SET value = jsonb_set(jsonb_set(value, '{used}', to_jsonb((value->>'used')::numeric - $2::numeric)), '{stageUsed}', COALESCE(value->'stageUsed', '{}'::jsonb) || jsonb_build_object($1::text, $3::numeric)) WHERE key = 'collection_paid_authorization'`, [stage, over, n]);
+    const price = 0.1;
+    await d.query(`UPDATE usage_events SET units = 1, cost_usd = $2 WHERE operation = 'production.scene_render' AND ok AND units > 1 AND detail LIKE $1`, [`scene:%`, price]);
+    await d.query(`UPDATE photo_versions SET params = params || '{"credits": 1}'::jsonb WHERE provider = 'autoscene' AND NOT sandbox AND params->>'stage' = $1 AND (params->>'credits')::numeric <> 1`, [stage]);
+    await d.query("INSERT INTO audit_log (actor, action, target, details) VALUES ($1, 'credits.reconciled', $2, $3)", [String(b.by ?? "owner"), stage, JSON.stringify({ recorded, results: n, corrected: over, photoroomAvailable: b.photoroomAvailable ?? null })]);
+    return NextResponse.json({ stage, recorded, results: n, corrected: over });
+  }
   if (b.action === "render-concurrency") {
     // controlled parallel Photoroom calls: 0 = everything in the main lane (as before); 1-3 = that many render lanes
     // beside the main lane, which then keeps the local quality checks. Credit claims stay one atomic update each.

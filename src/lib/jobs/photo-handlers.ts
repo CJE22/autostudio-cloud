@@ -277,9 +277,10 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const ms = Date.now() - t0;
     void called;
     const after = await getAccount(f, "production").catch(() => null);
-    const used = after?.available != null && before.available != null ? Math.max(0, +(before.available - after.available).toFixed(2)) : 1;
-    if (used !== 1) await db.query(`UPDATE app_settings SET value = jsonb_set(jsonb_set(value, '{used}', to_jsonb((value->>'used')::numeric + $1::numeric)),
-        '{stageUsed}', COALESCE(value->'stageUsed', '{}'::jsonb) || jsonb_build_object($2::text, COALESCE((value->'stageUsed'->>$2)::numeric, 0) + $1::numeric)) WHERE key = 'collection_paid_authorization'`, [used - 1, stage]);
+    // ONE credit per successful edit (Photoroom Plus). The balance change is NOT used to count: with parallel calls it
+    // includes the other lane's call (31 Dec 2026: 7 renders were counted as 12). Photoroom's own balance is kept with
+    // the result and reconciled against the records afterwards.
+    const used = 1;
     await recordUsage(db, { provider: "photoroom", operation: "production.scene_render", ok: true, sandbox: false, units: used, costUsd: price * used, jobId: job.id, detail: claimKey });
     const dir = sceneResultPath(pl.photoId, pl.expId); fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "result.png"), png);
