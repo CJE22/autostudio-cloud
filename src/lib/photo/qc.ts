@@ -148,7 +148,7 @@ export async function postRenderChecks(db: Db, versionId: string): Promise<PostC
   const mask = await vehicleMask(db, v.photo_id);
   const t0 = Date.now();
   const bgOn = await ruleEnabled(db, "qc.background_vehicles"), keptOn = await ruleEnabled(db, "qc.kept_foreground");
-  const bg = bgOn ? await engineCall<{ found: PostChecks["found"] }>("backgroundCheck", { resultPath: file, vehicleMaskPath: mask, modelPath: rf, tiles: [6, 4], threshold: 0.3, augment: true }) : { found: [] };
+  const bg = bgOn ? await engineCall<{ found: PostChecks["found"] }>("backgroundCheck", { resultPath: file, vehicleMaskPath: mask, modelPath: rf, tiles: [6, 4], threshold: 0.3, augment: true, skipCovered: true }) : { found: [] };
   const kept = keptOn ? await engineCall<PostChecks["kept"]>("keptForeground", { originalPath: abs(orig.original_path), resultPath: file, vehicleMaskPath: mask }) : { keptShare: 0, regions: [] };
   const stats = await engineCall("backgroundStats", { resultPath: file, vehicleMaskPath: mask });
   const reasons: string[] = [];

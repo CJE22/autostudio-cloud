@@ -81,7 +81,15 @@ export function tileGrid(W, H, cols, rows) {
  *  working copy `width` x `height` (at most 1600 px on the long side), with each instance's mask rasterised on demand. */
 /** `augment`: also look at the picture upside down (a car mirrored in a glossy floor or wet ground appears the right
  *  way up), in 4 x 3 tiles. */
-export async function detectInstances({ imagePath, modelPath, tiles = [3, 2], threshold = 0.3, augment = false }) {
+/** Share of a region covered by a 0/1 mask (W x H), optionally mirrored top to bottom. */
+function coverage(mask, W, H, [x, y, w, h], flipped = false) {
+  let n = 0, c = 0;
+  for (let yy = y; yy < y + h; yy += 2) { const sy = flipped ? H - 1 - yy : yy; for (let xx = x; xx < x + w; xx += 2) { n++; if (mask[sy * W + xx]) c++; } }
+  return n ? c / n : 0;
+}
+export const SKIP_COVERED = 0.85;
+
+export async function detectInstances({ imagePath, modelPath, tiles = [3, 2], threshold = 0.3, augment = false, skipMaskPath = null }) {
   const t0 = Date.now();
   const img = sharp(imagePath, { failOn: "none" }).rotate();
   const meta = await img.metadata();
@@ -89,13 +97,22 @@ export async function detectInstances({ imagePath, modelPath, tiles = [3, 2], th
   const k = Math.min(1, 1600 / Math.max(w0, h0)), W = Math.round(w0 * k), H = Math.round(h0 * k);
   const rgb = await sharp(imagePath, { failOn: "none" }).rotate().resize(W, H, { fit: "fill" }).removeAlpha().toColourspace("srgb").raw().toBuffer();
   const regions = tileGrid(W, H, tiles[0], tiles[1]);
-  let all = [];
-  for (const [i, r] of regions.entries()) for (const d of await runRegion(modelPath, rgb, W, H, r, threshold)) all.push({ ...d, tile: i, pass: "plain" });
+  // speed (31 Dec 2026): a tile almost entirely covered by the vehicle itself cannot show a background vehicle, so it is
+  // not searched; the whole picture is always searched. Findings are compared with and without this on real results.
+  const skipMask = skipMaskPath ? await loadMask(skipMaskPath, W, H, { dilate: 6 }) : null;
+  let all = [], skipped = 0;
+  for (const [i, r] of regions.entries()) {
+    if (i > 0 && skipMask && coverage(skipMask, W, H, r) >= SKIP_COVERED) { skipped++; continue; }
+    for (const d of await runRegion(modelPath, rgb, W, H, r, threshold)) all.push({ ...d, tile: i, pass: "plain" });
+  }
   if (augment) {
     // measured 29 Dec 2026 (synthetic challenge set): the upside-down pass found 2 more of 5 mirrored cars with no
     // false alarms; a contrast-boosted pass added nothing and was dropped
     const flip = await sharp(rgb, { raw: { width: W, height: H, channels: 3 } }).flip().raw().toBuffer();
-    for (const [i, r] of tileGrid(W, H, 4, 3).entries()) for (const d of await runRegion(modelPath, flip, W, H, r, threshold, true)) all.push({ ...d, tile: i, pass: "upside-down" });
+    for (const [i, r] of tileGrid(W, H, 4, 3).entries()) {
+      if (i > 0 && skipMask && coverage(skipMask, W, H, r, true) >= SKIP_COVERED) { skipped++; continue; }
+      for (const d of await runRegion(modelPath, flip, W, H, r, threshold, true)) all.push({ ...d, tile: i, pass: "upside-down" });
+    }
   }
   // merge duplicates across tiles: same class group, heavy overlap (IoU > 0.5, or one mostly inside the other)
   all.sort((a, b) => b.score - a.score);
@@ -109,7 +126,7 @@ export async function detectInstances({ imagePath, modelPath, tiles = [3, 2], th
     if (dup) { dup.seenIn = (dup.seenIn ?? 1) + 1; continue; }
     kept.push(d);
   }
-  return { W, H, w0, h0, ms: Date.now() - t0, regions: regions.length, instances: kept.map((d) => ({ cls: d.cls, name: CLASS_NAMES[d.cls] ?? `class ${d.cls}`, score: d.score, box: d.box.map((v) => Math.round(v)), tile: d.tile, pass: d.pass, seenIn: d.seenIn ?? 1, mask: d.mask, maskPixels: d.maskPixels })) };
+  return { W, H, w0, h0, ms: Date.now() - t0, regions: regions.length, skipped, instances: kept.map((d) => ({ cls: d.cls, name: CLASS_NAMES[d.cls] ?? `class ${d.cls}`, score: d.score, box: d.box.map((v) => Math.round(v)), tile: d.tile, pass: d.pass, seenIn: d.seenIn ?? 1, mask: d.mask, maskPixels: d.maskPixels })) };
 }
 
 /** Rasterises an instance mask into a W x H Uint8Array (1 = object). */
@@ -135,8 +152,8 @@ export async function loadMask(file, W, H, { dilate = 0 } = {}) {
 
 /** Background check of a generated photo: vehicles (and people) outside the original vehicle's outline.
  *  An instance counts as "the original vehicle" when most of it lies inside the (slightly widened) outline. */
-export async function backgroundCheck({ resultPath, vehicleMaskPath, modelPath, tiles = [3, 2], threshold = 0.3, minPixels = 120, augment = false }) {
-  const det = await detectInstances({ imagePath: resultPath, modelPath, tiles, threshold, augment });
+export async function backgroundCheck({ resultPath, vehicleMaskPath, modelPath, tiles = [3, 2], threshold = 0.3, minPixels = 120, augment = false, skipCovered = false }) {
+  const det = await detectInstances({ imagePath: resultPath, modelPath, tiles, threshold, augment, skipMaskPath: skipCovered ? vehicleMaskPath : null });
   const { W, H } = det;
   const veh = await loadMask(vehicleMaskPath, W, H, { dilate: 6 });
   let vx1 = W, vx2 = 0, vy1 = H, vy2 = 0;
@@ -172,7 +189,7 @@ export async function backgroundCheck({ resultPath, vehicleMaskPath, modelPath, 
     found.push({ kind: reflection ? "reflection" : isVeh ? "vehicle" : "person", name: d.name, score: +d.score.toFixed(3), box: d.box, pixels: outside, insideShare: +share.toFixed(2), tile: d.tile, pass: d.pass, seenIn: d.seenIn,
       size: outside / (W * H) });
   }
-  return { ms: det.ms, regions: det.regions, W, H, found, detected: det.instances.map((d) => ({ name: d.name, score: +d.score.toFixed(3), box: d.box })) };
+  return { ms: det.ms, regions: det.regions, skipped: det.skipped, W, H, found, detected: det.instances.map((d) => ({ name: d.name, score: +d.score.toFixed(3), box: d.box })) };
 }
 
 /** Kept foreground: areas outside the vehicle where the generated photo still shows the ORIGINAL pixels, i.e. things
