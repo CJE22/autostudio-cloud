@@ -15,6 +15,7 @@ const local = (req: Request) => ["127.0.0.1", "localhost", "::1"].includes(new U
 export async function GET(req: Request) {
   if (!local(req)) return NextResponse.json({ error: "local only" }, { status: 403 });
   const d = await db();
+  const b_perf = new URL(req.url).searchParams.get("perf") === "1";
   const jobs = await d.query<{ test: string; status: string; attempts: number; last_error: string | null; run_after: string }>(
     "SELECT payload->>'testId' test, kind, status, attempts, last_error, run_after FROM jobs WHERE kind IN ('photo.collection_test', 'photo.collection_test_paid') ORDER BY id");
   const versions = await d.query<{ test: string; id: string; ms: number; review: string | null }>(
@@ -26,8 +27,10 @@ export async function GET(req: Request) {
   const sceneVersions = await d.query("SELECT id, photo_id, path, params->>'expId' exp, (params->>'ms')::int ms, checks->'preservation' preservation, checks->'qc'->'reasons' qc, checks->>'autoVerdict' auto, (checks->'qc'->>'ms')::int qc_ms, sandbox, (params->>'credits')::numeric credits, created_at FROM photo_versions WHERE provider = 'autoscene' ORDER BY created_at");
   const conditions = await d.query("SELECT photo_id, place, place_confidence, light, measured_at FROM photo_conditions");
   const jobTimes = await d.query(`SELECT kind, payload->>'expId' exp, payload->>'photoId' "photoId", status, started_at, finished_at, created_at FROM jobs WHERE kind IN ('photo.scene_render', 'photo.scene_render_paid', 'photo.scene_qc') ORDER BY id`);
-  const renderConcurrency = (await d.query<{ value: { n: number } }>("SELECT value FROM app_settings WHERE key = 'render_concurrency'"))[0]?.value?.n ?? 0;
-  return NextResponse.json({ planned: TEST_PLAN.length, jobs, versions, paid, scenes, sceneVersions, jobTimes, renderConcurrency, conditions, twoVehicleGuard: { photo: MUST_FLAG.photo, stoppedBecause: await vehicleGuard(d, MUST_FLAG.photoId) } });
+  const rc = (await d.query<{ value: { n: number; by?: string; reason?: string; at?: string } }>("SELECT value FROM app_settings WHERE key = 'render_concurrency'"))[0]?.value ?? null;
+  const renderConcurrency = rc?.n ?? 0;
+  const perf = b_perf ? (await d.query<{ value: unknown }>("SELECT value FROM app_settings WHERE key = 'perf_samples'"))[0]?.value ?? [] : undefined;
+  return NextResponse.json({ planned: TEST_PLAN.length, jobs, versions, paid, scenes, sceneVersions, jobTimes, renderConcurrency, renderSetting: rc, perf, conditions, twoVehicleGuard: { photo: MUST_FLAG.photo, stoppedBecause: await vehicleGuard(d, MUST_FLAG.photoId) } });
 }
 
 export async function POST(req: Request) {

@@ -87,8 +87,11 @@ export async function renderConcurrency(db: Db): Promise<number> {
 export function startRunner(db: Db, opts: { idleMs?: number } = {}): { stop: () => Promise<void> } {
   const worker = `${os.hostname()}:${process.pid}`;
   let stopped = false;
-  let lanes = 0, lanesAt = 0;
-  const currentLanes = async () => { if (Date.now() - lanesAt > 10_000) { lanes = await renderConcurrency(db); lanesAt = Date.now(); } return lanes; };
+  let lanes = 0, lanesAt = 0, forcedUntil = 0;
+  const currentLanes = async () => { if (Date.now() - lanesAt > 10_000) { lanes = Date.now() < forcedUntil ? 0 : await renderConcurrency(db); lanesAt = Date.now(); } return lanes; };
+  // safety: errors, memory, responsiveness or duplicate requests switch the render lanes off at once (recorded)
+  const watchdog = (async () => { const { startWatchdog } = await import("@/lib/jobs/watchdog");
+    return startWatchdog(db, { getLanes: () => lanes, forceSequential: (why) => { lanes = 0; lanesAt = Date.now(); forcedUntil = Date.now() + 15_000; console.warn("[jobs] parallel rendering switched off:", why); } }); })();
   const renderLanes = Array.from({ length: MAX_RENDER_LANES }, (_, i) => (async () => {
     while (!stopped) {
       let worked = false;
@@ -122,5 +125,5 @@ export function startRunner(db: Db, opts: { idleMs?: number } = {}): { stop: () 
       await new Promise((r) => setTimeout(r, worked ? 50 : opts.idleMs ?? 1500));
     }
   })();
-  return { stop: async () => { stopped = true; await loop; await lane; await Promise.all(renderLanes); } };
+  return { stop: async () => { stopped = true; await loop; await lane; await Promise.all(renderLanes); await (await watchdog).stop(); } };
 }
