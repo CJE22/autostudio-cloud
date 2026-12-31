@@ -191,6 +191,14 @@ export async function POST(req: Request) {
     await setRuleStatus(d, String(b.id), b.status, String(b.by ?? "owner"), String(b.reason ?? ""));
     return NextResponse.json({ id: b.id, before, after: await ruleStatus(d, String(b.id)) });
   }
+  if (b.action === "scene-recheck") {
+    // runs the after-render checks again ($0, local) on AutoScene results whose experiment starts with the prefix
+    const d = await db();
+    const vs = await d.query<{ id: string; scene: string }>("SELECT id, params->>'sceneId' scene FROM photo_versions WHERE provider = 'autoscene' AND params->>'expId' LIKE $1", [String(b.prefix ?? "x") + "%"]);
+    let n = 0;
+    for (const v of vs) if ((await enqueue(d, "photo.scene_qc", { versionId: v.id, sceneId: v.scene }, { key: `scene_qc:${v.id}:recheck:${Date.now()}`, maxAttempts: 2, priority: 8 })).created) n++;
+    return NextResponse.json({ queued: n });
+  }
   if (b.action === "versions-by-prefix") {
     const d = await db();
     return NextResponse.json(await d.query("SELECT id, photo_id, provider, path, sandbox, params->>'expId' exp, params->>'testId' test, checks->'qc'->'notes' notes, checks->'autoVerdict' auto, checks->'flags' flags FROM photo_versions WHERE (params->>'expId' LIKE $1 OR params->>'testId' LIKE $1) ORDER BY created_at", [String(b.prefix ?? "x") + "%"]));
