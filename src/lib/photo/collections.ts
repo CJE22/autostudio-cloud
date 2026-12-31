@@ -80,6 +80,10 @@ export const COLLECTIONS: Collection[] = [
       B: `{v}, believable real place with genuine depth and softly blurred trees, {w}, natural colours, ${NONE}, realistic photograph`,
     } },
 ];
+/** Collections offered for sale (Casey, 30 Dec 2026): Traditional Showroom and Luxury Charcoal Studio. The others stay
+ *  in development: they can be tested in the free sandbox but are never suggested for a customer gallery. */
+export const LAUNCH_COLLECTIONS: readonly CollectionKey[] = ["showroom", "charcoal"];
+export const isLaunch = (k: string) => (LAUNCH_COLLECTIONS as readonly string[]).includes(k);
 export const COLLECTION = Object.fromEntries(COLLECTIONS.map((c) => [c.key, c])) as Record<CollectionKey, Collection>;
 
 export const WEATHER: Record<string, string> = {

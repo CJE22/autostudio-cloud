@@ -37,8 +37,11 @@ export const PROMPTS = {
 
 /** Scene of the photo (indoor or outdoor), measured 28 Dec 2026: 47 of 47 library photos right. */
 export const SCENE_PROMPTS = {
-  indoor: ["a car on display inside a shopping mall", "a car inside a showroom", "a car parked in an indoor parking garage", "a photo taken indoors under artificial light"],
-  outdoor: ["a car parked outside on a street", "a car in an outdoor parking lot", "a photo taken outdoors in daylight", "a car outside with sky and trees"],
+  // revision 2 (30 Dec 2026): Stage 3a read outdoor dealership forecourts as indoor (glass showroom fronts, canopies)
+  indoor: ["a car on display inside a shopping mall", "a car inside a showroom", "a car parked in an indoor parking garage", "a photo taken indoors under artificial light",
+    "a car under a ceiling with lights, inside a building"],
+  outdoor: ["a car parked outside on a street", "a car in an outdoor parking lot", "a photo taken outdoors in daylight", "a car outside with sky and trees",
+    "a car parked outside in front of a car dealership building with glass windows", "a car on an outdoor dealership forecourt in sunshine, with shadows on the ground"],
 };
 
 let state = null;

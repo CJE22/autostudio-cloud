@@ -88,6 +88,48 @@ export function chooseForGallery(photos: { photoId: string; usable: boolean; why
   return { collection, variant, weather, minScore: best?.min ?? -99, meanScore: best ? +best.mean.toFixed(2) : -99, usable: usable.map((p) => p.photoId), excluded, flagged, considered: considered.slice(0, 6) };
 }
 
+/** Splits AutoScene's reasons for leaving a photo out (Stage 3a, 30 Dec 2026: 8 of 14 exclusions were wrong; the wrong
+ *  ones were all mild framing, a car overlapping behind, or small joined objects). "hard": objects fused to the car
+ *  (15 % or more), another vehicle overlapping by half or more, or something in front hiding 2 % or more; these stay
+ *  out. Everything else is "review": a person decides, and nothing is dropped silently. Pure (tested). */
+export function classifyExclusion(why: string): "hard" | "review" {
+  const parts = why.split(/;\s*/).filter(Boolean);
+  for (const p of parts) {
+    const pct = Number((p.match(/(\d+(?:\.\d+)?)%/) ?? [])[1] ?? NaN);
+    if (/objects joined|possible objects joined/.test(p)) { if (pct >= 15) return "hard"; continue; }
+    if (/another vehicle/.test(p)) { if (pct >= 50) return "hard"; continue; }
+    if (/cut off/.test(p)) continue;
+    if (/in front of the vehicle|standing in front/.test(p)) { if (!(pct < 2)) return "hard"; continue; }
+    return "hard";   // anything not understood stays out and is shown with its reason
+  }
+  return "review";
+}
+
+export type Surroundings = { bgLuma: number | null; darkShare: number; tubes: number; spots: number; panels: number; brightShare: number };
+/** Suggests one indoor environment from the ORIGINAL photos' light (rules written 30 Dec 2026 from Stage 3a; on 9
+ *  independent indoor photos they matched a by-eye choice 7 times, but those photos were seen while writing them):
+ *  a dark place -> Luxury Charcoal Studio; point-light reflections in the paint -> showroom spotlights; visible tube
+ *  lights -> showroom tube ceiling; otherwise -> showroom daylight grid. Majority over the gallery. Pure (tested). */
+export function suggestIndoor(photos: { surroundings: Surroundings | null; pattern: string | null }[]): { collection: CollectionKey; variant: string; reasons: string[] } {
+  const votes = new Map<string, number>(), why = new Map<string, string>();
+  for (const p of photos) {
+    const s = p.surroundings; let k = "showroom/daylight-grid", r = "bright, even light (windows or a luminous ceiling)";
+    if (s?.bgLuma != null && s.bgLuma < 0.17) { k = "charcoal/neutral"; r = "a dark place: the paint reflects dark surroundings"; }
+    else if (p.pattern?.startsWith("many small point")) { k = "showroom/spotlight-grid"; r = "many small point-light reflections in the paint"; }
+    else if ((s?.tubes ?? 0) >= 3) { k = "showroom/tube-ceiling"; r = "long tube lights visible above the vehicle"; }
+    else if ((s?.panels ?? 0) >= 2) { r = "large windows or light panels in the surroundings"; }
+    votes.set(k, (votes.get(k) ?? 0) + 1); if (!why.has(k)) why.set(k, r);
+  }
+  const top = [...votes.entries()].sort((a, b) => b[1] - a[1])[0] ?? ["showroom/daylight-grid", 0];
+  const [collection, variant] = top[0].split("/") as [CollectionKey, string];
+  return { collection, variant, reasons: [`${why.get(top[0]) ?? "default"} (${top[1]} of ${photos.length} photos)`] };
+}
+
+/** Hero-photo guidance: on for indoor collections (Stage 3a: wall colour spread fell from dE 7.7 to 2.5 and 3.3),
+ *  off outdoors (it copied distant parked cars into every guided angle). */
+export const GUIDANCE_SCALE = 0.6;
+export const defaultGuidance = (collection: string) => (collection === "outdoor-lot" || collection === "landscape" ? null : { scale: GUIDANCE_SCALE });
+
 /** Analyses a gallery (suitability + compatibility for each original; local, $0) and stores the chosen scene. */
 export async function analyseGallery(db: Db, vehicle: string, photoIds: string[]) {
   const { analyseSuitability, analyseCompatibility } = await import("@/lib/photo/qc");
@@ -98,10 +140,22 @@ export async function analyseGallery(db: Db, vehicle: string, photoIds: string[]
     const ov = s.override as { decision?: string } | null;
     const c = await analyseCompatibility(db, id);
     const usable = d.verdict === "ok" || (d.verdict === "review" && ov?.decision === "send");
-    const light = (c.measures as { outdoorLight?: { light: string } | null }).outdoorLight?.light ?? null;
-    rows.push({ photoId: id, usable, why: usable ? undefined : [...d.reasons, ...d.review].join("; "), place: c.place, ranked: c.ranked ?? [], weather: light === "sun" || light === "overcast" ? light : null });
+    const ms = c.measures as { outdoorLight?: { light: string } | null; surroundings?: Surroundings; highlights?: { pattern: string } };
+    const light = ms.outdoorLight?.light ?? null;
+    const why = usable ? undefined : [...d.reasons, ...d.review].join("; ");
+    rows.push({ photoId: id, usable, why, kind: usable ? "ok" : classifyExclusion(why ?? ""), place: c.place, ranked: c.ranked ?? [], weather: light === "sun" || light === "overcast" ? light : null,
+      surroundings: ms.surroundings ?? null, pattern: ms.highlights?.pattern ?? null });
   }
-  const choice = chooseForGallery(rows);
+  const choice = chooseForGallery(rows) as GalleryChoice & { suggestion?: { collection: string; variant: string; reasons: string[] }; review: { photoId: string; why: string }[] };
+  choice.review = rows.filter((r) => r.kind === "review").map((r) => ({ photoId: r.photoId, why: r.why ?? "" }));
+  choice.excluded = rows.filter((r) => r.kind === "hard").map((r) => ({ photoId: r.photoId, why: r.why ?? "" }));
+  // indoor galleries: the environment comes from the originals' light, limited to the collections offered for sale
+  const places = new Set(rows.map((r) => r.place));
+  if (places.size === 1 && places.has("indoor")) {
+    const sg = suggestIndoor(rows.filter((r) => r.kind !== "hard"));
+    choice.suggestion = sg; choice.collection = sg.collection; choice.variant = sg.variant; choice.weather = null;
+    choice.flagged = choice.flagged.filter((f) => !/no environment suits|weak match/.test(f));
+  } else if ([...places].includes("outdoor")) choice.flagged.push("outdoor collections are still in development: not offered for sale (choose an indoor environment or leave the gallery out)");
   const id = `${vehicle.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   const ok = choice.collection && SCENE_CARDS[sceneKey(choice.collection, choice.variant)];
   const prompt = ok ? scenePrompt(choice.collection as CollectionKey, choice.variant, choice.weather) : "";
@@ -109,8 +163,33 @@ export async function analyseGallery(db: Db, vehicle: string, photoIds: string[]
     ON CONFLICT (id) DO UPDATE SET photo_ids = EXCLUDED.photo_ids, collection = EXCLUDED.collection, variant = EXCLUDED.variant, weather = EXCLUDED.weather, seed = EXCLUDED.seed,
       card = EXCLUDED.card, prompt = EXCLUDED.prompt, status = EXCLUDED.status, analysis = EXCLUDED.analysis, updated_at = now()`,
     [id, vehicle, photoIds, choice.collection || "none", choice.variant || "none", choice.weather, ok ? COLLECTION[choice.collection as CollectionKey].seed : 0,
-      JSON.stringify(ok ? SCENE_CARDS[sceneKey(choice.collection, choice.variant)] : {}), prompt, ok && !choice.flagged.length ? "selected" : "flagged", JSON.stringify({ choice, photos: rows.map((r) => ({ photoId: r.photoId, usable: r.usable, why: r.why, place: r.place, weather: r.weather })) })]);
+      JSON.stringify(ok ? SCENE_CARDS[sceneKey(choice.collection, choice.variant)] : {}), prompt, ok && !choice.flagged.length ? "selected" : "flagged", JSON.stringify({ choice, photos: rows.map((r) => ({ photoId: r.photoId, usable: r.usable, kind: r.kind, why: r.why, place: r.place, weather: r.weather, surroundings: r.surroundings, pattern: r.pattern })) })]);
   return { id, choice, prompt };
+}
+
+/** One-click confirmation by a person (Casey, 30 Dec 2026): the environment AutoScene suggested, or another one, and
+ *  which photos needing a check go in. Nothing renders before this. Records whether the suggestion was corrected and
+ *  how long the decision took, for the readiness figures. */
+export async function confirmScene(db: Db, o: { sceneId: string; collection: string; variant: string; weather?: string | null; include?: string[]; by: string; seconds?: number | null; note?: string }) {
+  const sc = (await db.query<{ collection: string; variant: string; weather: string | null; status: string; photo_ids: string[]; analysis: { choice?: { usable: string[]; review?: { photoId: string }[]; excluded?: { photoId: string }[] } } }>(
+    "SELECT collection, variant, weather, status, photo_ids, analysis FROM scenes WHERE id = $1", [o.sceneId]))[0];
+  if (!sc) throw new Error("scene not found");
+  const card = SCENE_CARDS[sceneKey(o.collection, o.variant)];
+  if (!card) throw new Error("unknown environment");
+  const outdoor = o.collection === "outdoor-lot" || o.collection === "landscape";
+  const weather = outdoor ? (o.weather ?? sc.weather ?? null) : null;
+  if (outdoor && !weather) throw new Error("choose sun or overcast for an outdoor environment");
+  const reviewIds = new Set((sc.analysis.choice?.review ?? []).map((r) => r.photoId)), hard = new Set((sc.analysis.choice?.excluded ?? []).map((r) => r.photoId));
+  const include = (o.include ?? []).filter((p) => reviewIds.has(p) && !hard.has(p));
+  const photos = sc.photo_ids.filter((p) => (sc.analysis.choice?.usable ?? []).includes(p) || include.includes(p));
+  if (!photos.length) throw new Error("no photo left to render in this gallery");
+  const corrected = sc.collection !== o.collection || sc.variant !== o.variant || (outdoor && sc.weather !== weather);
+  const confirmation = { suggested: { collection: sc.collection, variant: sc.variant, weather: sc.weather, wasFlagged: sc.status === "flagged" }, confirmed: { collection: o.collection, variant: o.variant, weather },
+    corrected, included: include, notIncluded: [...reviewIds].filter((p) => !include.includes(p)), photos, by: o.by, seconds: o.seconds ?? null, note: o.note ?? null, at: new Date().toISOString() };
+  await db.query(`UPDATE scenes SET collection = $2, variant = $3, weather = $4, card = $5, prompt = $6, seed = $7, status = 'locked', analysis = analysis || jsonb_build_object('confirmation', $8::jsonb), updated_at = now() WHERE id = $1`,
+    [o.sceneId, o.collection, o.variant, weather, JSON.stringify(card), scenePrompt(o.collection as CollectionKey, o.variant, weather), COLLECTION[o.collection as CollectionKey].seed, JSON.stringify(confirmation)]);
+  await db.query("INSERT INTO audit_log (actor, action, target, details) VALUES ($1, 'scene.confirmed', $2, $3)", [o.by, o.sceneId, JSON.stringify(confirmation)]);
+  return confirmation;
 }
 
 /** A guidance image from the hero photo's result: the vehicle area is replaced by the blurred surroundings so the
@@ -174,7 +253,8 @@ export async function checkGallery(db: Db, sceneId: string, versions: { id: stri
   const g = galleryConsistency(withStats.map((v) => ({ id: v.id, ...(v.checks.qc!.stats as object) })), { limit: CONSISTENCY.FLAG });
   const out: { versionId: string; floorDE: number | null; wallDE: number | null; verdict: string }[] = [];
   for (const r of g.rows as { id: string; floorDE: number | null; wallDE: number | null; flags: string[] }[]) {
-    const worst = Math.max(r.floorDE ?? 0, r.wallDE ?? 0);
+    // the verdict uses the walls only: the floor measurement was dominated by each car's own shadow (Stage 3a)
+    const worst = r.wallDE ?? 0;
     const verdict = worst > CONSISTENCY.REJECT ? "inconsistent_rejected" : worst > CONSISTENCY.FLAG ? "inconsistent_flagged" : "consistent";
     out.push({ versionId: r.id, floorDE: r.floorDE, wallDE: r.wallDE, verdict });
     const v = (await db.query<{ checks: { flags?: { code: string; severity: string; label: string }[]; autoVerdict?: string } }>("SELECT checks FROM photo_versions WHERE id = $1", [r.id]))[0];

@@ -73,7 +73,37 @@ export async function measureCompatibility({ originalPath, vehicleMaskPath }) {
   // framing: how much of the frame the vehicle fills and how much ground shows below it
   const framing = { fill: +(vw * vh / (W * H)).toFixed(2), groundBelow: +((H - 1 - y2) / H).toFixed(2), wide: vw / W > 0.85 || vh / H > 0.8 };
   const light = await measureOutdoorLight(originalPath, vehicleMaskPath).catch(() => null);
-  return { ok: true, ms: Date.now() - t0, paint, reflections, highlights, shadow, framing, outdoorLight: light };
+  const surroundings = measureSurroundings(data, W, H, await growMask(mk, W, H, 6, 8));
+  return { ok: true, ms: Date.now() - t0, paint, reflections, highlights, shadow, framing, outdoorLight: light, surroundings };
+}
+
+/** The ORIGINAL surroundings' light (added 30 Dec 2026 after Stage 3a): how bright the place is, and what the visible
+ *  light sources look like above the vehicle line (long tubes, small spotlights, large windows or panels). It only
+ *  steers which environment is suggested; a person confirms the choice, and the vehicle is never changed. */
+export function measureSurroundings(data, W, H, vmask) {
+  const lumAt = (i) => (0.299 * data[i * 3] + 0.587 * data[i * 3 + 1] + 0.114 * data[i * 3 + 2]) / 255;
+  const vals = []; let dark = 0;
+  for (let i = 0; i < W * H; i++) if (vmask[i] <= 127) { const l = lumAt(i); vals.push(l); if (l < 0.2) dark++; }
+  vals.sort((a, b) => a - b);
+  const bgLuma = vals.length ? vals[Math.floor(vals.length / 2)] : null;
+  // bright light sources in the upper 60 % of the frame, outside the vehicle
+  const yMax = Math.round(H * 0.6), bright = new Uint8Array(W * H);
+  for (let y = 0; y < yMax; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (vmask[i] <= 127 && Math.min(data[i * 3], data[i * 3 + 1], data[i * 3 + 2]) >= 235) bright[i] = 1; }
+  const seen = new Uint8Array(W * H), st = []; let tubes = 0, spots = 0, panels = 0, brightN = 0;
+  for (let s0 = 0; s0 < W * yMax; s0++) {
+    if (!bright[s0] || seen[s0]) continue;
+    let n = 0, bx1 = W, by1 = H, bx2 = 0, by2 = 0; st.push(s0); seen[s0] = 1;
+    while (st.length) { const i = st.pop(); n++; const x = i % W, y = (i / W) | 0; if (x < bx1) bx1 = x; if (x > bx2) bx2 = x; if (y < by1) by1 = y; if (y > by2) by2 = y;
+      for (const j of [i - 1, i + 1, i - W, i + W]) if (j >= 0 && j < W * yMax && bright[j] && !seen[j]) { seen[j] = 1; st.push(j); } }
+    brightN += n;
+    const bw = bx2 - bx1 + 1, bh = by2 - by1 + 1, len = Math.max(bw, bh), wid = Math.min(bw, bh);
+    const fill = n / (bw * bh);
+    if (len >= 0.06 * W && len >= 5 * wid) tubes++;
+    else if (n >= 4 && n <= 0.0006 * W * H && len <= 2.5 * wid + 2) spots++;
+    else if (n > 0.004 * W * H && fill > 0.35) panels++;
+  }
+  return { bgLuma: bgLuma == null ? null : +bgLuma.toFixed(3), darkShare: +(dark / Math.max(1, vals.length)).toFixed(3), tubes, spots, panels,
+    brightShare: +(brightN / (W * yMax)).toFixed(4) };
 }
 
 /** Ranks environments for a photo. `place` is "indoor" | "outdoor" (SigLIP). Pure (tested). */

@@ -23,8 +23,10 @@ export async function GET(req: Request) {
      FROM photo_versions v WHERE v.provider = $1`, [TEST_PROVIDER]);
   const paid = (await d.query<{ value: unknown }>("SELECT value FROM app_settings WHERE key = 'collection_paid_authorization'"))[0]?.value ?? null;
   const scenes = await d.query("SELECT id, vehicle, collection, variant, weather, status, analysis, consistency, prompt FROM scenes ORDER BY updated_at DESC");
-  const sceneVersions = await d.query("SELECT id, photo_id, path, params->>'expId' exp, (params->>'ms')::int ms, checks->'preservation' preservation, checks->'qc'->'reasons' qc, checks->>'autoVerdict' auto FROM photo_versions WHERE provider = 'autoscene' ORDER BY created_at");
-  return NextResponse.json({ planned: TEST_PLAN.length, jobs, versions, paid, scenes, sceneVersions, twoVehicleGuard: { photo: MUST_FLAG.photo, stoppedBecause: await vehicleGuard(d, MUST_FLAG.photoId) } });
+  const sceneVersions = await d.query("SELECT id, photo_id, path, params->>'expId' exp, (params->>'ms')::int ms, checks->'preservation' preservation, checks->'qc'->'reasons' qc, checks->>'autoVerdict' auto, (checks->'qc'->>'ms')::int qc_ms, sandbox, (params->>'credits')::numeric credits, created_at FROM photo_versions WHERE provider = 'autoscene' ORDER BY created_at");
+  const jobTimes = await d.query(`SELECT kind, payload->>'expId' exp, payload->>'photoId' "photoId", status, started_at, finished_at, created_at FROM jobs WHERE kind IN ('photo.scene_render', 'photo.scene_render_paid', 'photo.scene_qc') ORDER BY id`);
+  const renderConcurrency = (await d.query<{ value: { n: number } }>("SELECT value FROM app_settings WHERE key = 'render_concurrency'"))[0]?.value?.n ?? 0;
+  return NextResponse.json({ planned: TEST_PLAN.length, jobs, versions, paid, scenes, sceneVersions, jobTimes, renderConcurrency, twoVehicleGuard: { photo: MUST_FLAG.photo, stoppedBecause: await vehicleGuard(d, MUST_FLAG.photoId) } });
 }
 
 export async function POST(req: Request) {
@@ -57,6 +59,44 @@ export async function POST(req: Request) {
       { key: `scene_run:${b.expPrefix}`, maxAttempts: 1, priority: 8 });
     await d.query("INSERT INTO audit_log (actor, action, target, details) VALUES ('owner', 'scene.run_queued', $1, $2)", [String(b.sceneId), JSON.stringify({ expPrefix: b.expPrefix, guidance: b.guidance ?? null, sandbox: true })]);
     return NextResponse.json({ queued: q.created ? 1 : 0 });
+  }
+  if (b.action === "render-concurrency") {
+    // controlled parallel Photoroom calls: 0 = everything in the main lane (as before); 1-3 = that many render lanes
+    // beside the main lane, which then keeps the local quality checks. Credit claims stay one atomic update each.
+    const n = Math.max(0, Math.min(3, Math.round(Number(b.n))));
+    const d = await db();
+    await d.query("INSERT INTO app_settings (key, value) VALUES ('render_concurrency', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()", [JSON.stringify({ n, by: String(b.by ?? "owner"), at: new Date().toISOString() })]);
+    return NextResponse.json({ renderConcurrency: n });
+  }
+  if (b.action === "scene-confirm") {
+    // the one-click confirmation (also on the AutoScene page): environment + which photos needing a check go in
+    const d = await db();
+    const { confirmScene } = await import("@/lib/photo/autoscene");
+    try {
+      const c = await confirmScene(d, { sceneId: String(b.sceneId), collection: String(b.collection), variant: String(b.variant), weather: b.weather ?? null,
+        include: Array.isArray(b.include) ? b.include.map(String) : [], by: String(b.by ?? "owner"), seconds: b.seconds == null ? null : Number(b.seconds), note: b.note ? String(b.note) : undefined });
+      return NextResponse.json(c);
+    } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 }); }
+  }
+  if (b.action === "scene-paid-run") {
+    // PAID AutoScene renders of confirmed galleries in collections offered for sale, within a stage ceiling you set
+    if (b.confirm !== PAID_CONFIRM) return NextResponse.json({ error: "confirmation missing" }, { status: 400 });
+    const stage = String(b.stage ?? ""), max = Number(b.maxCredits);
+    if (!stage || !(max > 0)) return NextResponse.json({ error: "a stage and its credit ceiling are required" }, { status: 400 });
+    const d = await db();
+    const { isLaunch } = await import("@/lib/photo/collections");
+    const ids: string[] = (Array.isArray(b.sceneIds) ? b.sceneIds : []).map(String);
+    const scs = await d.query<{ id: string; collection: string; status: string; analysis: { confirmation?: { photos: string[] } } }>("SELECT id, collection, status, analysis FROM scenes WHERE id = ANY($1::text[])", [ids]);
+    const bad = scs.filter((x) => x.status !== "locked" || !isLaunch(x.collection)).map((x) => x.id);
+    if (bad.length || scs.length !== ids.length) return NextResponse.json({ error: `not confirmed, unknown or not offered for sale: ${bad.join(", ") || "missing scenes"}` }, { status: 400 });
+    const need = scs.reduce((n, x) => n + (x.analysis.confirmation?.photos.length ?? 0), 0);
+    await d.query(`UPDATE app_settings SET value = jsonb_set(value, '{caps}', COALESCE(value->'caps', '{}'::jsonb) || jsonb_build_object($1::text, $2::numeric), true) WHERE key = 'collection_paid_authorization'`, [stage, max]);
+    const a = (await d.query<{ value: { used: number; max: number; stageUsed?: Record<string, number> } }>("SELECT value FROM app_settings WHERE key = 'collection_paid_authorization'"))[0]?.value;
+    const left = Math.min(max - (a?.stageUsed?.[stage] ?? 0), (a?.max ?? 0) - (a?.used ?? 0));
+    if (need > left) return NextResponse.json({ error: `${need} photos need more credits than the ${left} left in this allowance: nothing was queued` }, { status: 400 });
+    for (const x of scs) await enqueue(d, "scene.run_gallery", { sceneId: x.id, expPrefix: `${String(b.expPrefix)}-${x.id.slice(0, 24)}`.replace(/-+$/, ""), paid: true, stage }, { key: `scene_run_paid:${b.expPrefix}:${x.id}`, maxAttempts: 1, priority: 8 });
+    await d.query("INSERT INTO audit_log (actor, action, target, details) VALUES ($1, 'scene.paid_queued', $2, $3)", [String(b.by ?? "owner"), stage, JSON.stringify({ scenes: ids, photos: need, ceiling: max })]);
+    return NextResponse.json({ queued: scs.length, photos: need, ceiling: max, creditsLeft: left });
   }
   if (b.action === "scene-test-override") {
     // FREE sandbox test only: sets a gallery's environment by eye and renders every photo, so AutoScene's automatic

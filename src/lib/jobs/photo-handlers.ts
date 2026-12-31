@@ -96,33 +96,39 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   /** AutoScene gallery run on the FREE sandbox (watermarked): the hero photo first, then the other angles with the
    *  locked scene prompt and seed, optionally guided by the hero's result; then the gallery consistency check. */
   "scene.run_gallery": async ({ db, job }) => {
-    const pl = job.payload as { sceneId: string; expPrefix: string; guidance?: { scale: number } | null; testOverride?: boolean };
-    const sc = (await db.query<{ photo_ids: string[]; analysis: { choice?: { usable: string[] }; testOverride?: { photos: string[] } }; status: string }>("SELECT photo_ids, analysis, status FROM scenes WHERE id = $1", [pl.sceneId]))[0];
+    const pl = job.payload as { sceneId: string; expPrefix: string; guidance?: { scale: number } | null; testOverride?: boolean; paid?: boolean; stage?: string };
+    const sc = (await db.query<{ photo_ids: string[]; collection: string; analysis: { choice?: { usable: string[] }; testOverride?: { photos: string[] }; confirmation?: { photos: string[] } }; status: string }>("SELECT photo_ids, collection, analysis, status FROM scenes WHERE id = $1", [pl.sceneId]))[0];
     if (!sc) throw new PermanentPhotoError("Scene not found.");
-    if (sc.status === "flagged" && !pl.testOverride) throw new PermanentPhotoError("This gallery was flagged by AutoScene (no compatible environment, or a person must decide): nothing was sent.");
+    // nothing renders until a person has confirmed the gallery's environment (one click on the AutoScene page)
+    if (!pl.testOverride && sc.status !== "locked") throw new PermanentPhotoError("This gallery's environment has not been confirmed by a person yet: nothing was sent.");
     // a logged free-sandbox test override renders every photo of the gallery, so the automatic decisions can be scored
-    const usable = pl.testOverride ? (sc.analysis.testOverride?.photos ?? []) : (sc.analysis.choice?.usable ?? []);
-    if (!usable.length) throw new PermanentPhotoError("No usable photo in this gallery: nothing was sent.");
+    const usable = pl.testOverride ? (sc.analysis.testOverride?.photos ?? []) : (sc.analysis.confirmation?.photos ?? []);
+    if (!usable.length) throw new PermanentPhotoError("No photo to render in this gallery: nothing was sent.");
+    if (pl.paid && pl.testOverride) throw new PermanentPhotoError("A test override can never use paid credits.");
+    const { defaultGuidance } = await import("@/lib/photo/autoscene");
+    const guidance = pl.guidance === undefined ? defaultGuidance(sc.collection) : pl.guidance;
     const hero = usable[0];
     const heroExp = `${pl.expPrefix}-hero`;
-    await enqueue(db, "photo.scene_render", { sceneId: pl.sceneId, photoId: hero, expId: heroExp, guidance: null, testOverride: !!pl.testOverride }, { key: `scene_render:${heroExp}:${hero}`, maxAttempts: 2, priority: 8 });
+    const kind = pl.paid ? "photo.scene_render_paid" : "photo.scene_render";
+    await enqueue(db, kind, { sceneId: pl.sceneId, photoId: hero, expId: heroExp, guidance: null, testOverride: !!pl.testOverride, stage: pl.stage }, { key: `${kind}:${heroExp}:${hero}`, maxAttempts: pl.paid ? 1 : 2, priority: 8 });
     // the others wait for the hero when guidance is used (scene.finish_gallery re-checks and queues them)
-    await enqueue(db, "scene.finish_gallery", { ...pl, hero, heroExp, others: usable.slice(1) }, { key: `scene_finish:${pl.expPrefix}`, maxAttempts: 30, priority: 7 });
-    return { hero, others: usable.length - 1 };
+    await enqueue(db, "scene.finish_gallery", { ...pl, guidance, hero, heroExp, others: usable.slice(1) }, { key: `scene_finish:${pl.expPrefix}`, maxAttempts: 60, priority: 7 });
+    return { hero, others: usable.length - 1, guidance };
   },
   "scene.finish_gallery": async ({ db, job }) => {
-    const pl = job.payload as { sceneId: string; expPrefix: string; guidance?: { scale: number } | null; hero: string; heroExp: string; others: string[]; testOverride?: boolean };
+    const pl = job.payload as { sceneId: string; expPrefix: string; guidance?: { scale: number } | null; hero: string; heroExp: string; others: string[]; testOverride?: boolean; paid?: boolean; stage?: string };
+    const kind = pl.paid ? "photo.scene_render_paid" : "photo.scene_render";
     const hv = (await db.query<{ id: string }>("SELECT id FROM photo_versions WHERE photo_id = $1 AND provider = 'autoscene' AND params->>'expId' = $2", [pl.hero, pl.heroExp]))[0];
     if (!hv) {
-      const hj = (await db.query<{ status: string }>("SELECT status FROM jobs WHERE kind = 'photo.scene_render' AND payload->>'expId' = $1 ORDER BY id DESC LIMIT 1", [pl.heroExp]))[0];
+      const hj = (await db.query<{ status: string }>("SELECT status FROM jobs WHERE kind = $2 AND payload->>'expId' = $1 ORDER BY id DESC LIMIT 1", [pl.heroExp, kind]))[0];
       if (hj?.status === "failed" || hj?.status === "cancelled") throw new PermanentPhotoError("The hero photo could not be rendered: the gallery stops here.");
       throw new Error("waiting for the hero photo");   // retried later (attempts are many and cheap: no call is made here)
     }
     let n = 0;
     for (const p of pl.others) {
       const exp = `${pl.expPrefix}-${pl.guidance ? "guided" : "prompt"}`;
-      const q = await enqueue(db, "photo.scene_render", { sceneId: pl.sceneId, photoId: p, expId: exp, guidance: pl.guidance ? { versionId: hv.id, scale: pl.guidance.scale, includeCar: false } : null, testOverride: !!pl.testOverride },
-        { key: `scene_render:${exp}:${p}`, maxAttempts: 2, priority: 8 });
+      const q = await enqueue(db, kind, { sceneId: pl.sceneId, photoId: p, expId: exp, guidance: pl.guidance ? { versionId: hv.id, scale: pl.guidance.scale, includeCar: false } : null, testOverride: !!pl.testOverride, stage: pl.stage },
+        { key: `${kind}:${exp}:${p}`, maxAttempts: pl.paid ? 1 : 2, priority: 8 });
       if (q.created) n++;
     }
     await enqueue(db, "scene.check_gallery", { sceneId: pl.sceneId, expPrefix: pl.expPrefix, photos: [pl.hero, ...pl.others] }, { key: `scene_check:${pl.expPrefix}`, maxAttempts: 40, priority: 6 });
@@ -133,7 +139,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const pl = job.payload as { sceneId: string; expPrefix: string; photos: string[] };
     const vs = await db.query<{ id: string; photo_id: string; checks: { qc?: { stats?: unknown } } }>(
       "SELECT id, photo_id, checks FROM photo_versions WHERE provider = 'autoscene' AND params->>'sceneId' = $1 AND params->>'expId' LIKE $2", [pl.sceneId, `${pl.expPrefix}-%`]);
-    const pending = await db.query<{ n: number }>("SELECT count(*)::int n FROM jobs WHERE kind = 'photo.scene_render' AND payload->>'sceneId' = $1 AND payload->>'expId' LIKE $2 AND status IN ('queued', 'running')", [pl.sceneId, `${pl.expPrefix}-%`]);
+    const pending = await db.query<{ n: number }>("SELECT count(*)::int n FROM jobs WHERE ((kind IN ('photo.scene_render', 'photo.scene_render_paid') AND payload->>'expId' LIKE $2) OR kind = 'photo.scene_qc') AND payload->>'sceneId' = $1 AND status IN ('queued', 'running')", [pl.sceneId, `${pl.expPrefix}-%`]);
     if (Number(pending[0]?.n ?? 0) > 0) throw new Error("waiting for the gallery's renders");
     const { checkGallery } = await import("@/lib/photo/autoscene");
     return checkGallery(db, pl.sceneId, vs);
@@ -188,9 +194,103 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const v = await db.query<{ id: string }>("INSERT INTO photo_versions (photo_id, kind, provider, path, sandbox, params, checks) VALUES ($1, 'composite', $2, $3, true, $4, $5) RETURNING id",
       [pl.photoId, SCENE_PROVIDER, rel(path.join(dir, "result.jpg")), JSON.stringify({ sceneId: pl.sceneId, expId: pl.expId, testId: pl.expId, collection: sc.collection, variant: sc.variant, prompt, seed: Number(sc.seed), guidance: pl.guidance ?? null, ms, billing: "sandbox", gate: { send: g.send, why: g.why ?? null }, testOverride: !!pl.testOverride }),
         JSON.stringify({ verdict: "test", preservation: pres, flags: [{ code: "sandbox_watermark", severity: "info", label: "Free sandbox experiment (watermarked): never deliverable" }] })]);
-    const { postRenderChecks } = await import("@/lib/photo/qc");
-    await postRenderChecks(db, v[0].id).catch(() => null);
+    await enqueue(db, "photo.scene_qc", { versionId: v[0].id, sceneId: pl.sceneId }, { key: `scene_qc:${v[0].id}`, maxAttempts: 2, priority: 8 });
     return { versionId: v[0].id, ms };
+  },
+  /** The local quality checks of an AutoScene result ($0), as their own job so Photoroom calls can run in parallel
+   *  lanes while these CPU-heavy checks stay one at a time. */
+  "photo.scene_qc": async ({ db, job }) => {
+    const { versionId } = job.payload as { versionId: string };
+    const t0 = Date.now();
+    const { postRenderChecks } = await import("@/lib/photo/qc");
+    const r = await postRenderChecks(db, versionId).catch((e) => { throw new Error(`checks failed: ${e instanceof Error ? e.message : String(e)}`); });
+    return { autoRejected: r?.autoRejected ?? null, ms: Date.now() - t0 };
+  },
+  /** PAID AutoScene render (Phase 3b, authorized by Casey 30 Dec 2026 19:21: at most 19 existing Photoroom credits).
+   *  Same request as the free sandbox render, on the production key, full resolution and without watermark. Only a
+   *  gallery a person confirmed, only a collection offered for sale, each photo once: a credit is claimed in ONE atomic
+   *  database update BEFORE the call (overall authorization, the stage ceiling, never the same photo twice), the
+   *  account and monthly limits are checked first, an interrupted call stays counted, nothing is retried. A result is
+   *  never approved automatically. */
+  "photo.scene_render_paid": async ({ db, job, fetch: f }) => {
+    const pl = job.payload as { sceneId: string; photoId: string; expId: string; guidance?: { versionId: string; scale: number; includeCar: boolean } | null; stage?: string };
+    const stage = String(pl.stage ?? "");
+    const claimKey = `scene:${pl.expId}:${pl.photoId}`;
+    const stop = (m: string): never => { throw new PermanentPhotoError(`Paid render ${pl.expId}: ${m.replace(/HTTP 429/g, "status 429").replace(/^Could not reach/, "No connection to")} Not retried.`); };
+    if (!stage) stop("no stage allowance given.");
+    const { SCENE_PROVIDER, guidancePlate, sceneResultPath } = await import("@/lib/photo/autoscene");
+    const done = await db.query("SELECT 1 FROM photo_versions WHERE photo_id = $1 AND provider = $2 AND params->>'expId' = $3", [pl.photoId, SCENE_PROVIDER, pl.expId]);
+    if (done.length) return { reused: true };
+    const sc = (await db.query<{ prompt: string; seed: string; collection: string; variant: string; status: string; analysis: { confirmation?: { photos: string[] } } }>("SELECT prompt, seed, collection, variant, status, analysis FROM scenes WHERE id = $1", [pl.sceneId]))[0];
+    if (!sc) stop("scene not found.");
+    if (sc.status !== "locked" || !sc.analysis.confirmation?.photos.includes(pl.photoId)) stop("this photo is not in a gallery a person confirmed.");
+    const { isLaunch } = await import("@/lib/photo/collections");
+    if (!isLaunch(sc.collection)) stop("this collection is still in development and is not rendered on paid credits.");
+    const ph = (await db.query<PhotoRow>("SELECT * FROM photos WHERE id = $1", [pl.photoId]))[0];
+    if (!ph) stop("photo not found.");
+    const ok = await externalAllowed(db, ph);
+    if (!ok.ok) stop(`${ok.reason}.`);
+    const { isSet } = await import("@/lib/env");
+    if (!isSet("PHOTOROOM_PRODUCTION_KEY")) stop("no paid key is saved.");
+    let guidance: Buffer | null = null;
+    if (pl.guidance) {
+      const hv = (await db.query<{ photo_id: string; path: string; sandbox: boolean }>("SELECT photo_id, path, sandbox FROM photo_versions WHERE id = $1", [pl.guidance.versionId]))[0];
+      if (!hv) stop("guidance result not found.");
+      if (hv.sandbox) stop("guidance must come from a paid (unwatermarked) hero result.");
+      const png = abs(hv.path).replace(/result\.jpg$/, "result.png"), file = fs.existsSync(png) ? png : abs(hv.path);
+      const { vehicleMask } = await import("@/lib/photo/qc");
+      const plate = path.join(DIRS.work(), "scene-plates", `${pl.guidance.versionId}.png`);
+      if (!fs.existsSync(plate)) await guidancePlate(file, await vehicleMask(db, hv.photo_id), plate);
+      guidance = fs.readFileSync(plate);
+    }
+    const { getAccount, liveGuidedBackground } = await import("@/lib/providers/photoroom-live");
+    const { evaluateProduction, productionPlan, productionCallsThisMonth } = await import("@/lib/photo/production");
+    const plan = await productionPlan(db);
+    const before = await getAccount(f, "production");
+    const reasons = evaluateProduction(before, plan, 1, await productionCallsThisMonth(db));
+    if (reasons.length) stop(reasons.join(" "));
+    const claimed = await db.query(`UPDATE app_settings SET value = jsonb_set(jsonb_set(jsonb_set(value, '{used}', to_jsonb((value->>'used')::numeric + 1)),
+        '{done}', COALESCE(value->'done', '[]'::jsonb) || to_jsonb($1::text)),
+        '{stageUsed}', COALESCE(value->'stageUsed', '{}'::jsonb) || jsonb_build_object($2::text, COALESCE((value->'stageUsed'->>$2)::numeric, 0) + 1)), updated_at = now()
+      WHERE key = 'collection_paid_authorization' AND (value->>'used')::numeric + 1 <= (value->>'max')::numeric AND NOT (COALESCE(value->'done', '[]'::jsonb) ? $1)
+        AND value->'caps'->>$2 IS NOT NULL AND COALESCE((value->'stageUsed'->>$2)::numeric, 0) + 1 <= (value->'caps'->>$2)::numeric RETURNING value`, [claimKey, stage]);
+    if (!claimed.length) {
+      const a = (await db.query<{ value: { done?: string[]; caps?: Record<string, number>; stageUsed?: Record<string, number> } }>("SELECT value FROM app_settings WHERE key = 'collection_paid_authorization'"))[0]?.value;
+      if (a?.done?.includes(claimKey)) stop("this photo already ran on paid credits (never sent twice).");
+      if (a?.caps?.[stage] == null) stop(`no credit allowance is set for ${stage}.`);
+      const cap = a?.caps?.[stage] ?? 0;
+      if ((a?.stageUsed?.[stage] ?? 0) + 1 > cap) stop(`the ${cap}-credit allowance for ${stage} would be exceeded (${a?.stageUsed?.[stage] ?? 0} used). Ask Casey before going further.`);
+      stop("the authorized credits are used up.");
+    }
+    const price = plan ? plan.monthly_price_usd / plan.subscription : 0;
+    try { await assertAllowed(db, "photoroom", { estCostUsd: price, sandbox: false, units: 1 }); }
+    catch (e) { await refund(db, claimKey, stage); stop(e instanceof Error ? e.message : String(e)); }
+    const img = fs.readFileSync(abs(ph.original_path));
+    const dims = { width: ph.width ?? 0, height: ph.height ?? 0 };
+    let called = false, png: Buffer;
+    const t0 = Date.now();
+    try { called = true; png = (await liveGuidedBackground(f, img, ph.original_name, dims, guidance, { prompt: sc.prompt, seed: Number(sc.seed), scale: pl.guidance?.scale ?? 0, expand: "never" })).png; }
+    catch (err) {
+      await recordUsage(db, { provider: "photoroom", operation: "production.scene_render", ok: false, sandbox: false, units: 0, costUsd: 0, jobId: job.id, detail: `${claimKey}: ${String(err).slice(0, 280)}` });
+      return stop(err instanceof Error ? err.message : String(err));
+    }
+    const ms = Date.now() - t0;
+    void called;
+    const after = await getAccount(f, "production").catch(() => null);
+    const used = after?.available != null && before.available != null ? Math.max(0, +(before.available - after.available).toFixed(2)) : 1;
+    if (used !== 1) await db.query(`UPDATE app_settings SET value = jsonb_set(jsonb_set(value, '{used}', to_jsonb((value->>'used')::numeric + $1::numeric)),
+        '{stageUsed}', COALESCE(value->'stageUsed', '{}'::jsonb) || jsonb_build_object($2::text, COALESCE((value->'stageUsed'->>$2)::numeric, 0) + $1::numeric)) WHERE key = 'collection_paid_authorization'`, [used - 1, stage]);
+    await recordUsage(db, { provider: "photoroom", operation: "production.scene_render", ok: true, sandbox: false, units: used, costUsd: price * used, jobId: job.id, detail: claimKey });
+    const dir = sceneResultPath(pl.photoId, pl.expId); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "result.png"), png);
+    await sharp(png).jpeg({ quality: 92 }).toFile(path.join(dir, "result.jpg"));
+    const { preservation } = await import("@/lib/photo/collection-test");
+    const pres = await preservation(abs(ph.original_path), png, pl.photoId).catch(() => null);
+    const v = await db.query<{ id: string }>("INSERT INTO photo_versions (photo_id, kind, provider, path, sandbox, params, checks) VALUES ($1, 'composite', $2, $3, false, $4, $5) RETURNING id",
+      [pl.photoId, SCENE_PROVIDER, rel(path.join(dir, "result.jpg")), JSON.stringify({ sceneId: pl.sceneId, expId: pl.expId, testId: pl.expId, collection: sc.collection, variant: sc.variant, prompt: sc.prompt, seed: Number(sc.seed), guidance: pl.guidance ?? null, ms, billing: "paid", credits: used, balanceAfter: after?.available ?? null, stage }),
+        JSON.stringify({ verdict: "test", preservation: pres, flags: [{ code: "needs_owner_approval", severity: "info", label: "Paid render: never delivered until you approve it" }] })]);
+    await enqueue(db, "photo.scene_qc", { versionId: v[0].id, sceneId: pl.sceneId }, { key: `scene_qc:${v[0].id}`, maxAttempts: 2, priority: 8 });
+    return { versionId: v[0].id, ms, credits: used };
   },
   /** Local quality analysis of an original ($0): suitability and environment compatibility. */
   "photo.qc_analyse": async ({ db, job }) => {
@@ -542,7 +642,7 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
  *  not exterior (dashboard, seats, cargo, engine...): those go through the interior background-only process. A photo
  *  with an unsettled automatic type is refused too, so a guess can never send an interior through extraction. */
 export const EXTERIOR_ONLY = new Set(["photo.live_trial", "photo.live_analysis", "photo.shadow_style", "photo.sandbox_full", "photo.style_test",
-  "photo.environment", "photo.screen", "photo.composite", "photo.pr_edit", "photo.guided_bg_test", "photo.guided_bg_paid", "photo.collection_test", "photo.collection_test_paid", "photo.scene_render"]);
+  "photo.environment", "photo.screen", "photo.composite", "photo.pr_edit", "photo.guided_bg_test", "photo.guided_bg_paid", "photo.collection_test", "photo.collection_test_paid", "photo.scene_render", "photo.scene_render_paid"]);
 export async function assertExterior(db: Db, photoId: string | undefined): Promise<void> {
   if (!photoId) return;
   const p = (await db.query<{ shot_type: string | null; shot_type_source: string | null; shot_type_confidence: number | null }>(

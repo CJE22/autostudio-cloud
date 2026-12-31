@@ -68,7 +68,7 @@ describe("credit protection (no real calls)", () => {
     expect(fk.edits()).toBe(1);
     expect((await auth()).stageUsed).toEqual({ "1": 1 });
     await reopen();
-    await db.query("UPDATE jobs SET status = 'queued', attempts = 0 WHERE status = 'failed'");   // even if a stopped job is put back by hand
+    await db.query("UPDATE jobs SET status = 'queued', attempts = 0, run_after = now() - interval '1 second' WHERE status = 'failed'");   // even if a stopped job is put back by hand
     const fk2 = fake(); await run(fk2.f);
     expect(fk2.edits()).toBe(0);
   });

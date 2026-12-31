@@ -75,15 +75,36 @@ export async function runOnce(db: Db, worker: string, f: typeof fetch = fetch, k
   return true;
 }
 
+/** Photoroom render jobs that may run in parallel lanes (network-bound; the local checks they hand off stay serial). */
+export const RENDER_KINDS = ["photo.scene_render", "photo.scene_render_paid"];
+export const MAX_RENDER_LANES = 3;
+/** Lanes for parallel renders: 0 (default) = renders stay in the main lane exactly as before. */
+export async function renderConcurrency(db: Db): Promise<number> {
+  const v = (await db.query<{ value: { n?: number } }>("SELECT value FROM app_settings WHERE key = 'render_concurrency'").catch(() => []))[0]?.value?.n ?? 0;
+  return Math.max(0, Math.min(MAX_RENDER_LANES, Number(v) || 0));
+}
+
 export function startRunner(db: Db, opts: { idleMs?: number } = {}): { stop: () => Promise<void> } {
   const worker = `${os.hostname()}:${process.pid}`;
   let stopped = false;
+  let lanes = 0, lanesAt = 0;
+  const currentLanes = async () => { if (Date.now() - lanesAt > 10_000) { lanes = await renderConcurrency(db); lanesAt = Date.now(); } return lanes; };
+  const renderLanes = Array.from({ length: MAX_RENDER_LANES }, (_, i) => (async () => {
+    while (!stopped) {
+      let worked = false;
+      if (i < (await currentLanes())) {
+        try { worked = await runOnce(db, `${worker}:render${i}`, fetch, RENDER_KINDS); } catch (e) { console.error(`[jobs:render${i}]`, e instanceof Error ? e.message : e); }
+      }
+      await new Promise((r) => setTimeout(r, worked ? 50 : opts.idleMs ?? 1500));
+    }
+  })());
   const loop = (async () => {
     await recoverStale(db, 10).catch(() => 0);
     let lastRecover = Date.now();
     while (!stopped) {
       let worked = false;
-      try { worked = await runOnce(db, worker, fetch, undefined, RESEARCH_KINDS); } catch (e) { console.error("[jobs]", e instanceof Error ? e.message : e); }
+      const exclude = (await currentLanes()) > 0 ? [...RESEARCH_KINDS, ...RENDER_KINDS] : RESEARCH_KINDS;
+      try { worked = await runOnce(db, worker, fetch, undefined, exclude); } catch (e) { console.error("[jobs]", e instanceof Error ? e.message : e); }
       if (Date.now() - lastRecover > 60_000) { await recoverStale(db, 10).catch(() => 0); lastRecover = Date.now(); }
       await new Promise((r) => setTimeout(r, worked ? 50 : opts.idleMs ?? 1500));
     }
@@ -101,5 +122,5 @@ export function startRunner(db: Db, opts: { idleMs?: number } = {}): { stop: () 
       await new Promise((r) => setTimeout(r, worked ? 50 : opts.idleMs ?? 1500));
     }
   })();
-  return { stop: async () => { stopped = true; await loop; await lane; } };
+  return { stop: async () => { stopped = true; await loop; await lane; await Promise.all(renderLanes); } };
 }

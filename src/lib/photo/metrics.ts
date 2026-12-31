@@ -37,3 +37,24 @@ export async function readinessMetrics(db: Db) {
     byCollection: [...byCollection.entries()].map(([collection, x]) => ({ collection, ...x })),
   };
 }
+
+/** AutoScene production figures (30 Dec 2026): confirmations and corrections, paid renders and credits, processing
+ *  time and your review time, all measured from the records. */
+export async function autosceneMetrics(db: Db) {
+  const conf = await db.query<{ c: { corrected: boolean; seconds: number | null; included: string[]; notIncluded: string[]; by: string } }>(
+    "SELECT analysis->'confirmation' c FROM scenes WHERE analysis ? 'confirmation'");
+  const secs = conf.map((x) => x.c.seconds).filter((x): x is number => x != null).sort((a, b) => a - b);
+  const v = await db.query<{ sandbox: boolean; ms: number | null; credits: number | null; created_at: string; auto: string | null; verdict: string | null; review_ms: number | null }>(
+    `SELECT v.sandbox, (v.params->>'ms')::numeric ms, (v.params->>'credits')::numeric credits, v.created_at, v.checks->>'autoVerdict' auto, r.verdict, r.review_ms FROM photo_versions v
+     LEFT JOIN LATERAL (SELECT verdict, review_ms FROM version_reviews WHERE version_id = v.id ORDER BY created_at DESC LIMIT 1) r ON true WHERE v.provider = 'autoscene'`);
+  const paid = v.filter((x) => !x.sandbox), med = (a: number[]) => (a.length ? [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] : null);
+  const reviewed = paid.filter((x) => x.verdict), rms = reviewed.map((x) => Number(x.review_ms)).filter((x) => x > 0);
+  return {
+    galleriesConfirmed: conf.length, corrected: conf.filter((x) => x.c.corrected).length, medianConfirmSeconds: med(secs),
+    uncertainIncluded: conf.reduce((n, x) => n + (x.c.included?.length ?? 0), 0), uncertainLeftOut: conf.reduce((n, x) => n + (x.c.notIncluded?.length ?? 0), 0),
+    paidRenders: paid.length, paidCredits: paid.reduce((n, x) => n + Number(x.credits ?? 1), 0), medianRenderSeconds: med(paid.map((x) => Number(x.ms ?? 0) / 1000)),
+    autoRejected: paid.filter((x) => x.auto === "auto_rejected").length,
+    reviewed: reviewed.length, approved: reviewed.filter((x) => x.verdict === "acceptable").length, needsCorrection: reviewed.filter((x) => x.verdict === "needs_correction").length,
+    rejected: reviewed.filter((x) => x.verdict === "unacceptable").length, medianReviewSeconds: rms.length ? Math.round(med(rms)! / 1000) : null,
+  };
+}
