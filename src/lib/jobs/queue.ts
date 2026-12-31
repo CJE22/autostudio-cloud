@@ -59,7 +59,8 @@ export async function fail(db: Db, id: number, error: unknown, opts: { retryable
   const rows = await db.query<{ status: JobStatus }>(
     `UPDATE jobs SET
        status = CASE WHEN $3 AND attempts < max_attempts THEN 'queued' ELSE 'failed' END,
-       run_after = now() + make_interval(secs => LEAST(3600, 15 * power(4, GREATEST(attempts - 1, 0)))),
+       -- "waiting for ..." is not a failure: poll again soon (20 s, growing to 2 min) instead of backing off for an hour
+       run_after = now() + make_interval(secs => CASE WHEN $2 LIKE 'waiting for%' THEN LEAST(120, 20 * GREATEST(attempts, 1)) ELSE LEAST(3600, 15 * power(4, GREATEST(attempts - 1, 0))) END),
        finished_at = CASE WHEN $3 AND attempts < max_attempts THEN NULL ELSE now() END,
        locked_at = NULL, locked_by = NULL, last_error = $2
      WHERE id = $1 RETURNING status`, [id, msg, opts.retryable !== false]);

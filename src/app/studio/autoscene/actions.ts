@@ -23,7 +23,7 @@ export async function confirmGallery(form: FormData) {
 export async function reviewSceneResult(form: FormData) {
   const anchor = String(form.get("anchor") ?? "");
   const f = new FormData();
-  for (const k of ["version", "verdict", "note", "opened_at"]) { const v = form.get(k); if (v !== null) f.set(k, v); }
+  for (const k of ["version", "verdict", "note", "opened_at", "flags_checked"]) { const v = form.get(k); if (v !== null) f.set(k, v); }
   for (const fl of form.getAll("flaw")) f.append("flaw", fl);
   try {
     await reviewVersion(f);
@@ -44,4 +44,23 @@ export async function reviewSceneResult(form: FormData) {
   } catch (e) { unstable_rethrow(e); redirect(back(e instanceof Error ? e.message : String(e), true, anchor)); }
   const v = String(form.get("verdict"));
   redirect(back(v === "acceptable" ? "Approval recorded." : v === "unacceptable" ? "Rejection recorded." : "Correction request recorded.", false, anchor));
+}
+
+/** A gallery held because its hero result had a finding: you looked and call it a false alarm, so the other angles
+ *  are rendered (guided by that hero). Logged; paid galleries still go through every credit check. */
+export async function releaseGallery(form: FormData) {
+  const sceneId = String(form.get("scene") ?? "");
+  try {
+    if (form.get("checked") !== "yes") throw new Error("Tick that you looked at the hero result first.");
+    const { db } = await import("@/lib/db");
+    const { enqueue } = await import("@/lib/jobs/queue");
+    const d = await db();
+    const sc = (await d.query<{ analysis: { hold?: { payload: Record<string, unknown>; heroVersion: string } } }>("SELECT analysis FROM scenes WHERE id = $1", [sceneId]))[0];
+    const hold = sc?.analysis.hold;
+    if (!hold) throw new Error("This gallery is not on hold.");
+    await enqueue(d, "scene.finish_gallery", { ...hold.payload, released: true }, { key: `scene_finish:${String(hold.payload.expPrefix)}:released:${Date.now()}`, maxAttempts: 60, priority: 7 });
+    await d.query("UPDATE scenes SET analysis = (analysis - 'hold') || jsonb_build_object('released', $2::jsonb), updated_at = now() WHERE id = $1", [sceneId, JSON.stringify({ at: new Date().toISOString(), by: "owner", heroVersion: hold.heroVersion })]);
+    await d.query("INSERT INTO audit_log (actor, action, target, details) VALUES ('owner', 'gallery.released', $1, $2)", [sceneId, JSON.stringify({ heroVersion: hold.heroVersion })]);
+  } catch (e) { unstable_rethrow(e); redirect(back(e instanceof Error ? e.message : String(e), true, sceneId)); }
+  redirect(back("The other angles are queued.", false, sceneId));
 }

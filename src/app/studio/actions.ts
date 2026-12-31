@@ -143,7 +143,9 @@ export async function reviewVersion(form: FormData) {
     const dmg = (await d.query<{ damaged: string | null }>("SELECT triage->>'damaged' damaged FROM photos WHERE id = $1", [v.photo_id]))[0]?.damaged ?? null;
     const checks = testOnly ? { ...v.checks, verdict: (v.checks?.flags ?? []).some((f) => f.severity === "critical" && f.code !== "sandbox_watermark") ? v.checks?.verdict : undefined,
       flags: (v.checks?.flags ?? []).filter((f) => f.code !== "sandbox_watermark") } : v.checks;
-    const why = approvalBlockers({ flaws, checks, confirmed, damaged: dmg,
+    const { ruleStatus } = await import("@/lib/photo/qc");
+    const holdRule = (await ruleStatus(d, "approval.acknowledge_flags")) === "enabled";
+    const why = approvalBlockers({ flaws, checks, confirmed, damaged: dmg, holdRule, flagsChecked: form.get("flags_checked") === "yes",
       missing: missing.map((m) => ({ component: m.component, rebuilt: !!mask && new Date(mask.created_at) > new Date(m.created_at) })) });
     if (why.length) throw new Error(`This result cannot be approved: ${why.join("; ")}.`);
     if (missing.length && confirmed) await d.query("UPDATE missing_components SET resolved_version_id = $2, resolved_at = now() WHERE photo_id = $1 AND resolved_at IS NULL", [v.photo_id, id]);

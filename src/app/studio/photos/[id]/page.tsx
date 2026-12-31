@@ -107,6 +107,7 @@ export default async function PhotoPage({ params, searchParams }: { params: Prom
                   <div className="flaws">{FLAWS.map(([k, label]) => <label key={k} className="small"><input type="checkbox" name="flaw" value={k} /> {label}</label>)}</div>
                   <input type="text" name="note" placeholder="Note (optional)" style={{ width: "100%", marginTop: 6 }} />
                   {missing.length > 0 && <label className="small" style={{ display: "block", marginTop: 6 }}><input type="checkbox" name="components_present" value="yes" /> I checked this result: {missing.map((m) => m.component).join(", ")} present</label>}
+                  {flags.some((f) => f.severity === "critical") && <label className="small" style={{ display: "block", marginTop: 6 }}><input type="checkbox" name="flags_checked" value="yes" /> I checked the flagged area</label>}
                   <div className="row" style={{ marginTop: 6 }}>
                     <select name="verdict" required defaultValue=""><option value="" disabled>Verdict…</option><option value="acceptable">Acceptable</option><option value="needs_correction">Needs correction</option><option value="unacceptable">Unacceptable</option></select>
                     <button>Save review</button>

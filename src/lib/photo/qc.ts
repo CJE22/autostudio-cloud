@@ -24,6 +24,15 @@ export const SEED_RULES: Rule[] = [
   { id: "qc.kept_foreground", title: "Detect objects kept from the original after a render", kind: "check", scope: "tests", status: "enabled",
     description: "Areas outside the vehicle that still show the original's pixels (a table, a stand, brochures) are reported; a large area marks the result 'automatically rejected'.",
     evidence: { stage1: "Gray Studio table and brochures: 27% and 31% of the vehicle's size; all other Stage 1 results at most 6% (flat areas)" } },
+  { id: "qc.kept_objects", title: "Detect stands, signs and parts of neighbouring vehicles kept from the original", kind: "check", scope: "tests", status: "testing",
+    description: "After a render, finds things beside or in front of the vehicle that the background remover kept from the original photo, including thin ones (a display stand) and small ones (the roof of a car behind). They are marked on the result and the photo cannot be approved until you confirm you looked at the marked area. While 'testing', findings are shown as notes only.",
+    evidence: { tuning_set: "Stage 3a + Phase 3b, 92 results: 10 of 10 results with a kept object found (Mazda 6 stand x4, Hilux sign board x3, Musso neighbouring pickup x2, Camry neighbouring SUV roof x1); 0 of 82 others flagged. The previous check found 0 of the 10.", independent_test: "pending" } },
+  { id: "gallery.hold_on_flagged_hero", title: "Hold a gallery when its hero photo has a defect", kind: "check", scope: "tests", status: "testing",
+    description: "Guided angles copy the hero photo's background. If the hero result has a kept object, another vehicle or a person, the other angles are not rendered (no credits used) and the gallery waits for you, so the defect is not copied into every photo.",
+    evidence: { phase3b: "the Mazda 6 hero kept a display stand; the guided rear photo then showed a generated grey pillar in the same place" } },
+  { id: "approval.acknowledge_flags", title: "Approving a flagged photo needs an explicit check", kind: "check", scope: "tests", status: "testing",
+    description: "A result with a critical automatic finding (kept object, other vehicle, person) can only be approved after you tick that you looked at the marked area. False alarms stay approvable; real defects are not approved by accident.",
+    evidence: { reason: "Phase 3b: the XC40 hero was flagged by mistake and must stay approvable; the Mazda stand must not slip through a quick review" } },
   { id: "prompt.no_see_through_glass", title: "No see-through glass in environment prompts (revision 2)", kind: "prompt", scope: "tests", status: "enabled",
     description: "Glass is described as frosted (showroom) or reflecting the sky (dealership) so there is no space behind it for the generator to fill with a car.",
     evidence: { before: "s1-showroom-A: ghost car behind the glass", after: "s1-showroom-B: no ghost car; s1-lot-modern: cars still visible through the glass, so revision 3 goes further" } },
@@ -64,6 +73,10 @@ export async function ensureRules(db: Db) {
         history = history || jsonb_build_array(jsonb_build_object('at', now(), 'status', status, 'by', 'new measurements', 'reason', 'evidence updated'))
       WHERE id = $1 AND (description <> $3 OR evidence <> $4::jsonb)`, [r.id, r.title, r.description, JSON.stringify(r.evidence)]);
   }
+}
+export async function ruleStatus(db: Db, id: string): Promise<string | null> {
+  await ensureRules(db);
+  return (await db.query<{ status: string }>("SELECT status FROM learned_rules WHERE id = $1", [id]))[0]?.status ?? null;
 }
 export async function ruleEnabled(db: Db, id: string): Promise<boolean> {
   await ensureRules(db);
@@ -135,7 +148,8 @@ export async function preRenderGate(db: Db, photoId: string): Promise<{ send: bo
   return { send: false, checked: true, why: d.verdict === "block" ? `unsuitable original: ${d.reasons.join("; ")}` : `needs your check first: ${d.review.join("; ")}` };
 }
 
-export type PostChecks = { notes?: string[]; found: { kind: string; name: string; score: number; box: number[]; size: number }[]; kept: { keptShare: number; regions: { share: number; detail: number; box: number[] }[] };
+export type KeptObject = { share: number; detail: number; cutEdge: number; where: string; box: number[]; boxRel: number[] };
+export type PostChecks = { notes?: string[]; keptObjects?: KeptObject[]; found: { kind: string; name: string; score: number; box: number[]; size: number }[]; kept: { keptShare: number; regions: { share: number; detail: number; box: number[] }[] };
   stats: unknown; autoRejected: boolean; reasons: string[]; ms: number };
 /** Checks after a render; writes flags into the version's checks and records automatic failures. */
 export async function postRenderChecks(db: Db, versionId: string): Promise<PostChecks | null> {
@@ -151,6 +165,10 @@ export async function postRenderChecks(db: Db, versionId: string): Promise<PostC
   const bg = bgOn ? await engineCall<{ found: PostChecks["found"] }>("backgroundCheck", { resultPath: file, vehicleMaskPath: mask, modelPath: rf, tiles: [6, 4], threshold: 0.3, augment: true, skipCovered: true }) : { found: [] };
   const kept = keptOn ? await engineCall<PostChecks["kept"]>("keptForeground", { originalPath: abs(orig.original_path), resultPath: file, vehicleMaskPath: mask }) : { keptShare: 0, regions: [] };
   const stats = await engineCall("backgroundStats", { resultPath: file, vehicleMaskPath: mask });
+  // stands, sign boards, parts of neighbouring vehicles kept from the original (31 Dec 2026); 'testing' = notes only
+  const koStatus = await ruleStatus(db, "qc.kept_objects");
+  const ko = koStatus === "enabled" || koStatus === "testing"
+    ? await engineCall<{ objects: KeptObject[]; regions: KeptObject[] }>("keptObjects", { originalPath: abs(orig.original_path), resultPath: file, vehicleMaskPath: mask }) : { objects: [], regions: [] };
   const reasons: string[] = [];
   // confident finds reject automatically; weak ones (below 0.4) only ask a person to look: on Stage 1 results the
   // finer 6x4 tiling produced two weak false finds (0.33, 0.34) on clean grey studio backgrounds
@@ -165,11 +183,15 @@ export async function postRenderChecks(db: Db, versionId: string): Promise<PostC
   const bigKept = kept.regions.filter((r) => r.detail >= 0.1);
   const keptShare = bigKept.reduce((s, r) => s + r.share, 0);
   if (keptShare >= 0.08) reasons.push(`objects kept from the original photo (${Math.round(keptShare * 100)}% of the vehicle's size)`);
+  const koLabel = ko.objects.length ? `object kept from the original photo at the ${ko.objects.map((o) => o.where).join(" and ")} (a stand, sign or part of another vehicle?)` : "";
+  if (ko.objects.length && koStatus === "enabled") reasons.push(koLabel);
+  else if (ko.objects.length) notes.push(`test rule: possible ${koLabel}: please look (not acted on while the rule is being tested)`);
   const autoRejected = reasons.length > 0;
-  const res: PostChecks = { found: bg.found, kept, stats, autoRejected, reasons, notes, ms: Date.now() - t0 };
-  const flags = (v.checks.flags ?? []).filter((f) => !["background_vehicle", "background_person", "kept_foreground", "auto_rejected", "floor_reflection", "possible_background_object"].includes(f.code));
+  const res: PostChecks = { found: bg.found, kept, keptObjects: ko.objects, stats, autoRejected, reasons, notes, ms: Date.now() - t0 };
+  const flags = (v.checks.flags ?? []).filter((f) => !["background_vehicle", "background_person", "kept_foreground", "kept_object", "auto_rejected", "floor_reflection", "possible_background_object"].includes(f.code));
   for (const n of notes) flags.push({ code: n.startsWith("possible reflection") ? "floor_reflection" : "possible_background_object", severity: "warning", label: n });
   if (veh.length) flags.push({ code: "background_vehicle", severity: "critical", label: reasons[0] });
+  if (ko.objects.length && koStatus === "enabled") flags.push({ code: "kept_object", severity: "critical", label: koLabel.charAt(0).toUpperCase() + koLabel.slice(1), boxes: ko.objects.map((o) => o.boxRel) } as never);
   if (ppl.length) flags.push({ code: "background_person", severity: "critical", label: `${ppl.length} person(s) in the background` });
   if (keptShare >= 0.08) flags.push({ code: "kept_foreground", severity: "critical", label: `Objects kept from the original (${Math.round(keptShare * 100)}% of the vehicle's size)` });
   else if (keptShare >= 0.03) flags.push({ code: "kept_foreground", severity: "warning", label: `Possible objects kept from the original (${Math.round(keptShare * 100)}%): check by eye` });
@@ -181,5 +203,7 @@ export async function postRenderChecks(db: Db, versionId: string): Promise<PostC
     correctiveAction: "Prompt revision 3 removes any place a car could be (opaque glass, no road or parking in view); re-test before use.", ruleId: "qc.background_vehicles" });
   if (keptShare >= 0.08) await recordFailure(db, { source: "auto", photoId: v.photo_id, versionId, testId: String(v.params.testId ?? ""), code: "kept_foreground", cause: `objects kept from the original (${Math.round(keptShare * 100)}%)`, settings,
     correctiveAction: "Original should have been stopped by the suitability check; photo marked unsuitable.", ruleId: "qc.kept_foreground" });
+  if (ko.objects.length && koStatus === "enabled") await recordFailure(db, { source: "auto", photoId: v.photo_id, versionId, testId: String(v.params.testId ?? ""), code: "kept_object", cause: koLabel, settings,
+    correctiveAction: "Check the marked area; if it is a stand, sign or another vehicle, reject the photo or ask for a retake without it.", ruleId: "qc.kept_objects" });
   return res;
 }

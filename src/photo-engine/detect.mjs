@@ -223,6 +223,60 @@ export async function keptForeground({ originalPath, resultPath, vehicleMaskPath
   return { keptShare: +total.toFixed(3), regions: regions.sort((p, q) => q.share - p.share).slice(0, 5) };
 }
 
+/** Kept objects (31 Dec 2026): things beside or in front of the vehicle that the background remover kept from the
+ *  ORIGINAL photo: a display stand, a sign board, part of a neighbouring vehicle. Unlike keptForeground (large areas
+ *  only), this finds thin and small objects too: a region outside the vehicle's outline that still shows the original
+ *  pixels, touches the vehicle, has detail of its own, and ends in a sharp cut edge against the new background.
+ *  Chance matches (a plain dark wall that happens to look like the dark original) have no detail and no cut edge.
+ *  Tuned on Stage 3a + Phase 3b (92 results: the Mazda 6 stand, a sign board fused to a Hilux, the SUV roof behind a
+ *  Camry, the pickup beside a Musso were found, no clean result was); tested on results never used for tuning. */
+export const KEPT_OBJECT = { minShare: 0.004, minDetail: 0.05, minCutEdge: 0.5, maxShadow: 0.6 };
+export async function keptObjects({ originalPath, resultPath, vehicleMaskPath }) {
+  const meta = await sharp(resultPath).metadata();
+  const k = Math.min(1, 1200 / Math.max(meta.width, meta.height)), W = Math.round(meta.width * k), H = Math.round(meta.height * k);
+  const a = await sharp(originalPath, { failOn: "none" }).rotate().resize(W, H, { fit: "fill" }).removeAlpha().toColourspace("srgb").raw().toBuffer();
+  const b = await sharp(resultPath).resize(W, H, { fit: "fill" }).removeAlpha().toColourspace("srgb").raw().toBuffer();
+  const veh = await loadMask(vehicleMaskPath, W, H);
+  let vn = 0, vx1 = W, vx2 = 0, vy1 = H, vy2 = 0;
+  for (let i = 0; i < W * H; i++) if (veh[i]) { vn++; const x = i % W, y = (i / W) | 0; if (x < vx1) vx1 = x; if (x > vx2) vx2 = x; if (y < vy1) vy1 = y; if (y > vy2) vy2 = y; }
+  if (!vn) return { regions: [], objects: [] };
+  const vh = vy2 - vy1 + 1, vw = vx2 - vx1 + 1;
+  const U8 = (m) => Buffer.from(m.map((v) => (v ? 255 : 0)));
+  const same = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) same[i] = Math.abs(a[i * 3] - b[i * 3]) + Math.abs(a[i * 3 + 1] - b[i * 3 + 1]) + Math.abs(a[i * 3 + 2] - b[i * 3 + 2]) < 24 ? 1 : 0;
+  const s1 = await growMask(await growMask(U8(same), W, H, 0.8, 200), W, H, 0.8, 8);   // 1 px opening
+  const near = await growMask(U8(veh), W, H, Math.max(2, 0.006 * vh), 8);            // outline tolerance
+  const touch = await growMask(near, W, H, 1.2, 8);
+  const out = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) out[i] = s1[i] >= 128 && near[i] < 128 ? 1 : 0;
+  const L = (buf, j) => buf[j * 3] + buf[j * 3 + 1] + buf[j * 3 + 2];
+  const seen = new Uint8Array(W * H), st = [], regions = [];
+  for (let s0 = 0; s0 < W * H; s0++) {
+    if (!out[s0] || seen[s0]) continue;
+    const px = []; st.push(s0); seen[s0] = 1;
+    while (st.length) { const i = st.pop(); px.push(i); const x = i % W;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < W * H && out[j] && !seen[j]) { seen[j] = 1; st.push(j); } }
+    if (px.length < 0.0015 * vn) continue;
+    let x1 = W, y1 = H, x2 = 0, y2 = 0, tv = 0, shadow = 0, det = 0, bnd = 0, cut = 0;
+    for (const i of px) { const x = i % W, y = (i / W) | 0; if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y;
+      if (touch[i] >= 128) tv++;
+      if (y >= vy2 - 0.04 * vh && y <= vy2 + 0.08 * vh && x >= vx1 - 0.03 * vw && x <= vx2 + 0.03 * vw) shadow++;
+      if (x > 1 && x < W - 2 && y > 1 && y < H - 2) {
+        if (Math.abs(L(a, i + 1) - L(a, i - 1)) + Math.abs(L(a, i + W) - L(a, i - W)) > 60) det++;
+        // boundary against the new background (not against the vehicle): is there a cut edge in the result?
+        if ([i - 1, i + 1, i - W, i + W].some((j) => !out[j] && near[j] < 128)) { bnd++;
+          if (Math.max(Math.abs(L(b, i + 2) - L(b, i - 2)), Math.abs(L(b, i + 2 * W) - L(b, i - 2 * W))) > 45) cut++; } } }
+    const cx = (x1 + x2) / 2 / W, cy = (y1 + y2) / 2 / H;
+    const where = `${cy < 0.33 ? "top" : cy > 0.66 ? "bottom" : "middle"} ${cx < 0.33 ? "left" : cx > 0.66 ? "right" : "centre"}`.replace("middle centre", "centre");
+    regions.push({ share: +(px.length / vn).toFixed(4), touchesVehicle: tv > 0, shadow: +(shadow / px.length).toFixed(2), detail: +(det / px.length).toFixed(3),
+      cutEdge: +(cut / Math.max(1, bnd)).toFixed(2), heightRel: +((y2 - y1 + 1) / vh).toFixed(2), where, box: [x1, y1, x2, y2].map((v) => Math.round(v / k)),
+      boxRel: [x1 / W, y1 / H, (x2 + 1) / W, (y2 + 1) / H].map((v) => +v.toFixed(4)) });
+  }
+  regions.sort((p, q) => q.share - p.share);
+  const c = KEPT_OBJECT;
+  const objects = regions.filter((r) => r.touchesVehicle && r.shadow < c.maxShadow && r.share >= c.minShare && r.detail >= c.minDetail && r.cutEdge >= c.minCutEdge);
+  return { regions: regions.slice(0, 8), objects };
+}
+
 /** Background statistics of one generated photo (outside the vehicle): floor and wall colour (Lab) and texture. */
 export async function backgroundStats({ resultPath, vehicleMaskPath }) {
   const { data, info } = await sharp(resultPath).resize(800, 800, { fit: "inside" }).removeAlpha().toColourspace("lab").raw({ depth: "float" }).toBuffer({ resolveWithObject: true });

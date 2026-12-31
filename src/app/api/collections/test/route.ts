@@ -155,13 +155,45 @@ export async function POST(req: Request) {
     if (b.confirm !== "free-sandbox-only") return NextResponse.json({ error: "confirmation missing" }, { status: 400 });
     const d = await db();
     let n = 0;
-    for (const r of (b.runs ?? []) as { expId: string; photoId: string; guidance?: unknown; promptOverride?: string }[]) {
-      const q = await enqueue(d, "photo.scene_render", { sceneId: String(b.sceneId), photoId: String(r.photoId), expId: String(r.expId), guidance: r.guidance ?? null, promptOverride: r.promptOverride },
+    for (const r of (b.runs ?? []) as { expId: string; photoId: string; guidance?: unknown; promptOverride?: string; testOverride?: boolean }[]) {
+      const q = await enqueue(d, "photo.scene_render", { sceneId: String(b.sceneId), photoId: String(r.photoId), expId: String(r.expId), guidance: r.guidance ?? null, promptOverride: r.promptOverride, testOverride: !!r.testOverride },
         { key: `scene_render:${r.expId}:${r.photoId}`, maxAttempts: 2, priority: 8 });
       if (q.created) n++;
     }
     await d.query("INSERT INTO audit_log (actor, action, target, details) VALUES ('owner', 'scene.experiment_queued', $1, $2)", [String(b.sceneId), JSON.stringify({ runs: n, sandbox: true })]);
     return NextResponse.json({ queued: n });
+  }
+  if (b.action === "kept-eval") {
+    // detection test ($0, local): runs the kept-object check on the given results and returns every region it measured
+    const d = await db();
+    const { engineCall } = await import("@/lib/photo/pool");
+    const { vehicleMask } = await import("@/lib/photo/qc");
+    const { abs } = await import("@/lib/photo/storage");
+    const out: Record<string, unknown> = {};
+    for (const id of ((b.versionIds ?? []) as string[]).slice(0, 80)) {
+      const v = (await d.query<{ photo_id: string; path: string; original_path: string }>("SELECT v.photo_id, v.path, p.original_path FROM photo_versions v JOIN photos p ON p.id = v.photo_id WHERE v.id = $1", [id]))[0];
+      if (!v) { out[id] = { error: "not found" }; continue; }
+      try {
+        const png = abs(v.path).replace(/result\.jpg$/, "result.png");
+        const fsm = await import("fs");
+        out[id] = { photoId: v.photo_id, path: v.path, ...(await engineCall("keptObjects", { originalPath: abs(v.original_path), resultPath: fsm.existsSync(png) ? png : abs(v.path), vehicleMaskPath: await vehicleMask(d, v.photo_id) }) as object) };
+      } catch (e) { out[id] = { error: e instanceof Error ? e.message : String(e) }; }
+    }
+    return NextResponse.json(out);
+  }
+  if (b.action === "rule-status") {
+    // turn a learned rule on or off (logged in the rule's history; undo = set it back)
+    const d = await db();
+    const { setRuleStatus, ruleStatus } = await import("@/lib/photo/qc");
+    if (!["enabled", "testing", "disabled"].includes(String(b.status))) return NextResponse.json({ error: "status?" }, { status: 400 });
+    const before = await ruleStatus(d, String(b.id));
+    if (before === null) return NextResponse.json({ error: "unknown rule" }, { status: 404 });
+    await setRuleStatus(d, String(b.id), b.status, String(b.by ?? "owner"), String(b.reason ?? ""));
+    return NextResponse.json({ id: b.id, before, after: await ruleStatus(d, String(b.id)) });
+  }
+  if (b.action === "versions-by-prefix") {
+    const d = await db();
+    return NextResponse.json(await d.query("SELECT id, photo_id, provider, path, sandbox, params->>'expId' exp, params->>'testId' test, checks->'qc'->'notes' notes, checks->'autoVerdict' auto, checks->'flags' flags FROM photo_versions WHERE (params->>'expId' LIKE $1 OR params->>'testId' LIKE $1) ORDER BY created_at", [String(b.prefix ?? "x") + "%"]));
   }
   if (b.action === "record") {
     // a finding from a written review (local only): photo by id, test id optional

@@ -124,6 +124,25 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
       if (hj?.status === "failed" || hj?.status === "cancelled") throw new PermanentPhotoError("The hero photo could not be rendered: the gallery stops here.");
       throw new Error("waiting for the hero photo");   // retried later (attempts are many and cheap: no call is made here)
     }
+    // a hero result with a defect must not be copied into the guided angles (rule gallery.hold_on_flagged_hero)
+    if (pl.guidance && !(pl as { released?: boolean }).released) {
+      const { ruleStatus } = await import("@/lib/photo/qc");
+      const st = await ruleStatus(db, "gallery.hold_on_flagged_hero");
+      if (st === "enabled" || st === "testing") {
+        const hc = (await db.query<{ checks: { qc?: unknown; autoVerdict?: string; flags?: { code: string; severity: string; label: string }[]; notes?: string[] } }>("SELECT checks FROM photo_versions WHERE id = $1", [hv.id]))[0]?.checks ?? {};
+        if (!hc.qc) throw new Error("waiting for the hero photo's checks");   // retried; no call is made here
+        const { HOLD_CODES } = await import("@/lib/photo/approval");
+        const bad = (hc.flags ?? []).filter((f) => HOLD_CODES.has(f.code) && f.severity === "critical").map((f) => f.label);
+        const testNotes = ((hc as { qc?: { notes?: string[] } }).qc?.notes ?? []).filter((t) => t.startsWith("test rule:"));
+        if (bad.length && st === "enabled") {
+          const hold = { at: new Date().toISOString(), heroVersion: hv.id, reasons: bad, payload: pl };
+          await db.query("UPDATE scenes SET analysis = analysis || jsonb_build_object('hold', $2::jsonb), updated_at = now() WHERE id = $1", [pl.sceneId, JSON.stringify(hold)]);
+          await db.query("INSERT INTO audit_log (actor, action, target, details) VALUES ('autoscene', 'gallery.held', $1, $2)", [pl.sceneId, JSON.stringify({ heroVersion: hv.id, reasons: bad, others: pl.others.length, paid: !!pl.paid })]);
+          return { held: true, reasons: bad, queued: 0 };
+        }
+        if (bad.length || testNotes.length) await db.query("INSERT INTO audit_log (actor, action, target, details) VALUES ('autoscene', 'gallery.would_hold', $1, $2)", [pl.sceneId, JSON.stringify({ heroVersion: hv.id, reasons: [...bad, ...testNotes], rule: st })]);
+      }
+    }
     let n = 0;
     for (const p of pl.others) {
       const exp = `${pl.expPrefix}-${pl.guidance ? "guided" : "prompt"}`;

@@ -6,16 +6,16 @@ import { db } from "@/lib/db";
 import { COLLECTIONS, isLaunch } from "@/lib/photo/collections";
 import { SCENE_CARDS } from "@/lib/photo/autoscene";
 import { FLAWS } from "@/lib/photo/flaws";
-import { confirmGallery, reviewSceneResult } from "./actions";
+import { confirmGallery, releaseGallery, reviewSceneResult } from "./actions";
 import { autosceneMetrics } from "@/lib/photo/metrics";
 
 export const dynamic = "force-dynamic";
 
 type Scene = { id: string; vehicle: string; photo_ids: string[]; collection: string; variant: string; weather: string | null; status: string;
-  analysis: { choice?: { flagged: string[]; usable: string[]; review?: { photoId: string; why: string }[]; excluded?: { photoId: string; why: string }[]; suggestion?: { reasons: string[] } };
+  analysis: { choice?: { flagged: string[]; usable: string[]; review?: { photoId: string; why: string }[]; excluded?: { photoId: string; why: string }[]; suggestion?: { reasons: string[] } }; hold?: { at: string; reasons: string[]; payload: { paid?: boolean; others: string[] } };
     photos?: { photoId: string; place: string | null }[]; confirmation?: { corrected: boolean; photos: string[]; by: string; seconds: number | null; at: string; suggested: { collection: string; variant: string } } } };
 type Version = { id: string; photo_id: string; path: string; sandbox: boolean; params: { sceneId: string; expId: string; collection: string; variant: string; billing?: string; credits?: number; ms?: number; guidance?: unknown };
-  checks: { autoVerdict?: string; preservation?: { changedShare: number; meanDiff: number } | null; flags?: { code: string; severity: string; label: string }[]; gallery?: { wallDE: number | null } };
+  checks: { autoVerdict?: string; preservation?: { changedShare: number; meanDiff: number } | null; flags?: { code: string; severity: string; label: string; boxes?: number[][] }[]; gallery?: { wallDE: number | null } };
   created_at: string; verdict: string | null };
 const img = (p: string, w: number) => `/api/files/${p}?w=${w}`;
 const envName = (c: string, v: string) => { const k = COLLECTIONS.find((x) => x.key === c); return `${k?.name ?? c} – ${k?.variants.find((x) => x.key === v)?.name ?? v}`; };
@@ -60,6 +60,12 @@ export default async function AutoScenePage({ searchParams }: { searchParams: Pr
               <div className="small">{sc.collection !== "none" ? <>Suggested: <b>{envName(conf?.suggested.collection ?? sc.collection, conf?.suggested.variant ?? sc.variant)}</b></> : "No suggestion"}
                 {ch?.suggestion?.reasons?.length ? <span className="muted"> — {ch.suggestion.reasons.join("; ")}</span> : null}
                 {(ch?.flagged.length ?? 0) > 0 && <div className="ds-note bad" style={{ marginTop: 6 }}>{ch!.flagged.join(" · ")}</div>}
+                {sc.analysis.hold && <form action={releaseGallery} className="ds-note bad" style={{ marginTop: 6, display: "grid", gap: 6 }}>
+                  <div><b>Gallery on hold.</b> The hero photo's result has: {sc.analysis.hold.reasons.join("; ")}. The other {sc.analysis.hold.payload.others.length} angle{sc.analysis.hold.payload.others.length === 1 ? "" : "s"} were not rendered, so the problem is not copied into them{sc.analysis.hold.payload.paid ? " and no credits were used for them" : ""}. Reject the hero below, or, if the finding is a false alarm, continue.</div>
+                  <input type="hidden" name="scene" value={sc.id} />
+                  <label><input type="checkbox" name="checked" value="yes" required /> I looked at the hero result and the finding is a false alarm{sc.analysis.hold.payload.paid ? ` (continuing uses up to ${sc.analysis.hold.payload.others.length} paid credit${sc.analysis.hold.payload.others.length === 1 ? "" : "s"})` : ""}</label>
+                  <div><button className="ds-btn">Render the other angles</button></div>
+                </form>}
                 {conf && <div className="muted">Confirmed {conf.corrected ? <b>with a different environment</b> : "as suggested"}: {envName(sc.collection, sc.variant)}{sc.weather ? ` (${sc.weather})` : ""} · by {conf.by}{conf.seconds != null ? ` in ${conf.seconds} s` : ""} · {conf.photos.length} photos</div>}
               </div>
               <form action={confirmGallery} style={{ display: "grid", gap: 10 }}>
@@ -96,7 +102,8 @@ export default async function AutoScenePage({ searchParams }: { searchParams: Pr
                     const flags = (v.checks.flags ?? []).filter((f) => f.code !== "sandbox_watermark" && f.code !== "needs_owner_approval");
                     return (<div key={v.id} id={anchor} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 260px", gap: 10, alignItems: "start" }}>
                       {p && <a href={img(p.original_path, 4000)} target="_blank"><img src={img(p.original_path, 640)} alt="original" style={{ width: "100%", borderRadius: 6 }} /></a>}
-                      <a href={img(v.path, 4000)} target="_blank"><img src={img(v.path, 640)} alt="result" style={{ width: "100%", borderRadius: 6 }} /></a>
+                      <a href={img(v.path, 4000)} target="_blank" style={{ position: "relative", display: "block" }}><img src={img(v.path, 640)} alt="result" style={{ width: "100%", borderRadius: 6, display: "block" }} />
+                        {flags.flatMap((f) => f.boxes ?? []).map((b, i) => <span key={i} title="Marked by the automatic check" style={{ position: "absolute", left: `${b[0] * 100}%`, top: `${b[1] * 100}%`, width: `${(b[2] - b[0]) * 100}%`, height: `${(b[3] - b[1]) * 100}%`, border: "3px solid #e5484d", borderRadius: 4, boxShadow: "0 0 0 2px #fff" }} />)}</a>
                       <div className="small" style={{ display: "grid", gap: 6 }}>
                         <div>{p ? nice(p.original_name).slice(0, 48) : ""}</div>
                         <div className="muted">{v.sandbox ? "Sandbox" : `Paid · ${v.params.credits ?? 1} credit`} · {v.params.ms ? `${(v.params.ms / 1000).toFixed(1)} s` : ""}{v.checks.preservation ? ` · vehicle pixels changed ${(v.checks.preservation.changedShare * 100).toFixed(1)}%` : ""}</div>
@@ -107,6 +114,7 @@ export default async function AutoScenePage({ searchParams }: { searchParams: Pr
                             <input type="hidden" name="version" value={v.id} /><input type="hidden" name="opened_at" value={now} /><input type="hidden" name="anchor" value={anchor} />
                             <details><summary className="muted">What is wrong (if anything)</summary>{FLAWS.map(([k, label]) => <label key={k} style={{ display: "block" }}><input type="checkbox" name="flaw" value={k} /> {label}</label>)}</details>
                             <input name="note" placeholder="Note (optional)" />
+                            {flags.some((f) => f.severity === "critical") && <label><input type="checkbox" name="flags_checked" value="yes" /> I checked the flagged area</label>}
                             <div className="row" style={{ gap: 4 }}>
                               <button className="ds-btn" name="verdict" value="acceptable">{v.sandbox ? "Looks right (test)" : "Approve"}</button>
                               <button className="ds-btn" name="verdict" value="needs_correction">Needs correction</button>
