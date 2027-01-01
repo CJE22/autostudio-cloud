@@ -91,7 +91,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <a key={t} href={`/api/ui?theme=${t}&to=${encodeURIComponent("/settings?tab=appearance")}`} className={theme === t ? "on" : ""}>{t[0].toUpperCase() + t.slice(1)}</a>)}</div>
         <p className="small muted">System follows your computer&apos;s light or dark setting.</p></Card>}
       {v2 && tab === "appearance" && <Card title="Interface">
-        <p className="small">You are previewing the new interface. The classic interface stays available until you approve the new one.</p>
+        <p className="small">This is the standard interface. The previous (classic) interface is kept as a fallback: switch to it here, and back again from its sidebar. Your data is the same in both.</p>
         <a className="btn" href="/api/ui?mode=classic&to=/settings">Switch to the classic interface</a></Card>}
       {v2 && tab === "quality" && <QualityCard />}
       {v2 && ["system", "research", "quality", "storage", "permissions"].includes(tab) && <nav className="tabs" aria-label="Advanced sections" style={{ marginBottom: 14 }}>

@@ -20,5 +20,5 @@ export async function prepareJob(form: FormData) {
     }
     await d.query("INSERT INTO audit_log (actor, action, target, details) VALUES ('owner', 'job.prepared', $1, $2)", [client, JSON.stringify({ galleries: tags, collection })]);
   } catch (e) { unstable_rethrow(e); redirect(`/studio/new?client=${encodeURIComponent(client)}&err=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`); }
-  redirect(`/studio/autoscene?msg=${encodeURIComponent(`${n} vehicle gallery${n === 1 ? " is" : "s are"} being analysed (free, on this PC). Confirm each environment below when it appears.`)}`);
+  redirect(`/studio?msg=${encodeURIComponent(`${n} vehicle${n === 1 ? " is" : "s are"} being checked on this PC (free). Each appears below in a minute or two: open it to choose the style.`)}`);
 }

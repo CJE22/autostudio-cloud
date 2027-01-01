@@ -107,8 +107,25 @@ export async function makeClient(form: FormData) {
   const id = String(form.get("dealership")); const d = await db();
   await d.tx(async (t) => {
     await t.query("UPDATE dealerships SET pipeline = 'converted', stage = 'client', updated_at = now() WHERE id = $1", [id]);
-    await t.query("INSERT INTO clients (dealership_id, status) VALUES ($1, 'onboarding') ON CONFLICT (dealership_id) DO NOTHING", [id]);
+    await t.query("INSERT INTO clients (dealership_id, status) VALUES ($1, 'onboarding') ON CONFLICT (dealership_id) DO UPDATE SET preferences = clients.preferences - 'demo_record'", [id]);
   });
   await audit("client.create", id);
   revalidatePath("/clients"); revalidatePath("/prospects");
+}
+
+/** Production allowance for a paying client: prepare, approve (only by you, with the credits typed out) or withdraw. */
+export async function clientAllowanceAction(form: FormData) {
+  const { redirect, unstable_rethrow } = await import("next/navigation");
+  const id = String(form.get("client") ?? ""), op = String(form.get("op") ?? "");
+  let msg = "";
+  try {
+    if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error("Client not found.");
+    const ca = await import("@/lib/client-allowance");
+    const d = await db();
+    if (op === "propose") { const p = await ca.proposeAllowance(d, id, Number(form.get("credits")), String(form.get("note") ?? "")); msg = `Proposal saved: ${p.credits} credits. Nothing is authorized until you approve it.`; }
+    else if (op === "approve") { await ca.approveAllowance(d, id, String(form.get("typed") ?? ""), "owner"); msg = "Allowance approved. Full-resolution photos can now be made for this client, up to the approved credits."; }
+    else if (op === "withdraw") { await ca.withdrawAllowance(d, id); msg = "Allowance withdrawn: no further paid work for this client."; }
+    else throw new Error("Unknown action.");
+  } catch (e) { unstable_rethrow(e); redirect(`/clients/${id}?allowance_err=${encodeURIComponent(e instanceof Error ? e.message : String(e))}#allowance`); }
+  redirect(`/clients/${id}?allowance_msg=${encodeURIComponent(msg)}#allowance`);
 }

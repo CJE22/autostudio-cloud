@@ -28,8 +28,8 @@ export function salesStage(p: StageInput, ctx: Awaited<ReturnType<typeof stageCo
   if (p.pipeline === "proposal_sent") return { stage: "negotiating", next: `Follow up on the proposal${due}.` };
   const demo = ctx.demos[p.id];
   if (demo?.approvedAt) return { stage: "demo_delivered", next: `Ask what they thought of the demonstration and send a proposal${due}.` };
-  if (demo) return { stage: "demo_prepared", next: "Review and approve the demonstration, then send it yourself." };
-  if (ctx.perms.has(p.id)) return { stage: "permission", next: "Create the demonstration from their photos." };
+  if (demo) return { stage: "demo_prepared", next: "Review and approve the demonstration (Create demonstration → step 8), then send it yourself." };
+  if (ctx.perms.has(p.id)) return { stage: "permission", next: "Click Create demonstration and add the photos they sent you." };
   if (p.pipeline === "interested") return { stage: "interested", next: "Ask for their written OK to use their photos and process them through Photoroom." };
   if (p.pipeline === "contacted" || p.pipeline === "follow_up") return { stage: "contacted", next: fu ? `Follow up${due}.` : "Call again, or send the free-sample email." };
   return { stage: "new", next: p.phone ? `Call ${p.phone} with the script on their page.` : "Find a phone number on their website, then call." };

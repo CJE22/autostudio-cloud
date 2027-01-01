@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { clientWorkspace } from "@/lib/clients";
 import { SIMPLE_BACKGROUNDS } from "@/lib/jobs/photo-handlers";
 import { BASES } from "@/lib/photo/library";
-import { addAgreement, addInvoice, markInvoicePaid, recordDelivery, saveClientBranding, saveClientPrefs } from "../../business-actions";
+import { addAgreement, addInvoice, clientAllowanceAction, markInvoicePaid, recordDelivery, saveClientBranding, saveClientPrefs } from "../../business-actions";
 import { clientBranding } from "@/lib/branding";
 import { STYLES } from "@/lib/photo/brand";
 import { ENV, ENVIRONMENTS, envState } from "@/lib/photo/environments";
@@ -14,10 +14,10 @@ import { isV2 } from "@/lib/ui-mode";
 
 const BASIS_TEXT: Record<string, string> = { own_photos: "My own photos", dealer_written_permission: "Dealer gave written permission", dealer_provided_folder: "Dealer provided the folder", test_image: "Licensed test image" };
 
-export default async function ClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ simulated?: string; brand_error?: string }> }) {
+export default async function ClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ simulated?: string; brand_error?: string; allowance_msg?: string; allowance_err?: string }> }) {
   const v2 = await isV2();
   const { id } = await params;
-  const { simulated, brand_error: brandError } = await searchParams;
+  const { simulated, brand_error: brandError, allowance_msg: aMsg, allowance_err: aErr } = await searchParams;
   const brand = (await clientBranding(await db(), id))!;
   const envs = await envState(await db());
   const w = await clientWorkspace(await db(), id);
@@ -27,6 +27,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   const bg = c.preferences.background ?? "light_gray";
   const externalOk = perms.find((p) => p.scope === "external_ai")?.granted;
   const demo = v2 ? (await (await import("@/lib/demos")).demoRows(await db())).find((r) => r.dealershipId === c.dealership_id) : undefined;
+  const allowance = v2 ? await (await import("@/lib/client-allowance")).clientAllowance(await db(), id) : null;
   const log = v2 ? await (await db()).query<{ id: number; channel: string; outcome: string | null; notes: string | null; created_at: string }>("SELECT id, channel, outcome, notes, created_at FROM contact_log WHERE dealership_id = $1 ORDER BY created_at DESC LIMIT 12", [c.dealership_id]) : [];
   return (
     <Page title={c.name} sub={[c.city, c.state].filter(Boolean).join(", ") + ` · client (${c.status})`}>
@@ -35,7 +36,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       {v2 ? <>
         <nav className="tabs" aria-label="Client sections">
           <a href="#profile">Profile</a><a href="#inventory">Inventory &amp; jobs</a><a href="#demos">Demonstrations</a><a href="#branding">Branding</a>
-          <a href="#environments">Photography preferences</a><a href="#history">Communication</a><a href="#invoices">Invoices &amp; payments</a></nav>
+          <a href="#environments">Photography preferences</a><a href="#history">Communication</a><a href="#allowance">Production allowance</a><a href="#invoices">Invoices &amp; payments</a></nav>
         <div className="grid" id="profile">
           <Card title="Business and contact">
             <ul className="plain small">
@@ -52,7 +53,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             })}</ul></Card>
         </div>
       </> : <p className="small"><Link href="/clients">← Clients</Link> · <Link href={`/prospects/${c.dealership_id}`}>Dealership profile, contacts and permissions</Link></p>}
-      <Card title="Vehicle inventory and photography" id="inventory" right={waiting ? <form action={processClientNew}><input type="hidden" name="client" value={id} /><button className="primary">{c.is_test ? "Simulate" : "Process"} {waiting} new photo{waiting === 1 ? "" : "s"} ({SIMPLE_BACKGROUNDS[bg as keyof typeof SIMPLE_BACKGROUNDS]?.name ?? ENV[bg]?.name ?? bg})</button></form> : null}>
+      <Card title="Vehicle inventory and photography" id="inventory" right={v2 ? <Link className="btn primary" href={`/studio/new?client=${id}`}>Create a job</Link> : waiting ? <form action={processClientNew}><input type="hidden" name="client" value={id} /><button className="primary">{c.is_test ? "Simulate" : "Process"} {waiting} new photo{waiting === 1 ? "" : "s"} ({SIMPLE_BACKGROUNDS[bg as keyof typeof SIMPLE_BACKGROUNDS]?.name ?? ENV[bg]?.name ?? bg})</button></form> : null}>
         {w.galleries.some((g) => g.approved > 0) && <p className="small"><a className="btn" href={`/api/clients/${id}/inventory-zip`}>Download finished inventory (all vehicles)</a>
           {" "}{brand.b.style !== "none" && brand.authorized && <><a className="btn" href={`/api/clients/${id}/inventory-zip?which=branded`}>Branded only</a> <a className="btn" href={`/api/clients/${id}/inventory-zip?which=unbranded`}>Unbranded only</a></>}
           <span className="muted"> Approved, unwatermarked photos only, one folder per vehicle{brand.b.style !== "none" && brand.authorized ? "; the full download has branded and unbranded folders side by side" : ""}.</span></p>}
@@ -81,7 +82,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
         {deliveries.length > 0 && <><h3>Deliveries</h3><ul className="small plain">{deliveries.map((x) => <li key={x.id}>{new Date(x.delivered_at).toLocaleDateString()} · {x.gallery_tag.slice(8).replace(/-/g, " ")} · {x.photos} photos{x.note ? ` · ${x.note}` : ""}</li>)}</ul></>}
       </Card>
       {v2 && <div className="grid">
-        <Card title="Demonstrations" id="demos" right={<Link href="/studio/autoscene#demos" className="small">All demonstrations</Link>}>
+        <Card title="Demonstrations" id="demos" right={<Link href={`/prospects/${c.dealership_id}/demo`} className="small">Open the demonstration</Link>}>
           {demo ? <ul className="plain small">
             <li>{demo.photos} photos · {demo.approved} approved · {demo.credits} of {demo.cap} demonstration credits</li>
             <li>Processing {Math.round(demo.processingS / 60)} min · your review {demo.reviewS == null ? "—" : `${Math.round(demo.reviewS / 6) / 10} min`}</li>
@@ -148,6 +149,20 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             <select name="interval" defaultValue="month"><option value="month">per month</option><option value="one_time">one-time</option><option value="year">per year</option></select><input type="date" name="starts" /></div>
             <button>Add agreement</button></form>
         </Card>
+        {allowance && <Card title="Production allowance" id="allowance" right={<Badge tone={allowance.active ? "ok" : allowance.proposal ? "warn" : undefined}>{allowance.active ? "approved" : allowance.proposal ? "proposed, not approved" : "not authorized"}</Badge>}>
+          {aErr ? <p className="small"><Badge tone="bad">not done</Badge> {aErr}</p> : aMsg ? <p className="small"><Badge tone="ok">done</Badge> {aMsg}</p> : null}
+          <p className="small">How many paid Photoroom credits AutoStudio may use for {c.name}&apos;s full-resolution photos (1 credit per photo). Credits are part of your $100/month Photoroom plan; the monthly spending limit still applies.</p>
+          {allowance.grant && <p className="small">Approved {new Date(allowance.grant.approvedAt).toLocaleDateString()}: {allowance.used} of {allowance.cap} credits used{allowance.grant.withdrawnAt ? " · withdrawn" : ` · ${allowance.left} left`}.</p>}
+          {allowance.active && <form action={clientAllowanceAction}><input type="hidden" name="client" value={id} /><input type="hidden" name="op" value="withdraw" /><button>Withdraw (stop paid work now)</button></form>}
+          {allowance.missing.length > 0 && <div className="small"><b>Before you can approve:</b><ul>{allowance.missing.map((m) => <li key={m}>{m}</li>)}</ul></div>}
+          <form action={clientAllowanceAction} className="stack"><input type="hidden" name="client" value={id} /><input type="hidden" name="op" value="propose" />
+            <div className="row"><label className="small">Credits <input name="credits" type="number" min={1} max={1000} defaultValue={allowance.proposal?.credits ?? ""} required style={{ width: 90 }} /></label>
+              <input name="note" placeholder="Note, e.g. first month: about 20 vehicles × 6 angles" defaultValue={allowance.proposal?.note ?? ""} style={{ flex: 1 }} /></div>
+            <button>{allowance.proposal ? "Update proposal" : "Prepare proposal"}</button></form>
+          {allowance.proposal && <form action={clientAllowanceAction} className="stack" style={{ marginTop: 8 }}><input type="hidden" name="client" value={id} /><input type="hidden" name="op" value="approve" />
+            <label className="small">To approve {allowance.proposal.credits} credits, type <b>APPROVE {allowance.proposal.credits}</b> <input name="typed" autoComplete="off" required /></label>
+            <button disabled={allowance.missing.length > 0}>Approve allowance</button></form>}
+        </Card>}
         <Card title="Invoices and payments" id="invoices">
           {invoices.length ? <ul className="small plain">{invoices.map((i) => <li key={i.id} className="spread"><span>{i.description ?? "Invoice"} · {usd(i.amount_usd)} {i.paid_at ? <Badge tone="ok">paid {new Date(i.paid_at).toLocaleDateString()}</Badge> : <Badge tone="warn">unpaid</Badge>}</span>
             {!i.paid_at && <form action={markInvoicePaid}><input type="hidden" name="id" value={i.id} /><button>Mark paid</button></form>}</li>)}</ul> : <p className="small muted">None recorded.</p>}

@@ -27,32 +27,31 @@ export function Icon({ d, size = 18 }: { d: string; size?: number }) {
 
 const tab = (...t: string[]) => (p: string, q: URLSearchParams) => p === "/settings" && t.includes(q.get("tab") ?? "business");
 // Everyday navigation only. Technical and experimental tools sit one level down (Studio → Testing, Settings → Advanced).
+// Testing and experimental photography tools live under Settings → Advanced settings
+const TOOLS = ["/studio/testing", "/studio/collections", "/studio/classify", "/studio/report", "/studio/profiles", "/studio/autoscene", "/studio/simple", "/studio/library", "/studio/lots"];
 const SECTIONS: Section[] = [
   { key: "home", label: "Home", href: "/", icon: I.overview, match: (p) => p === "/" || p === "/search" || p === "/notifications" },
   { key: "discover", label: "Discover", href: "/discover", icon: I.discover, match: (p) => p.startsWith("/discover"),
     subs: [{ href: "/discover", label: "Dealerships", match: (p) => p === "/discover" }, { href: "/discover/review", label: "Photo review" }, { href: "/discover/verification", label: "Website checks" }] },
   { key: "prospects", label: "Prospects", href: "/prospects", icon: I.prospects, match: (p) => p.startsWith("/prospects") },
   { key: "clients", label: "Clients", href: "/clients", icon: I.clients, match: (p) => p.startsWith("/clients") },
-  { key: "studio", label: "Studio", href: "/studio/home", icon: I.studio, match: (p) => p.startsWith("/studio"),
+  { key: "studio", label: "Studio", href: "/studio", icon: I.studio, match: (p) => p.startsWith("/studio") && !TOOLS.some((t) => p.startsWith(t)),
     subs: [
-      { href: "/studio/home", label: "Overview", match: (p) => p === "/studio/home" },
-      { href: "/studio/new", label: "Create job", match: (p) => p === "/studio/new" || p === "/studio/simple" },
-      { href: "/studio", label: "Active jobs", match: (p) => p === "/studio" || p.startsWith("/studio/batches") },
-      { href: "/studio/review", label: "Review photographs", match: (p) => p === "/studio/review" || p === "/studio/workspace" || p.startsWith("/studio/photos") },
-      { href: "/studio/galleries", label: "Completed jobs" },
-      { href: "/studio/autoscene", label: "Galleries & demonstrations" },
-      { href: "/studio/testing", label: "Testing", match: (p) => ["/studio/testing", "/studio/collections", "/studio/classify", "/studio/report", "/studio/profiles"].includes(p) }] },
+      { href: "/studio/new", label: "Create", match: (p) => p === "/studio/new" },
+      { href: "/studio", label: "Jobs", match: (p) => p === "/studio" || p === "/studio/home" || p.startsWith("/studio/batches") || p.startsWith("/studio/jobs") },
+      { href: "/studio/review", label: "Review", match: (p) => p === "/studio/review" || p === "/studio/workspace" || p.startsWith("/studio/photos") },
+      { href: "/studio/galleries", label: "Completed", match: (p, q) => p === "/studio/galleries" && !q.get("tools") }] },
   { key: "portfolio", label: "Portfolio", href: "/portfolio", icon: I.portfolio, match: (p) => p.startsWith("/portfolio"),
     subs: [{ href: "/portfolio", label: "Sample work", match: (p, q) => p === "/portfolio" && !q.get("collection") }, { href: "/portfolio?collection=1", label: "Photography styles", match: (p, q) => p === "/portfolio" && !!q.get("collection") }] },
   { key: "business", label: "Business", href: "/business", icon: I.business, match: (p) => p.startsWith("/business") },
-  { key: "settings", label: "Settings", href: "/settings", icon: I.settings, match: (p) => p.startsWith("/settings"),
+  { key: "settings", label: "Settings", href: "/settings", icon: I.settings, match: (p) => p.startsWith("/settings") || TOOLS.some((t) => p.startsWith(t)),
     subs: [
       { href: "/settings?tab=business", label: "Business profile", match: tab("business") },
       { href: "/settings?tab=photography", label: "Photography preferences", match: tab("photography") },
       { href: "/settings?tab=advanced", label: "Integrations", match: tab("advanced") },
       { href: "/settings?tab=spending", label: "Spending & credit limits", match: tab("spending") },
       { href: "/settings?tab=appearance", label: "Appearance", match: tab("appearance") },
-      { href: "/settings?tab=system", label: "Advanced settings", match: tab("system", "research", "quality", "storage", "permissions") }] },
+      { href: "/settings?tab=system", label: "Advanced settings", match: (p, q) => tab("system", "research", "quality", "storage", "permissions")(p, q) || TOOLS.some((t) => p.startsWith(t)) }] },
 ];
 
 export function Shell({ children, unread, attention, account, theme, db }: { children: ReactNode; unread: number; attention: number;

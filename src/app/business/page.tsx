@@ -24,7 +24,7 @@ export default async function Business() {
        (SELECT COALESCE(sum(photos), 0)::int FROM deliveries WHERE delivered_at >= date_trunc('month', now()) AND client_id NOT IN (SELECT c.id FROM clients c JOIN dealerships x ON x.id = c.dealership_id WHERE x.is_test)) delivered,
        (SELECT count(DISTINCT photo_id)::int FROM photo_versions WHERE review = 'approved' AND NOT sandbox AND reviewed_at >= date_trunc('month', now())) approved`),
     d.query<{ pipeline: string; n: number }>("SELECT pipeline, count(*)::int n FROM dealerships WHERE pipeline IS NOT NULL AND NOT is_test GROUP BY 1"),
-    d.query<{ status: string; n: number }>("SELECT c.status, count(*)::int n FROM clients c JOIN dealerships x ON x.id = c.dealership_id WHERE NOT x.is_test GROUP BY 1"),
+    d.query<{ status: string; n: number }>("SELECT c.status, count(*)::int n FROM clients c JOIN dealerships x ON x.id = c.dealership_id WHERE NOT x.is_test AND NOT (c.preferences ? 'demo_record') GROUP BY 1"),
     d.query<{ id: string; category: string; description: string | null; amount_usd: number; spent_on: string }>("SELECT id, category, description, amount_usd::float amount_usd, spent_on::text FROM expenses ORDER BY spent_on DESC LIMIT 10"),
     d.query<{ name: string; paid: number; open: number }>(`SELECT x.name, COALESCE(sum(i.amount_usd) FILTER (WHERE i.paid_at IS NOT NULL), 0)::float paid, COALESCE(sum(i.amount_usd) FILTER (WHERE i.paid_at IS NULL), 0)::float open
        FROM invoices i JOIN clients c ON c.id = i.client_id JOIN dealerships x ON x.id = c.dealership_id WHERE NOT x.is_test GROUP BY x.name ORDER BY 2 DESC LIMIT 10`),

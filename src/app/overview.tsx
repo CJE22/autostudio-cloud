@@ -42,9 +42,9 @@ export default async function Overview() {
   const attention = [
     ...h.followUps.filter((f) => new Date(f.next_follow_up).getTime() < now).map((f) => ({ tone: "bad", text: `Follow-up overdue: ${f.name}`, href: `/prospects/${f.id}` })),
     ...(h.awaitingReview ? [{ tone: "warn", text: `${h.awaitingReview} photograph${h.awaitingReview === 1 ? "" : "s"} waiting for your review`, href: "/studio/review" }] : []),
-    ...(held ? [{ tone: "bad", text: `${held} gallery${held === 1 ? "" : " galleries"} on hold: the first photo needs a look before the others are made`, href: "/studio/autoscene" }] : []),
-    ...(toConfirm ? [{ tone: "warn", text: `${toConfirm} vehicle gallery${toConfirm === 1 ? "" : " galleries"} waiting for you to confirm the environment`, href: "/studio/autoscene" }] : []),
-    ...demos.filter((x) => !x.approvedAt && x.photos > 0 && x.reviewed === x.photos).map((x) => ({ tone: "warn", text: `Demonstration for ${x.name} is reviewed: approve it before sending`, href: "/studio/autoscene#demos" })),
+    ...(held ? [{ tone: "bad", text: `${held} gallery${held === 1 ? "" : " galleries"} on hold: the first photo needs a look before the others are made`, href: "/studio" }] : []),
+    ...(toConfirm ? [{ tone: "warn", text: `${toConfirm} vehicle gallery${toConfirm === 1 ? "" : " galleries"} waiting for you to choose the photography style`, href: "/studio" }] : []),
+    ...demos.filter((x) => !x.approvedAt && x.photos > 0 && x.reviewed === x.photos).map((x) => ({ tone: "warn", text: `Demonstration for ${x.name} is reviewed: approve it before sending`, href: `/prospects/${x.dealershipId}/demo` })),
     ...(Number(unpaid.overdue) ? [{ tone: "bad", text: `${unpaid.overdue} invoice${unpaid.overdue === 1 ? "" : "s"} overdue`, href: "/business" }] : []),
     ...(h.failedJobs ? [{ tone: "warn", text: `${h.failedJobs} task${h.failedJobs === 1 ? "" : "s"} failed in the last 2 days`, href: "/settings?tab=advanced" }] : []),
     ...h.notifications.filter((n) => n.level !== "info").map((n) => ({ tone: n.level === "problem" ? "bad" : "warn", text: n.title, href: "/notifications" })),
@@ -56,7 +56,7 @@ export default async function Overview() {
       </div>
       <div className="ds-tiles">
         <Link className="ds-tile" href="/discover"><b>Find dealerships</b><span>Independent dealers whose photos suit our collections</span></Link>
-        <Link className="ds-tile" href="/studio/new"><b>Create a demonstration</b><span>Pick a dealership and a vehicle, step by step</span></Link>
+        <Link className="ds-tile" href="/prospects"><b>Create a demonstration</b><span>Open a prospect and click Create demonstration</span></Link>
         <Link className="ds-tile" href="/studio/review"><b>Review photographs</b><span>{h.awaitingReview} waiting for your decision</span></Link>
         <Link className="ds-tile" href="/prospects?step=interested"><b>Add a client</b><span>Convert an interested prospect into a client</span></Link>
       </div>

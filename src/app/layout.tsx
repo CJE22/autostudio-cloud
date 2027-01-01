@@ -35,7 +35,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <aside className="side">
             <div className="logo">AutoStudio Cloud<small>Dealer merchandising</small></div>
             <Nav />
-            <a href="/api/ui?mode=v2" className="small" style={{ display: "block", padding: "10px 10px 0", color: "#8b96a8" }}>Preview the new interface →</a>
+            <a href="/api/ui?mode=v2" className="small" style={{ display: "block", padding: "10px 10px 0", color: "#8b96a8" }}>Switch back to the new interface →</a>
             <div className="env">{dbMode() === "postgres" ? "Database: Supabase" : "Database: local (this PC)"}</div>
           </aside>
           <main>{children}</main>

@@ -237,10 +237,11 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     const pl = job.payload as { sceneId: string; photoId: string; expId: string; guidance?: { versionId: string; scale: number; includeCar: boolean } | null; stage?: string; auth?: string };
     const stage = String(pl.stage ?? "");
     // which standing allowance pays: the test credits, or the dealership demonstrations (from 1 Jan 2027)
-    const authKey = pl.auth === "demo" ? "demo_paid_authorization" : "collection_paid_authorization";
+    const authKey = pl.auth === "demo" ? "demo_paid_authorization" : pl.auth === "client" ? "client_paid_authorization" : "collection_paid_authorization";
     const claimKey = `scene:${pl.expId}:${pl.photoId}`;
     const stop = (m: string): never => { throw new PermanentPhotoError(`Paid render ${pl.expId}: ${m.replace(/HTTP 429/g, "status 429").replace(/^Could not reach/, "No connection to")} Not retried.`); };
     if (pl.auth === "demo" && !stage.startsWith("demo:")) stop("a demonstration needs its dealership.");
+    if (pl.auth === "client" && !stage.startsWith("client:")) stop("client work needs its client.");
     if (!stage) stop("no stage allowance given.");
     const { SCENE_PROVIDER, guidancePlate, sceneResultPath } = await import("@/lib/photo/autoscene");
     const done = await db.query("SELECT 1 FROM photo_versions WHERE photo_id = $1 AND provider = $2 AND params->>'expId' = $3", [pl.photoId, SCENE_PROVIDER, pl.expId]);
@@ -261,6 +262,13 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
       if (Date.now() < new Date(da!.startsAt).getTime()) stop("the demonstration allowance starts on 1 January 2027.");
       const owner = (await db.query<{ dealership_id: string | null }>("SELECT c.dealership_id FROM clients c WHERE c.id = $1", [ph.client_id ?? null]))[0]?.dealership_id;
       if (!owner || `demo:${owner}` !== stage) stop("a demonstration may only use that dealership's own photos.");
+    }
+    if (pl.auth === "client") {
+      if (!ph.client_id || `client:${ph.client_id}` !== stage) stop("client work may only use that client's own photos.");
+      const { clientAllowance } = await import("@/lib/client-allowance");
+      const ca = await clientAllowance(db, ph.client_id!);
+      if (!ca.active) stop("no active production allowance for this client.");
+      if (ca.missing.length) stop(`${ca.missing.join("; ")}.`);
     }
     const { isSet } = await import("@/lib/env");
     if (!isSet("PHOTOROOM_PRODUCTION_KEY")) stop("no paid key is saved.");

@@ -22,7 +22,7 @@ export default async function Prospect({ params, searchParams }: { params: Promi
   const dealer = x as unknown as Parameters<typeof salesPackage>[0];
   const pkg = salesPackage(dealer, biz, pricing, p.portfolioCount > 0);
   const checks = (await researchSettings(d)).website_checks;
-  const client = (await d.query<{ id: string }>("SELECT id FROM clients WHERE dealership_id = $1", [id]))[0];
+  const client = (await d.query<{ id: string }>("SELECT id FROM clients WHERE dealership_id = $1 AND NOT (preferences ? 'demo_record')", [id]))[0];
   const cautions = (x.recommendation as { cautions?: string[] })?.cautions ?? [];
   const facts = problemFacts(dealer);
   const phones = ((x.phones as Array<{ number: string; label: string | null; source_url: string | null }>) ?? []).filter((v, i, a) => a.findIndex((w) => w.number === v.number) === i);
@@ -164,7 +164,7 @@ export default async function Prospect({ params, searchParams }: { params: Promi
   if (v2) return (
     <>
       <div className="ds-head"><div><h1>{x.name}</h1><p>{[x.city, x.state].filter(Boolean).join(", ") || "Location unknown"}{x.website ? <> · <a href={String(x.website)} target="_blank" rel="noreferrer noopener">website</a></> : null}{x.phone ? ` · ${String(x.phone)}` : ""}{x.inventory_size ? ` · ${String(x.inventory_size)} vehicles` : ""}</p></div>
-        <div className="ds-actions">{client && <Link className="btn primary" href={`/clients/${client.id}`}>Open client profile</Link>}<Link className="btn" href="/prospects">All prospects</Link></div></div>
+        <div className="ds-actions">{client ? <Link className="btn primary" href={`/clients/${client.id}`}>Open client profile</Link> : <Link className={`btn ${["permission", "interested", "demo_prepared"].includes(ss.stage) ? "primary" : ""}`} href={`/prospects/${id}/demo`}>Create demonstration</Link>}<Link className="btn" href="/prospects">All prospects</Link></div></div>
       {x.is_test ? <div className="ds-note">TEST RECORD: simulated data, kept out of your real lists and figures.</div> : null}
       {duplicate && <div className="ds-note ok">This dealership was already in AutoStudio, so no duplicate was added.</div>}
       {step ? <>
@@ -172,7 +172,7 @@ export default async function Prospect({ params, searchParams }: { params: Promi
         <section className="ds-panel" style={{ padding: "14px 18px" }}>
           <div className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: 12 }}>
             <div><div className="small muted">Next step</div><div style={{ fontSize: 15, fontWeight: 550 }}>{ss.next}</div></div>
-            <div className="row" style={{ gap: 8 }}><a className="btn" href="#call">Call script</a><a className="btn" href="#log">Record a call</a>{ss.stage === "permission" && <Link className="btn primary" href={client ? `/studio/new?client=${client.id}` : "/studio/new"}>Create demonstration</Link>}</div>
+            <div className="row" style={{ gap: 8 }}><a className="btn" href="#call">Call script</a><a className="btn" href="#log">Record a call</a>{["permission", "demo_prepared"].includes(ss.stage) && <Link className="btn primary" href={`/prospects/${id}/demo`}>{ss.stage === "demo_prepared" ? "Open the demonstration" : "Create demonstration"}</Link>}</div>
           </div>
           <details style={{ marginTop: 10 }}><summary className="small">Change the step by hand</summary><div style={{ marginTop: 8 }}>{S_pipe}</div></details>
         </section></> : S_pipe}

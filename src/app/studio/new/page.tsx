@@ -9,7 +9,7 @@ import { prepareJob } from "./actions";
 
 export const dynamic = "force-dynamic";
 type SP = { client?: string; g?: string | string[]; collection?: string; branding?: string; step?: string; err?: string };
-const STEPS = ["Dealership", "Vehicles", "Collection", "Branding", "Confirm", "Process", "Review & export"];
+const STEPS = ["Client", "Vehicles", "Style", "Branding", "Confirm", "Process", "Review & export"];
 const COLLECTIONS = [
   { key: "auto", name: "Let AutoScene suggest", text: "Chooses between the two launch collections from the light in the original photos." },
   { key: "showroom", name: "Traditional Showroom", text: "Bright dealership showroom: daylight, tubes or spotlights, matched to the originals." },
@@ -24,7 +24,7 @@ export default async function CreateJob({ searchParams }: { searchParams: Promis
   const link = (o: Partial<SP>) => "/studio/new?" + new URLSearchParams(Object.entries({ ...sp, err: undefined, ...o }).flatMap(([k, v]) => v === undefined ? [] : ([] as string[]).concat(v as string).map((x) => [k, x] as [string, string]))).toString();
   const clients = await d.query<{ id: string; name: string; city: string | null; state: string | null; is_test: boolean; permitted: boolean | null }>(
     `SELECT c.id, x.name, x.city, x.state, x.is_test, (SELECT granted FROM permissions p WHERE p.dealership_id = c.dealership_id AND p.scope = 'external_ai' ORDER BY recorded_at DESC LIMIT 1) permitted
-     FROM clients c JOIN dealerships x ON x.id = c.dealership_id WHERE c.status <> 'ended' ORDER BY x.is_test, x.name`);
+     FROM clients c JOIN dealerships x ON x.id = c.dealership_id WHERE c.status <> 'ended' AND NOT (c.preferences ? 'demo_record') ORDER BY x.is_test, x.name`);
   const w = sp.client && sp.client !== "own" ? await clientWorkspace(d, sp.client) : null;
   const own = sp.client === "own" ? await d.query<{ tag: string; photos: number; exterior: number }>(
     `SELECT t tag, count(*)::int photos, count(*) FILTER (WHERE p.shot_type = 'exterior')::int exterior FROM photos p, unnest(p.tags) t
@@ -43,7 +43,8 @@ export default async function CreateJob({ searchParams }: { searchParams: Promis
       {sp.err && <div className="ds-note bad">{sp.err}</div>}
 
       {step === 0 && <section className="ds-panel" style={{ padding: 18 }}>
-        <h2>1. Which dealership is this for?</h2>
+        <h2>1. Who is this for?</h2>
+        <p className="small muted">For a dealership that is not a client yet, open it under Prospects and click <b>Create demonstration</b>.</p>
         {clients.length === 0 && <p className="small muted">No clients yet. When a dealership says yes, convert the prospect to a client (Prospects → the dealership → pipeline), then come back here.</p>}
         <div className="ds-choice">{clients.map((c) => (
           <Link key={c.id} href={link({ client: c.id, g: undefined, step: undefined })}><b>{c.name}{c.is_test ? " (test)" : ""}</b>
@@ -64,9 +65,9 @@ export default async function CreateJob({ searchParams }: { searchParams: Promis
       </section>}
 
       {step === 2 && <section className="ds-panel" style={{ padding: 18 }}>
-        <h2>3. Which photography collection?</h2>
+        <h2>3. Which photography style?</h2>
         <div className="ds-choice">{COLLECTIONS.map((c) => <Link key={c.key} href={link({ collection: c.key })} className={sp.collection === c.key ? "on" : ""}><b>{c.name}</b><span>{c.text}</span></Link>)}</div>
-        <p className="small muted" style={{ marginTop: 12 }}>Gray studio, white booth, outdoor lot and landscape collections are still in development and are not offered for client work. You can try them under Studio → Testing.</p>
+        <p className="small muted" style={{ marginTop: 12 }}>Gray studio, white booth, outdoor lot and landscape collections are still in development and are not offered for client work. You can try them under Settings → Advanced settings → Studio testing tools.</p>
         <p><Link className="btn" href={link({ g: undefined })}>Back</Link></p>
       </section>}
 
@@ -85,18 +86,18 @@ export default async function CreateJob({ searchParams }: { searchParams: Promis
         <table className="ds-table" style={{ marginBottom: 14 }}><tbody>
           <tr><td className="muted" style={{ width: 220 }}>Dealership</td><td>{dealerName}</td></tr>
           <tr><td className="muted">Vehicles</td><td style={{ textTransform: "capitalize" }}>{chosen.map((g) => g.tag.slice(8).replace(/-/g, " ")).join(", ")}</td></tr>
-          <tr><td className="muted">Collection</td><td>{col?.name}</td></tr>
+          <tr><td className="muted">Style</td><td>{col?.name}</td></tr>
           <tr><td className="muted">Branding</td><td>{sp.branding === "yes" ? "Dealership branding on delivered copies" : "None"}</td></tr>
           <tr><td className="muted">Permission to use Photoroom</td><td>{permitted ? <span className="ds-pill ok">recorded</span> : <><span className="ds-pill bad">not recorded</span> <span className="small">Record it on the dealership&apos;s page first: nothing can be processed without it.</span></>}</td></tr>
           <tr><td className="muted">Estimated credits</td><td>about {exteriors} (1 per exterior photo; photos AutoScene marks unsuitable are left out){da && sp.client !== "own" ? <span className="small muted"> · demonstration allowance: {da.max - da.used} of {da.max} left, {da.perDealer} per dealership</span> : null}</td></tr>
           <tr><td className="muted">Estimated processing time</td><td>about {Math.max(1, Math.round(exteriors * 1.15))} min on this PC, unattended (measured: about 65 s per photo)</td></tr>
         </tbody></table>
         <h2>6. Process</h2>
-        <p className="small">Next, AutoScene analyses the photos on this PC (free) and suggests one environment per vehicle. You confirm each one with a click on <b>Galleries &amp; demonstrations</b>, then run a free preview and, within your allowance, the full-resolution job.</p>
+        <p className="small">Next, AutoStudio checks the photos on this PC (free) and suggests a style for each vehicle. Each vehicle then appears under <b>Jobs</b>, where you confirm the style, look at a free preview and, within an allowance you approved, make the full-resolution photos.</p>
         <form action={prepareJob} className="row" style={{ gap: 8 }}>
           <input type="hidden" name="client" value={sp.client} /><input type="hidden" name="collection" value={sp.collection} />
           {chosen.map((g) => <input key={g.tag} type="hidden" name="gallery" value={g.tag} />)}
-          <button className="primary" disabled={!permitted || !chosen.length}>Analyse {chosen.length} vehicle{chosen.length === 1 ? "" : "s"} (free)</button>
+          <button className="primary" disabled={!permitted || !chosen.length}>Check {chosen.length} vehicle{chosen.length === 1 ? "" : "s"} (free)</button>
           <Link className="btn" href={link({ branding: undefined })}>Back</Link>
         </form>
         <h2 style={{ marginTop: 18 }}>7. Review and export</h2>

@@ -42,7 +42,7 @@ export default async function AutoScenePage({ searchParams }: { searchParams: Pr
   const demoStarted = da ? Date.now() >= new Date(da.startsAt).getTime() : false;
   return (
     <div className="ds-page">
-      <h1>AutoScene galleries</h1>
+      <h1>All galleries (technical view)</h1><p className="small"><a href="/studio">Everyday work is under Studio → Jobs.</a></p>
       <p className="muted small" style={{ maxWidth: 820 }}>AutoScene suggests one environment for each vehicle from the light and reflections in the originals. Confirm it, or choose another, before anything is rendered.
         Photos it was unsure about (tight framing, a car behind) wait for your decision; photos with something fused to the car stay out. Offered for sale: Traditional Showroom and Luxury Charcoal Studio. Other collections are in development.</p>
       {sp.err ? <div className="ds-note bad">{sp.err}</div> : sp.msg ? <div className="ds-note ok">{sp.msg}</div> : null}

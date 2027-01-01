@@ -11,22 +11,19 @@ import { SelectAll } from "./select-all";
 import { SCREEN_TEXT, type Screening } from "@/lib/photo/screening";
 import { Badge, Card, Empty, Page } from "../ui";
 import { isV2 } from "@/lib/ui-mode";
-import type { ReactNode } from "react";
 
 const JOB_NAMES: Record<string, string> = { "photo.scene_render": "Free preview render", "photo.scene_render_paid": "Full-resolution render", "photo.scene_qc": "Quality checks",
   "scene.analyse": "Gallery analysis", "scene.run_gallery": "Gallery start", "scene.finish_gallery": "Gallery: remaining angles", "scene.check_gallery": "Gallery consistency check",
   "photo.production": "Full-resolution processing", "photo.screen": "Free photo check", "photo.segment": "Vehicle outline", "photo.triage": "Photo sorting" };
-function Wrap({ v2, children }: { v2: boolean; children: ReactNode }) {
-  return v2 ? <details className="ds-panel" style={{ padding: "12px 18px" }}><summary><b>Photo library and advanced tools</b> <span className="small muted">upload, free checks, test batches, processing settings</span></summary><div style={{ marginTop: 12 }}>{children}</div></details> : <>{children}</>;
-}
 
 const BASIS: Record<string, string> = {
   own_photos: "My own photos", test_image: "Licensed test photo", dealer_written_permission: "Dealer gave written permission",
   dealer_provided_folder: "Dealer provided the files",
 };
 
-export default async function Studio({ searchParams }: { searchParams: Promise<{ tag?: string; check?: string; cat?: string }> }) {
+export default async function Studio({ searchParams }: { searchParams: Promise<{ tag?: string; check?: string; cat?: string; tools?: string; msg?: string; err?: string }> }) {
   const sp = await searchParams;
+  if (!sp.tools && (await isV2())) return <Jobs msg={sp.msg} err={sp.err} />;
   (await import("@/lib/secrets-store")).reloadEnvValue("PHOTOROOM_API_KEY");
   (await import("@/lib/secrets-store")).reloadEnvValue("PHOTOROOM_LIVE_TRIAL_KEY");
   const d = await db();
@@ -71,7 +68,7 @@ export default async function Studio({ searchParams }: { searchParams: Promise<{
   const live = v2 ? await d.query<{ kind: string; status: string; n: number; next: string | null; err: string | null }>(
     `SELECT kind, status, count(*)::int n, min(run_after)::text next, max(last_error) err FROM jobs WHERE status IN ('queued', 'running') AND (kind LIKE 'photo.%' OR kind LIKE 'scene.%') GROUP BY 1, 2 ORDER BY status DESC, 1`) : [];
   return (
-    <Page title={v2 ? "Active jobs" : "Studio"} sub={v2 ? "Photography work running or waiting on this PC, and batches that wait for your approval." : "Add vehicle photos, check them for free, then review the finished studio photos before anything goes to a customer."}>
+    <Page title={v2 ? "Photo library and batches" : "Studio"} sub={v2 ? "Technical view: the photo library, free photo checks and Photoroom batches. Everyday work is under Studio → Jobs." : "Add vehicle photos, check them for free, then review the finished studio photos before anything goes to a customer."}>
       {v2 && <section className="ds-panel">
         <div className="ds-panel-head"><h2>Running and waiting</h2><Link href="/studio/review">Review photographs</Link></div>
         {live.length ? <table className="ds-table"><thead><tr><th>Work</th><th>Status</th><th>Photos or steps</th><th>Note</th></tr></thead><tbody>{live.map((j) => (
@@ -86,7 +83,7 @@ export default async function Studio({ searchParams }: { searchParams: Promise<{
             <span className={`ds-pill ${b.status === "awaiting_approval" ? "warn" : b.status === "done" ? "ok" : ""}`}>{b.status === "awaiting_approval" ? "waiting for your approval" : b.status.replace(/_/g, " ")}</span></li>))
           : <li className="ds-empty">No batches yet.</li>}</ul>
       </section>}
-      <Wrap v2={v2}>
+      <>
       {batches.some((b) => b.status === "awaiting_approval") && (
         <div style={{ marginBottom: 12 }}><Card title="Waiting for your approval">
           <ul className="plain">{batches.filter((b) => b.status === "awaiting_approval").map((b) => (
@@ -219,7 +216,7 @@ export default async function Studio({ searchParams }: { searchParams: Promise<{
             </Card>
           </div>)}
       </details>
-      </Wrap>
+      </>
     </Page>
   );
 }
@@ -235,4 +232,56 @@ function StatusChip({ p }: { p: { screening: Screening | null; deliverable: numb
   if (p.deliverable > 0) return <Badge tone="warn">Result ready for your review</Badge>;
   if (p.screening) return <Badge tone={p.screening.verdict === "suitable" ? "ok" : "warn"}>{SCREEN_TEXT[p.screening.verdict]}</Badge>;
   return <Badge>{p.status === "queued" || p.status === "processing" ? "Checking…" : "Not checked yet"}</Badge>;
+}
+
+type JobRow = { id: string; vehicle: string; status: string; updated: string; prev: number; paid: number; reviewed: number; photos: number;
+  client_id: string | null; dealership_id: string | null; name: string | null; demo: boolean | null; test: boolean | null; tag: string | null };
+
+/** Studio → Jobs: every vehicle in progress, with the one thing it needs from you next. */
+async function Jobs({ msg, err }: { msg?: string; err?: string }) {
+  const d = await db();
+  const rows = await d.query<JobRow>(`
+    SELECT s.id, s.vehicle, s.status, s.updated_at::text updated, COALESCE(jsonb_array_length(s.analysis->'confirmation'->'photos'), cardinality(s.photo_ids))::int photos,
+      (SELECT count(*)::int FROM photo_versions v WHERE v.provider = 'autoscene' AND v.params->>'sceneId' = s.id AND v.photo_id = ANY(s.photo_ids) AND v.created_at >= COALESCE((s.analysis->'confirmation'->>'at')::timestamptz, '-infinity') AND v.sandbox) prev,
+      (SELECT count(*)::int FROM photo_versions v WHERE v.provider = 'autoscene' AND v.params->>'sceneId' = s.id AND v.photo_id = ANY(s.photo_ids) AND v.created_at >= COALESCE((s.analysis->'confirmation'->>'at')::timestamptz, '-infinity') AND NOT v.sandbox) paid,
+      (SELECT count(*)::int FROM photo_versions v WHERE v.provider = 'autoscene' AND v.params->>'sceneId' = s.id AND v.photo_id = ANY(s.photo_ids) AND v.created_at >= COALESCE((s.analysis->'confirmation'->>'at')::timestamptz, '-infinity') AND NOT v.sandbox AND EXISTS (SELECT 1 FROM version_reviews r WHERE r.version_id = v.id)) reviewed,
+      o.client_id, o.dealership_id, o.name, o.demo, o.test, o.tag
+    FROM scenes s LEFT JOIN LATERAL (SELECT c.id client_id, c.dealership_id, x.name, c.preferences ? 'demo_record' demo, x.is_test test, (SELECT t FROM unnest(p.tags) t WHERE t LIKE 'gallery:%' LIMIT 1) tag
+      FROM photos p LEFT JOIN clients c ON c.id = p.client_id LEFT JOIN dealerships x ON x.id = c.dealership_id WHERE p.id = s.photo_ids[1]) o ON true
+    WHERE s.status <> 'retired' ORDER BY s.updated_at DESC LIMIT 200`);
+  const running = await d.query<{ scene: string | null; kind: string; n: number; err: string | null }>(
+    `SELECT COALESCE(payload->>'sceneId', regexp_replace(lower(payload->>'vehicle'), '[^a-z0-9]+', '-', 'g')) scene, kind, count(*)::int n, max(last_error) err
+     FROM jobs WHERE status IN ('queued', 'running') AND (kind LIKE 'scene.%' OR kind LIKE 'photo.scene%') GROUP BY 1, 2`);
+  const busy = new Map<string, { n: number; waiting: boolean; paid: boolean; render: boolean }>();
+  for (const r of running) if (r.scene) { const b = busy.get(r.scene) ?? { n: 0, waiting: false, paid: false, render: false }; b.n += r.n; b.waiting ||= !!r.err && /limit|quota|429/i.test(r.err); b.paid ||= r.kind === "photo.scene_render_paid"; b.render ||= r.kind !== "scene.analyse"; busy.set(r.scene, b); }
+  const newScenes = [...busy.keys()].filter((k) => !rows.some((r) => r.id === k));
+  const href = (r: JobRow) => r.demo && r.dealership_id && r.tag ? `/prospects/${r.dealership_id}/demo?${new URLSearchParams({ tag: r.tag, scene: r.id })}` : `/studio/jobs/${r.id}`;
+  const next = (r: JobRow): [string, string, boolean] => {
+    const b = busy.get(r.id);
+    if (b) return [b.waiting ? "Free preview waits for today's free allowance to reset" : b.paid ? "Making full-resolution photos…" : b.render ? "Making the free preview…" : "Checking photos…", "info", false];
+    if (r.status !== "locked") return ["Choose the photography style", "warn", true];
+    if (!r.prev && !r.paid) return ["Generate the free preview", "warn", true];
+    if (!r.paid) return [r.demo ? "Check the preview, then make the paid demonstration" : r.client_id ? "Check the preview" : "Preview ready", "warn", true];
+    if (r.reviewed < r.paid) return [`Review ${r.paid - r.reviewed} photo${r.paid - r.reviewed === 1 ? "" : "s"}`, "warn", true];
+    return ["Finished", "ok", false];
+  };
+  const open = rows.filter((r) => next(r)[0] !== "Finished");
+  const needs = open.filter((r) => next(r)[2]), working = open.filter((r) => !next(r)[2]);
+  const who = (r: JobRow) => r.name ? `${r.name}${r.test ? " (test)" : r.demo ? " · demonstration" : ""}` : "Your own photos";
+  const List = ({ list }: { list: JobRow[] }) => <ul className="ds-rows">{list.map((r) => { const [t, tone] = next(r); return (
+    <li key={r.id}><Link className="ds-row-main" href={href(r)}><b>{r.vehicle.replace(/ – .*$/, "")}</b><span className="ds-row-sub">{who(r)} · {r.photos} photo{r.photos === 1 ? "" : "s"}</span></Link>
+      <span className={`ds-pill ${tone}`}>{t}</span><Link className="btn" href={href(r)}>Open</Link></li>); })}</ul>;
+  return (<>
+    {busy.size ? <meta httpEquiv="refresh" content="15" /> : null}
+    <div className="ds-head"><div><h1>Jobs</h1><p>Every vehicle being photographed, and what each one needs from you next. Finished vehicles move to Completed.</p></div>
+      <Link className="btn primary" href="/studio/new">Create a job</Link></div>
+    {err ? <div className="ds-note bad">{err}</div> : msg ? <div className="ds-note ok">{msg}</div> : null}
+    <section className="ds-panel"><div className="ds-panel-head"><h2>Needs you ({needs.length})</h2></div>
+      {needs.length ? <List list={needs} /> : <ul className="ds-rows"><li className="ds-empty">Nothing needs you right now.</li></ul>}</section>
+    <section className="ds-panel"><div className="ds-panel-head"><h2>Working on it ({working.length + newScenes.length})</h2><span className="small muted">runs on this PC; the rest of AutoStudio stays usable</span></div>
+      {working.length + newScenes.length ? <>{working.length > 0 && <List list={working} />}{newScenes.length > 0 && <ul className="ds-rows">{newScenes.map((s) => <li key={s}><span className="ds-row-main"><b>{s.replace(/-/g, " ")}</b><span className="ds-row-sub">checking photos (free)</span></span><span className="ds-pill info">Checking photos…</span></li>)}</ul>}</>
+        : <ul className="ds-rows"><li className="ds-empty">Nothing is running.</li></ul>}</section>
+    {rows.length === 0 && newScenes.length === 0 && <div className="ds-panel" style={{ padding: 18 }}><h2>No jobs yet</h2><p className="small">For a dealership that is not a client yet, open it under <Link href="/prospects">Prospects</Link> and click <b>Create demonstration</b>. For a client or your own photos, click <Link href="/studio/new">Create a job</Link>.</p></div>}
+    <p className="small muted">The photo library, free photo checks and Photoroom batches are under Settings → Advanced settings → <Link href="/studio?tools=1">Photo library and batches</Link>.</p>
+  </>);
 }

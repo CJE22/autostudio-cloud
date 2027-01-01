@@ -10,7 +10,7 @@ export async function clientList(db: Db, test = false) {
        (SELECT max(delivered_at) FROM deliveries d WHERE d.client_id = c.id) last_delivery,
        COALESCE((SELECT sum(amount_usd) FROM invoices i WHERE i.client_id = c.id AND i.paid_at IS NULL AND i.status <> 'void'), 0)::float outstanding,
        COALESCE((SELECT sum(price_usd) FROM service_agreements a WHERE a.client_id = c.id AND a.interval = 'month' AND (a.ends_on IS NULL OR a.ends_on >= current_date)), 0)::float monthly
-     FROM clients c JOIN dealerships x ON x.id = c.dealership_id WHERE x.is_test = $1 ORDER BY c.status = 'ended', x.name`, [test]);
+     FROM clients c JOIN dealerships x ON x.id = c.dealership_id WHERE x.is_test = $1 AND NOT (c.preferences ? 'demo_record') ORDER BY c.status = 'ended', x.name`, [test]);
 }
 
 export async function clientWorkspace(db: Db, id: string) {

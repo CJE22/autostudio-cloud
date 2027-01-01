@@ -17,7 +17,7 @@ export async function homeData() {
     d.query<{ id: string; title: string; due_at: string | null; dealer: string | null }>(
       `SELECT t.id, t.title, t.due_at, x.name dealer FROM tasks t LEFT JOIN dealerships x ON x.id = t.dealership_id
        WHERE t.done_at IS NULL AND NOT COALESCE(x.is_test, false) ORDER BY t.due_at NULLS LAST LIMIT 6`),
-    d.query<{ n: number }>("SELECT count(*)::int n FROM clients c JOIN dealerships x ON x.id = c.dealership_id WHERE c.status IN ('onboarding', 'active') AND NOT x.is_test"),
+    d.query<{ n: number }>("SELECT count(*)::int n FROM clients c JOIN dealerships x ON x.id = c.dealership_id WHERE c.status IN ('onboarding', 'active') AND NOT x.is_test AND NOT (c.preferences ? 'demo_record')"),
     d.query<{ status: string; n: number }>("SELECT status, count(*)::int n FROM photos GROUP BY status"),
     d.query<{ s: number }>("SELECT COALESCE(sum(i.amount_usd), 0)::float s FROM invoices i LEFT JOIN clients c ON c.id = i.client_id LEFT JOIN dealerships x ON x.id = c.dealership_id WHERE i.paid_at >= date_trunc('month', now()) AND NOT i.livemode AND NOT COALESCE(x.is_test, false)"),
     d.query<{ s: number }>("SELECT COALESCE(sum(cost_usd), 0)::float s FROM usage_events WHERE created_at >= date_trunc('month', now())"),

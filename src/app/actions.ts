@@ -79,7 +79,7 @@ export async function setPipeline(form: FormData) {
     const stage = step === "converted" ? "client" : step === "not_interested" ? "lost" : step === "contacted" ? "contacted" : step === "interested" ? "interested" : "saved";
     const r = await t.query("UPDATE dealerships SET pipeline = $2, stage = $3, updated_at = now() WHERE id = $1 RETURNING id", [id, step, stage]);
     if (!r.length) throw new Error("Dealership not found");
-    if (step === "converted") await t.query("INSERT INTO clients (dealership_id, status) VALUES ($1, 'onboarding') ON CONFLICT (dealership_id) DO NOTHING", [id]);
+    if (step === "converted") await t.query("INSERT INTO clients (dealership_id, status) VALUES ($1, 'onboarding') ON CONFLICT (dealership_id) DO UPDATE SET preferences = clients.preferences - 'demo_record'", [id]);
   });
   await audit("prospect.pipeline", id, { step });
   revalidatePath(`/prospects/${id}`); revalidatePath("/prospects"); revalidatePath("/");
@@ -122,7 +122,7 @@ export async function recordPermission(form: FormData) {
   if (!["automated_access", "photos", "branding", "ongoing", "external_ai", "publishing"].includes(scope)) throw new Error("Unknown permission");
   await (await db()).query("INSERT INTO permissions (dealership_id, scope, granted, evidence) VALUES ($1, $2, $3, $4)", [id, scope, granted, evidence]);
   await audit("permission.record", id, { scope, granted });
-  revalidatePath(`/prospects/${id}`);
+  revalidatePath(`/prospects/${id}`); revalidatePath(`/prospects/${id}/demo`);
 }
 
 /** Saves the editable notes on a dealership. */

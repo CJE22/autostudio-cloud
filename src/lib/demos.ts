@@ -113,3 +113,42 @@ export async function saveDemoFollowUp(db: Db, dealershipId: string, feedback: s
     [DEMO_KEY, dealershipId, feedback.slice(0, 2000), outcome]);
   await db.query("INSERT INTO audit_log (actor, action, target, details) VALUES ('owner', 'demo.follow_up', $1, $2)", [dealershipId, JSON.stringify({ outcome })]);
 }
+
+/** A dealership's photos need a record to belong to before a demonstration (the Photoroom permission is checked
+ *  through it). For a prospect this is a demonstration record: it is not counted or listed as a client until you
+ *  convert the prospect, which clears the mark. */
+export async function ensureDemoRecord(db: Db, dealershipId: string): Promise<string> {
+  const ok = (await db.query("SELECT 1 FROM dealerships WHERE id = $1", [dealershipId])).length;
+  if (!ok) throw new Error("Dealership not found.");
+  await db.query(`INSERT INTO clients (dealership_id, status, preferences) VALUES ($1, 'onboarding', '{"demo_record": true}'::jsonb) ON CONFLICT (dealership_id) DO NOTHING`, [dealershipId]);
+  return (await db.query<{ id: string }>("SELECT id FROM clients WHERE dealership_id = $1", [dealershipId]))[0].id;
+}
+
+/** The gallery (scene) id AutoScene uses for a vehicle name: same rule as analyseGallery. */
+export const sceneIdFor = (vehicle: string) => vehicle.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+export const demoVehicle = (galleryTag: string, dealer: string) =>
+  `${galleryTag.slice(8).replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())} – ${dealer}`.slice(0, 120);
+
+/** Step 1–3 of the guided demonstration: checks permission and the allowance, then queues the free analysis on this PC. */
+export async function prepareDemo(db: Db, { dealershipId, tag, photoIds, by }: { dealershipId: string; tag: string; photoIds: string[]; by: string }) {
+  const d = (await db.query<{ name: string; client_id: string | null }>("SELECT x.name, c.id client_id FROM dealerships x LEFT JOIN clients c ON c.dealership_id = x.id WHERE x.id = $1", [dealershipId]))[0];
+  if (!d?.client_id) throw new Error("Add this dealership's vehicle photos first.");
+  if (!photoIds.length) throw new Error("Choose at least one photograph.");
+  const rows = await db.query<{ id: string }>("SELECT id FROM photos WHERE id = ANY($1::uuid[]) AND client_id = $2 AND $3 = ANY(tags)", [photoIds, d.client_id, tag]);
+  if (rows.length !== photoIds.length) throw new Error("Every photograph must be one of this vehicle's photos.");
+  const perm = (await db.query<{ granted: boolean }>("SELECT granted FROM permissions WHERE dealership_id = $1 AND scope = 'external_ai' ORDER BY recorded_at DESC LIMIT 1", [dealershipId]))[0];
+  if (!perm?.granted) throw new Error(`${d.name}'s permission to send their photos to Photoroom is not recorded yet.`);
+  const a = await demoAuth(db);
+  if (a) {
+    const stage = `demo:${dealershipId}`;
+    const left = Math.min(a.perDealer - (a.stageUsed[stage] ?? 0), a.max - a.used);
+    if (a.caps[stage] == null && Object.keys(a.caps).length >= a.maxDealers) throw new Error(`All ${a.maxDealers} demonstration dealerships are used.`);
+    if (photoIds.length > left) throw new Error(`Choose at most ${left} photograph${left === 1 ? "" : "s"}: that is what is left of ${d.name}'s demonstration credits.`);
+  }
+  // you ticked these as exterior photos in step 2: that is the person's confirmation of the photo type
+  await db.query("UPDATE photos SET shot_type = 'exterior', shot_type_source = 'manual' WHERE id = ANY($1::uuid[]) AND (shot_type IS DISTINCT FROM 'exterior' OR shot_type_source IS DISTINCT FROM 'manual')", [photoIds]);
+  const vehicle = demoVehicle(tag, d.name);
+  await enqueue(db, "scene.analyse", { vehicle, photoIds }, { key: `scene_analyse:demo:${sceneIdFor(vehicle)}:${Date.now()}`, maxAttempts: 2, priority: 9 });
+  await db.query("INSERT INTO audit_log (actor, action, target, details) VALUES ($1, 'demo.prepared', $2, $3)", [by, dealershipId, JSON.stringify({ tag, photos: photoIds.length })]);
+  return { sceneId: sceneIdFor(vehicle) };
+}
