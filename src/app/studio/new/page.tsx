@@ -6,10 +6,12 @@ import { db } from "@/lib/db";
 import { clientWorkspace } from "@/lib/clients";
 import { demoAuth } from "@/lib/demos";
 import { prepareJob } from "./actions";
+import { AllVehicles } from "./select-all";
+import { clientAllowance } from "@/lib/client-allowance";
 
 export const dynamic = "force-dynamic";
 type SP = { client?: string; g?: string | string[]; collection?: string; branding?: string; step?: string; err?: string };
-const STEPS = ["Client", "Vehicles", "Style", "Branding", "Confirm", "Process", "Review & export"];
+const STEPS = ["Client", "Inventory", "Style", "Branding", "Confirm", "Process", "Review, export & invoice"];
 const COLLECTIONS = [
   { key: "auto", name: "Let AutoScene suggest", text: "Chooses between the two launch collections from the light in the original photos." },
   { key: "showroom", name: "Traditional Showroom", text: "Bright dealership showroom: daylight, tubes or spotlights, matched to the originals." },
@@ -36,9 +38,10 @@ export default async function CreateJob({ searchParams }: { searchParams: Promis
   const da = await demoAuth(d);
   const dealerName = w?.c.name ?? (sp.client === "own" ? "Your own photos" : "");
   const col = COLLECTIONS.find((c) => c.key === sp.collection);
+  const allow = w && !w.c.is_test ? await clientAllowance(d, w.c.id) : null;
   return (
     <>
-      <div className="ds-head"><div><h1>Create a photography job</h1><p>Seven short steps. Nothing is sent to Photoroom and no credit is used until you confirm each gallery and choose to process it.</p></div></div>
+      <div className="ds-head"><div><h1>Create a photography job</h1><p>For a client&apos;s inventory or your own photos. Nothing is sent to Photoroom and no credit is used until you choose the style, check a free preview and confirm.</p></div></div>
       <ol className="ds-steps">{STEPS.map((s, i) => <li key={s} className={i < step ? "done" : i === step ? "on" : ""}><b>{i < step ? "✓" : i + 1}</b>{s}</li>)}</ol>
       {sp.err && <div className="ds-note bad">{sp.err}</div>}
 
@@ -54,9 +57,18 @@ export default async function CreateJob({ searchParams }: { searchParams: Promis
 
       {step === 1 && <section className="ds-panel" style={{ padding: 18 }}>
         <h2>2. Which vehicles? <span className="muted small">({dealerName})</span></h2>
+        {w && <details style={{ margin: "6px 0 12px" }}><summary className="small"><b>Import more vehicles</b> (photos the dealership sent you)</summary>
+          <form action="/api/studio/upload" method="post" encType="multipart/form-data" className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+            <input type="hidden" name="client_id" value={w.c.id} /><input type="hidden" name="return" value={`/studio/new?client=${w.c.id}`} />
+            <input name="gallery_name" required placeholder="Vehicle, e.g. 2019 Honda Accord silver" style={{ width: 260 }} />
+            <input type="file" name="files" multiple accept="image/*,.zip" required />
+            <select name="basis" defaultValue="dealer_provided_folder"><option value="dealer_provided_folder">The dealership sent me these photos</option><option value="dealer_written_permission">Written permission to use them</option></select>
+            <button>Import</button></form>
+          <p className="small muted">One vehicle per import. A .zip of a vehicle&apos;s photos works too.</p></details>}
         {galleries.length === 0 ? <p className="small muted">No vehicle photos for {dealerName} yet. {w ? <Link href={`/clients/${w.c.id}#inventory`}>Import vehicle photos on the client page →</Link> : <Link href="/studio/simple">Import a gallery →</Link>}</p> : (
           <form method="get" action="/studio/new">
             <input type="hidden" name="client" value={sp.client} />
+            <AllVehicles n={galleries.length} />
             <div className="ds-choice">{galleries.map((g) => (
               <label key={g.tag}><input type="checkbox" name="g" value={g.tag} defaultChecked={gs.includes(g.tag)} style={{ marginRight: 8 }} />
                 <b style={{ display: "inline", textTransform: "capitalize" }}>{g.tag.slice(8).replace(/-/g, " ")}</b><span style={{ display: "block" }}>{g.exterior} exterior photos · {g.photos} in all</span></label>))}</div>
@@ -89,7 +101,8 @@ export default async function CreateJob({ searchParams }: { searchParams: Promis
           <tr><td className="muted">Style</td><td>{col?.name}</td></tr>
           <tr><td className="muted">Branding</td><td>{sp.branding === "yes" ? "Dealership branding on delivered copies" : "None"}</td></tr>
           <tr><td className="muted">Permission to use Photoroom</td><td>{permitted ? <span className="ds-pill ok">recorded</span> : <><span className="ds-pill bad">not recorded</span> <span className="small">Record it on the dealership&apos;s page first: nothing can be processed without it.</span></>}</td></tr>
-          <tr><td className="muted">Estimated credits</td><td>about {exteriors} (1 per exterior photo; photos AutoScene marks unsuitable are left out){da && sp.client !== "own" ? <span className="small muted"> · demonstration allowance: {da.max - da.used} of {da.max} left, {da.perDealer} per dealership</span> : null}</td></tr>
+          <tr><td className="muted">Estimated credits and cost</td><td>about {exteriors} credits (1 per exterior photo; photos AutoStudio finds unsuitable are left out) · about ${(exteriors * 0.1).toFixed(2)} of your $100/month Photoroom plan, no extra charge · free previews cost nothing</td></tr>
+          <tr><td className="muted">Production authorization</td><td>{sp.client === "own" ? "Not needed: your own photos are previewed for free." : w?.c.is_test ? "Test client: results are simulated." : allow?.active ? <><span className="ds-pill ok">approved</span> {allow.left} credits left{allow.left < exteriors ? <b> · not enough for all these photos</b> : null}</> : <><span className="ds-pill warn">not approved yet</span> <span className="small">You can check and preview now. Full-resolution photos need the client&apos;s production allowance: <Link href={`/clients/${w?.c.id}#allowance`}>set it up</Link>.</span></>}</td></tr>
           <tr><td className="muted">Estimated processing time</td><td>about {Math.max(1, Math.round(exteriors * 1.15))} min on this PC, unattended (measured: about 65 s per photo)</td></tr>
         </tbody></table>
         <h2>6. Process</h2>
@@ -100,8 +113,8 @@ export default async function CreateJob({ searchParams }: { searchParams: Promis
           <button className="primary" disabled={!permitted || !chosen.length}>Check {chosen.length} vehicle{chosen.length === 1 ? "" : "s"} (free)</button>
           <Link className="btn" href={link({ branding: undefined })}>Back</Link>
         </form>
-        <h2 style={{ marginTop: 18 }}>7. Review and export</h2>
-        <p className="small" style={{ margin: 0 }}>Results arrive in <Link href="/studio/review">Review photographs</Link>. Approved photos can be downloaded per vehicle or for the whole inventory from the client&apos;s page.</p>
+        <h2 style={{ marginTop: 18 }}>7. Review, export and invoice</h2>
+        <p className="small" style={{ margin: 0 }}>Results arrive in <Link href="/studio/review">Review</Link>; nothing is approved automatically. Download approved photos per vehicle, or the whole inventory from {w ? <Link href={`/clients/${w.c.id}#inventory`}>the client&apos;s page</Link> : "the client's page"}, then record the invoice there{w ? <> (<Link href={`/clients/${w.c.id}#invoices`}>Invoices and payments</Link>)</> : null}.</p>
       </section>}
     </>
   );

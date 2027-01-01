@@ -12,7 +12,7 @@ export async function POST(req: Request) {
   const tags = String(form.get("tags") ?? "").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean).slice(0, 10);
   // Simple Production Mode: a gallery name becomes the gallery tag, and you return to that gallery
   const gslug = String(form.get("gallery_name") ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
-  if (gslug) { tags.push(`gallery:${gslug}`); if (!/^\/(clients|prospects)\//.test(String(form.get("return") ?? ""))) form.set("return", `/studio/simple?tag=gallery%3A${gslug}`); }
+  if (gslug) { tags.push(`gallery:${gslug}`); if (!/^\/(clients|prospects|studio\/new)/.test(String(form.get("return") ?? ""))) form.set("return", `/studio/simple?tag=gallery%3A${gslug}`); }
   let clientId = String(form.get("client_id") ?? "");
   const dealerId = String(form.get("dealer_id") ?? "");
   const attribution = String(form.get("attribution") ?? "").slice(0, 500) || null;
