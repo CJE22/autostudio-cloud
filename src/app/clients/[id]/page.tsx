@@ -11,6 +11,8 @@ import { ENV, ENVIRONMENTS, envState } from "@/lib/photo/environments";
 import { processClientNew } from "../../studio/actions";
 import { Badge, Card, Empty, Page, usd } from "../../ui";
 import { isV2 } from "@/lib/ui-mode";
+import { randomUUID } from "node:crypto";
+import { Submit } from "./submit";
 
 const BASIS_TEXT: Record<string, string> = { own_photos: "My own photos", dealer_written_permission: "Dealer gave written permission", dealer_provided_folder: "Dealer provided the folder", test_image: "Licensed test image" };
 
@@ -165,11 +167,11 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
         </Card>}
         <Card title="Invoices and payments" id="invoices">
           {invoices.length ? <ul className="small plain">{invoices.map((i) => <li key={i.id} className="spread"><span>{i.description ?? "Invoice"} · {usd(i.amount_usd)} {i.paid_at ? <Badge tone="ok">paid {new Date(i.paid_at).toLocaleDateString()}</Badge> : <Badge tone="warn">unpaid</Badge>}</span>
-            {!i.paid_at && <form action={markInvoicePaid}><input type="hidden" name="id" value={i.id} /><button>Mark paid</button></form>}</li>)}</ul> : <p className="small muted">None recorded.</p>}
-          <form action={addInvoice} className="stack"><input type="hidden" name="client" value={id} />
+            {!i.paid_at && <form action={markInvoicePaid}><input type="hidden" name="id" value={i.id} /><Submit>Mark paid</Submit></form>}</li>)}</ul> : <p className="small muted">None recorded.</p>}
+          <form action={addInvoice} className="stack"><input type="hidden" name="client" value={id} /><input type="hidden" name="request_id" value={randomUUID()} />
             <input name="description" placeholder="Description" /><div className="row"><input name="amount" placeholder="$ amount" style={{ width: 90 }} required />
             <select name="paid" defaultValue="no"><option value="no">Not paid yet</option><option value="yes">Already paid</option></select><input type="date" name="due" /></div>
-            <button>Record invoice</button></form>
+            <Submit pendingText="Recording…">Record invoice</Submit></form>
           <p className="small muted">Recorded by hand. No payment service is connected.</p>
         </Card>
       </div>

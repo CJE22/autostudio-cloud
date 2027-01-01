@@ -3,6 +3,7 @@ import Link from "next/link";
 
 export default function Testing() {
   const T: [string, string, string][] = [
+    ["/studio/concepts", "Showroom concept test", "The six approved showroom concepts on the same photos, next to the earlier results, with full-resolution comparisons."],
     ["/studio/autoscene", "All galleries (technical view)", "Every gallery with all its test runs, environments in development and detailed measurements."],
     ["/studio?tools=1", "Photo library and batches", "All uploaded photos, free photo checks, Photoroom batches and shadow styles."],
     ["/studio/collections", "Collection tests", "Paid and sandbox test runs of each collection, learned rules and their history (AutoLearn)."],

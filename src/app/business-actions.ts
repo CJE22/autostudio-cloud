@@ -70,10 +70,12 @@ export async function addAgreement(form: FormData) {
 
 export async function addInvoice(form: FormData) {
   const id = String(form.get("client")); const paid = form.get("paid") === "yes";
-  await (await db()).query(`INSERT INTO invoices (client_id, amount_usd, status, description, issued_at, paid_at, due_at, livemode, source)
-     VALUES ($1, $2, $3, $4, now(), CASE WHEN $5 THEN now() END, NULLIF($6, '')::timestamptz, false, 'manual')`,
-    [id, money(form.get("amount")), paid ? "paid" : "issued", String(form.get("description") ?? "").slice(0, 200) || null, paid, String(form.get("due") ?? "")]);
-  await audit("invoice.record", id, { paid });
+  // the form's request id makes a repeated submit (double click, retry, resent request) record nothing new
+  const rid = /^[0-9a-f-]{36}$/.test(String(form.get("request_id") ?? "")) ? String(form.get("request_id")) : null;
+  const r = await (await db()).query(`INSERT INTO invoices (client_id, amount_usd, status, description, issued_at, paid_at, due_at, livemode, source, request_id)
+     VALUES ($1, $2, $3, $4, now(), CASE WHEN $5 THEN now() END, NULLIF($6, '')::timestamptz, false, 'manual', $7) ON CONFLICT (request_id) WHERE request_id IS NOT NULL DO NOTHING RETURNING id`,
+    [id, money(form.get("amount")), paid ? "paid" : "issued", String(form.get("description") ?? "").slice(0, 200) || null, paid, String(form.get("due") ?? ""), rid]);
+  if (r.length) await audit("invoice.record", id, { paid });
   revalidatePath(`/clients/${id}`); revalidatePath("/business"); revalidatePath("/");
 }
 export async function markInvoicePaid(form: FormData) {

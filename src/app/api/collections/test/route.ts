@@ -163,6 +163,13 @@ export async function POST(req: Request) {
     await d.query("INSERT INTO audit_log (actor, action, target, details) VALUES ('owner', 'scene.experiment_queued', $1, $2)", [String(b.sceneId), JSON.stringify({ runs: n, sandbox: true })]);
     return NextResponse.json({ queued: n });
   }
+  if (b.action === "concept-test") {
+    // Showroom concept test (approved 31 Dec 2026 19:52 ET): FREE sandbox only, watermarked, never deliverable
+    if (b.confirm !== "free-sandbox-only") return NextResponse.json({ error: "confirmation missing" }, { status: 400 });
+    const { queueConceptTest } = await import("@/lib/photo/concepts");
+    const runs = ((b.runs ?? []) as { photoId: string; light: string }[]).filter((r) => /^[0-9a-f-]{36}$/.test(r.photoId)).slice(0, 8).map((r) => ({ photoId: r.photoId, light: String(r.light ?? "natural light").slice(0, 200) }));
+    return NextResponse.json(await queueConceptTest(await db(), { round: String(b.round ?? "r1").replace(/[^a-z0-9]/gi, "").slice(0, 12) || "r1", runs, keys: Array.isArray(b.keys) ? b.keys.map(String) : undefined }));
+  }
   if (b.action === "kept-eval") {
     // detection test ($0, local): runs the kept-object check on the given results and returns every region it measured
     const d = await db();

@@ -28,7 +28,7 @@ export function Icon({ d, size = 18 }: { d: string; size?: number }) {
 const tab = (...t: string[]) => (p: string, q: URLSearchParams) => p === "/settings" && t.includes(q.get("tab") ?? "business");
 // Everyday navigation only. Technical and experimental tools sit one level down (Studio → Testing, Settings → Advanced).
 // Testing and experimental photography tools live under Settings → Advanced settings
-const TOOLS = ["/studio/testing", "/studio/collections", "/studio/classify", "/studio/report", "/studio/profiles", "/studio/autoscene", "/studio/simple", "/studio/library", "/studio/lots"];
+const TOOLS = ["/studio/testing", "/studio/concepts", "/studio/collections", "/studio/classify", "/studio/report", "/studio/profiles", "/studio/autoscene", "/studio/simple", "/studio/library", "/studio/lots"];
 const SECTIONS: Section[] = [
   { key: "home", label: "Home", href: "/", icon: I.overview, match: (p) => p === "/" || p === "/search" || p === "/notifications" },
   { key: "discover", label: "Discover", href: "/discover", icon: I.discover, match: (p) => p.startsWith("/discover"),
