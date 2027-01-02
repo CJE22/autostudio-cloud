@@ -88,11 +88,28 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
   },
   /** AutoScene: analyse a vehicle gallery and choose one environment ($0, local). */
   "scene.analyse": async ({ db, job }) => {
-    const { vehicle, photoIds, prefer } = job.payload as { vehicle: string; photoIds: string[]; prefer?: string | null };
+    const { vehicle, photoIds, prefer, autoStart } = job.payload as { vehicle: string; photoIds: string[]; prefer?: string | null; autoStart?: { collection: string; by: string } };
     const { analyseGallery } = await import("@/lib/photo/autoscene");
     const r = await analyseGallery(db, vehicle, photoIds);
     // the collection you chose when creating the job is shown first when you confirm (you still confirm it)
     if (prefer) await db.query("UPDATE scenes SET analysis = analysis || jsonb_build_object('preferred', $2::text) WHERE id = $1", [r.id, prefer]);
+    // Create (simple workspace): the background you picked there IS your confirmation of the environment, so the
+    // gallery is confirmed with it (photos the check is unsure about are left out) and a FREE watermarked preview
+    // starts. Paid full-resolution work still needs an allowance you approved; nothing is approved for delivery.
+    if (autoStart) {
+      const { isLaunch, COLLECTIONS } = await import("@/lib/photo/collections");
+      const { confirmScene } = await import("@/lib/photo/autoscene");
+      const want = autoStart.collection === "auto" ? (isLaunch(r.choice.collection) ? r.choice.collection : "showroom") : autoStart.collection;
+      if (isLaunch(want)) {
+        const variant = r.choice.collection === want ? r.choice.variant : COLLECTIONS.find((c) => c.key === want)!.variants[0].key;
+        try {
+          const conf = await confirmScene(db, { sceneId: r.id, collection: want, variant, by: autoStart.by, note: "background chosen in Create" });
+          const expPrefix = `preview-${r.id.slice(0, 20)}-${Date.now().toString(36)}`;
+          await enqueue(db, "scene.run_gallery", { sceneId: r.id, expPrefix }, { key: `scene_run_preview:${expPrefix}`, maxAttempts: 1, priority: 7 });
+          return { scene: r.id, confirmed: conf.confirmed, preview: expPrefix, leftOut: conf.notIncluded.length };
+        } catch (e) { return { scene: r.id, autoStart: `not started: ${e instanceof Error ? e.message : String(e)}` }; }
+      }
+    }
     return { scene: r.id, choice: { collection: r.choice.collection, variant: r.choice.variant, weather: r.choice.weather, flagged: r.choice.flagged } };
   },
   /** AutoScene gallery run on the FREE sandbox (watermarked): the hero photo first, then the other angles with the

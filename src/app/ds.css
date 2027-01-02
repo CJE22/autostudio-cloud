@@ -376,3 +376,6 @@
 [data-ui="v2"] .sw-chips label:has(input:checked) { border-color: var(--ink); background: var(--sel); }
 [data-ui="v2"] .sw-chips input { display: none; }
 @media (max-width: 1100px) { [data-ui="v2"] .ds-pipe { grid-template-columns: repeat(4, minmax(0, 1fr)); } [data-ui="v2"] .ds-sec { grid-template-columns: 1fr; } [data-ui="v2"] .ds-secnav { position: static; flex-direction: row; flex-wrap: wrap; } }
+
+[data-ui="v2"] .ds-add summary{list-style:none}
+[data-ui="v2"] .ds-add summary::-webkit-details-marker{display:none}
