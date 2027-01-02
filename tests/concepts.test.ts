@@ -29,3 +29,17 @@ describe("concept test", () => {
     expect((await db.query("SELECT 1 FROM scenes WHERE id LIKE 'concept-%' AND status <> 'retired'")).length).toBe(0);
   });
 });
+
+describe("concept galleries (Stage 2)", () => {
+  it("queue one sandbox gallery run per concept and vehicle, hidden from jobs, with the refined description", async () => {
+    const { queueConceptGallery } = await import("@/lib/photo/concepts");
+    const r = await queueConceptGallery(db, { round: "r2", key: "c3v2", vehicle: "Test Car", photoIds: ids, light: "bright light" });
+    expect(r.queued).toBe(true);
+    expect((await queueConceptGallery(db, { round: "r2", key: "c3v2", vehicle: "Test Car", photoIds: ids, light: "bright light" })).queued).toBe(false);
+    const sc = (await db.query<{ prompt: string; status: string }>("SELECT prompt, status FROM scenes WHERE id = $1", [r.sceneId]))[0];
+    expect(sc.prompt).toContain("completely bare");
+    expect(r.sceneId.startsWith("concept-")).toBe(true);
+    const job = (await db.query<{ payload: { paid?: boolean } }>("SELECT payload FROM jobs WHERE kind = 'scene.run_gallery'"))[0];
+    expect(job.payload.paid).toBeFalsy();
+  });
+});

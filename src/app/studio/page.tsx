@@ -248,7 +248,7 @@ async function Jobs({ msg, err }: { msg?: string; err?: string }) {
       o.client_id, o.dealership_id, o.name, o.demo, o.test, o.tag
     FROM scenes s LEFT JOIN LATERAL (SELECT c.id client_id, c.dealership_id, x.name, c.preferences ? 'demo_record' demo, x.is_test test, (SELECT t FROM unnest(p.tags) t WHERE t LIKE 'gallery:%' LIMIT 1) tag
       FROM photos p LEFT JOIN clients c ON c.id = p.client_id LEFT JOIN dealerships x ON x.id = c.dealership_id WHERE p.id = s.photo_ids[1]) o ON true
-    WHERE s.status <> 'retired' ORDER BY s.updated_at DESC LIMIT 200`);
+    WHERE s.status <> 'retired' AND s.id NOT LIKE 'concept-%' ORDER BY s.updated_at DESC LIMIT 200`);
   const running = await d.query<{ scene: string | null; kind: string; n: number; err: string | null }>(
     `SELECT COALESCE(payload->>'sceneId', regexp_replace(lower(payload->>'vehicle'), '[^a-z0-9]+', '-', 'g')) scene, kind, count(*)::int n, max(last_error) err
      FROM jobs WHERE status IN ('queued', 'running') AND (kind LIKE 'scene.%' OR kind LIKE 'photo.scene%') GROUP BY 1, 2`);

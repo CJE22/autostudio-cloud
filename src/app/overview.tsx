@@ -32,7 +32,7 @@ export default async function Overview() {
   ]);
   const { demoRows } = await import("@/lib/demos");
   const demos = await demoRows(d);
-  const held = Number((await d.query<{ n: number }>("SELECT count(*)::int n FROM scenes WHERE analysis ? 'hold'"))[0]?.n ?? 0);
+  const held = Number((await d.query<{ n: number }>("SELECT count(*)::int n FROM scenes WHERE analysis ? 'hold' AND id NOT LIKE 'concept-%'"))[0]?.n ?? 0);
   const toConfirm = Number((await d.query<{ n: number }>("SELECT count(*)::int n FROM scenes WHERE status = 'selected'"))[0]?.n ?? 0);
   const opportunities = Number((await d.query<{ n: number }>("SELECT count(*)::int n FROM dealerships WHERE pipeline IN ('contacted', 'interested', 'proposal_sent', 'follow_up') AND NOT is_test"))[0]?.n ?? 0);
   const active = jobs.reduce((a, j) => a + Number(j.n), 0);

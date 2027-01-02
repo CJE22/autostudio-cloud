@@ -170,6 +170,22 @@ export async function POST(req: Request) {
     const runs = ((b.runs ?? []) as { photoId: string; light: string }[]).filter((r) => /^[0-9a-f-]{36}$/.test(r.photoId)).slice(0, 8).map((r) => ({ photoId: r.photoId, light: String(r.light ?? "natural light").slice(0, 200) }));
     return NextResponse.json(await queueConceptTest(await db(), { round: String(b.round ?? "r1").replace(/[^a-z0-9]/gi, "").slice(0, 12) || "r1", runs, keys: Array.isArray(b.keys) ? b.keys.map(String) : undefined }));
   }
+  if (b.action === "concept-gallery") {
+    // Stage 2 showroom concept galleries (approved 1 Jan 2027 19:42 ET): FREE sandbox only, watermarked
+    if (b.confirm !== "free-sandbox-only") return NextResponse.json({ error: "confirmation missing" }, { status: 400 });
+    const { queueConceptGallery } = await import("@/lib/photo/concepts");
+    const out = [];
+    for (const g of ((b.galleries ?? []) as { key: string; vehicle: string; photoIds: string[]; light: string; guidance?: "hero" | "none"; scale?: number }[]).slice(0, 12)) {
+      const ids = (g.photoIds ?? []).filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 12);
+      if (ids.length) out.push(await queueConceptGallery(await db(), { round: String(b.round ?? "r2").replace(/[^a-z0-9]/gi, "").slice(0, 8), key: String(g.key), vehicle: String(g.vehicle).slice(0, 60), photoIds: ids, light: String(g.light ?? "natural light").slice(0, 200), guidance: g.guidance === "none" ? "none" : "hero", scale: typeof g.scale === "number" ? Math.min(1, Math.max(0.2, g.scale)) : undefined }));
+    }
+    return NextResponse.json(out);
+  }
+  if (b.action === "concept-finding") {
+    const { recordConceptFinding } = await import("@/lib/photo/concepts");
+    for (const f of (b.findings ?? []).slice(0, 40)) await recordConceptFinding(await db(), f);
+    return NextResponse.json({ ok: true });
+  }
   if (b.action === "kept-eval") {
     // detection test ($0, local): runs the kept-object check on the given results and returns every region it measured
     const d = await db();
