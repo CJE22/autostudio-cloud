@@ -54,6 +54,21 @@ export async function POST(req: Request) {
     const r = await enqueue(d, "scene.analyse", { vehicle: String(b.vehicle), photoIds: b.photoIds.map(String) }, { key: `scene_analyse:${b.vehicle}:${Date.now()}`, maxAttempts: 1, priority: 7 });
     return NextResponse.json({ queued: r.created ? 1 : 0 });
   }
+  // read-only: the local pre-render check on candidate originals ($0, nothing sent)
+  if (b.action === "gate-check") {
+    const d = await db(); const { preRenderGate } = await import("@/lib/photo/qc");
+    const out: Record<string, unknown> = {};
+    for (const id of ((b.photoIds ?? []) as string[]).slice(0, 80)) { try { const g = await preRenderGate(d, String(id)); out[id] = { send: g.send, why: g.why ?? null }; } catch (e) { out[id] = { error: e instanceof Error ? e.message : String(e) }; } }
+    return NextResponse.json(out);
+  }
+  // read-only: a gallery's analysis, recommendation and confirmation
+  if (b.action === "scene-info") {
+    const d = await db();
+    const rows = await d.query<{ id: string; status: string; collection: string; variant: string; photo_ids: string[]; analysis: Record<string, unknown> }>("SELECT id, status, collection, variant, photo_ids, analysis FROM scenes WHERE id = ANY($1::text[]) OR id LIKE $2", [((b.ids ?? []) as string[]).map(String), String(b.prefix ?? "\u0000") + "%"]);
+    return NextResponse.json(rows.map((r) => ({ id: r.id, status: r.status, collection: r.collection, variant: r.variant, photos: r.photo_ids,
+      preview: (r.analysis.choice as { preview?: unknown } | undefined)?.preview ?? null, confirmed: (r.analysis.confirmation as { photos?: string[] } | undefined)?.photos ?? null,
+      kinds: ((r.analysis.photos ?? []) as { photoId: string; usable: boolean; kind: string; why?: string }[]).map((p) => ({ id: p.photoId, usable: p.usable, kind: p.kind, why: p.why })) })));
+  }
   if (b.action === "stage3-analyse") {
     // AutoScene analysis of every proposed Stage 3 gallery (local only, $0; renders nothing)
     const d = await db();
@@ -107,6 +122,16 @@ export async function POST(req: Request) {
         include: Array.isArray(b.include) ? b.include.map(String) : [], by: String(b.by ?? "owner"), seconds: b.seconds == null ? null : Number(b.seconds), note: b.note ? String(b.note) : undefined });
       return NextResponse.json(c);
     } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 }); }
+  }
+  // Casey's approval of a PAID validation for preview collections (2 Jan 2027, 00:58 ET: up to 27 credits, all three).
+  // Only lifts the preview block for the test allowance; client and demonstration credits stay blocked.
+  if (b.action === "preview-paid-approve") {
+    if (b.confirm !== PAID_CONFIRM) return NextResponse.json({ error: "confirmation missing" }, { status: 400 });
+    const d = await db(); const { putSetting } = await import("@/lib/sales");
+    const keys = ((b.keys ?? []) as string[]).filter((k) => ["daylight", "graphite", "loft"].includes(k));
+    await putSetting(d, "preview_paid_validation", { keys, approvedBy: String(b.by ?? ""), approvedAt: String(b.at ?? ""), terms: String(b.terms ?? "") });
+    await d.query("INSERT INTO audit_log (actor, action, target, details) VALUES ($1, 'preview.paid_validation_approved', 'settings', $2)", [String(b.by ?? "owner"), JSON.stringify({ keys, terms: b.terms })]);
+    return NextResponse.json({ keys });
   }
   if (b.action === "scene-paid-run") {
     // PAID AutoScene renders of confirmed galleries in collections offered for sale, within a stage ceiling you set

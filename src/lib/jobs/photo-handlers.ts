@@ -284,6 +284,10 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     if (!ph) stop("photo not found.");
     const ok = await externalAllowed(db, ph);
     if (!ok.ok) stop(`${ok.reason}.`);
+    // the same pre-render check as the free path (2 Jan 2027): an unsuitable original never spends a credit
+    const { preRenderGate } = await import("@/lib/photo/qc");
+    const gate = await preRenderGate(db, pl.photoId);
+    if (!gate.send) stop(`not sent: ${gate.why}. No credit was used.`);
     if (pl.auth === "demo") {
       const { demoAuth } = await import("@/lib/demos");
       const da = await demoAuth(db);
