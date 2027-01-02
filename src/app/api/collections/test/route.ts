@@ -118,7 +118,8 @@ export async function POST(req: Request) {
     const d = await db();
     const { confirmScene } = await import("@/lib/photo/autoscene");
     try {
-      const c = await confirmScene(d, { sceneId: String(b.sceneId), collection: String(b.collection), variant: String(b.variant), weather: b.weather ?? null,
+      const light = ["bright", "mall", "outdoor", "dim"].includes(String(b.light)) ? (String(b.light) as "bright" | "mall" | "outdoor" | "dim") : null;
+      const c = await confirmScene(d, { sceneId: String(b.sceneId), collection: String(b.collection), variant: String(b.variant), weather: b.weather ?? null, light,
         include: Array.isArray(b.include) ? b.include.map(String) : [], by: String(b.by ?? "owner"), seconds: b.seconds == null ? null : Number(b.seconds), note: b.note ? String(b.note) : undefined });
       return NextResponse.json(c);
     } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 }); }
