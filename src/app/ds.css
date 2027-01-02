@@ -379,3 +379,4 @@
 
 [data-ui="v2"] .ds-add summary{list-style:none}
 [data-ui="v2"] .ds-add summary::-webkit-details-marker{display:none}
+[data-ui="v2"] details.ds-add > summary::before{content:none;display:none}
