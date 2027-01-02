@@ -170,6 +170,24 @@ export async function POST(req: Request) {
     const runs = ((b.runs ?? []) as { photoId: string; light: string }[]).filter((r) => /^[0-9a-f-]{36}$/.test(r.photoId)).slice(0, 8).map((r) => ({ photoId: r.photoId, light: String(r.light ?? "natural light").slice(0, 200) }));
     return NextResponse.json(await queueConceptTest(await db(), { round: String(b.round ?? "r1").replace(/[^a-z0-9]/gi, "").slice(0, 12) || "r1", runs, keys: Array.isArray(b.keys) ? b.keys.map(String) : undefined }));
   }
+  // free sandbox test of the Create pipeline on chosen photos of a vehicle: the same local analysis, recommendation,
+  // confirmation and FREE watermarked preview as Create (never paid: preview collections are blocked on paid credits)
+  if (b.action === "preview-test") {
+    if (b.confirm !== "free-sandbox-only") return NextResponse.json({ error: "confirm free-sandbox-only" }, { status: 400 });
+    const d = await db(); const { enqueue } = await import("@/lib/jobs/queue");
+    const out = [];
+    for (const r of ((b.runs ?? []) as { vehicle: string; photoIds: string[]; key: string }[]).slice(0, 15)) {
+      const key = ["daylight", "graphite", "loft", "auto"].includes(r.key) ? r.key : "auto";
+      const ids = (await d.query<{ id: string }>("SELECT id FROM photos WHERE id = ANY($1) AND shot_type = 'exterior' AND authorization_basis IN ('own_photos', 'test_image')", [(r.photoIds ?? []).slice(0, 6)])).map((x) => x.id);
+      const order = (r.photoIds ?? []).filter((x) => ids.includes(x));
+      if (!order.length) { out.push({ vehicle: r.vehicle, error: "no permitted photo" }); continue; }
+      const vehicle = `Concept ${String(b.round ?? "t5").replace(/[^a-z0-9]/gi, "").slice(0, 6)} ${String(r.vehicle).slice(0, 50)} ${key}`;
+      await enqueue(d, "scene.analyse", { vehicle, photoIds: order, prefer: null, autoStart: { collection: key, by: "claude (free sandbox test)" } }, { key: `preview_test:${vehicle}`, maxAttempts: 2, priority: 7 });
+      out.push({ vehicle, photos: order.length });
+    }
+    await d.query("INSERT INTO audit_log (actor, action, target, details) VALUES ('claude', 'preview.test_queued', 'sandbox', $1)", [JSON.stringify(out)]);
+    return NextResponse.json(out);
+  }
   if (b.action === "concept-gallery") {
     // Stage 2 showroom concept galleries (approved 1 Jan 2027 19:42 ET): FREE sandbox only, watermarked
     if (b.confirm !== "free-sandbox-only") return NextResponse.json({ error: "confirmation missing" }, { status: 400 });
