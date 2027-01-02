@@ -285,7 +285,51 @@ export async function keptObjects({ originalPath, resultPath, vehicleMaskPath })
   regions.sort((p, q) => q.share - p.share);
   const c = KEPT_OBJECT;
   const objects = regions.filter((r) => r.touchesVehicle && r.shadow < c.maxShadow && r.share >= c.minShare && r.detail >= c.minDetail && (r.cutEdge >= c.minCutEdge || (r.share >= c.bigShare && r.detail >= c.bigDetail)));
-  return { regions: regions.slice(0, 8), objects };
+  // beneath and around the vehicle (2 Jan 2027): the background remover keeps the contact shadow on purpose, and an
+  // object lying in it (a parking wheel stop in an underground garage) merged with that smooth shadow into one large
+  // region whose average detail was far too low, so it was missed. Look inside the ground band for compact groups of
+  // ORIGINAL pixels that are strongly textured or strongly coloured: shadows are smooth and grey.
+  const overlaps = (p, q) => p.box[0] <= q.box[2] && q.box[0] <= p.box[2] && p.box[1] <= q.box[3] && q.box[1] <= p.box[3];
+  const ground = groundObjects({ a, same: s1, near, W, H, vn, vx1, vx2, vy2, vh, vw, k }).filter((g) => !objects.some((o) => overlaps(o, g)));   // reported once
+  return { regions: regions.slice(0, 8), objects: [...objects, ...ground] };
+}
+
+/** Objects in the ground band under and beside the vehicle (wheel stops, kerbs, debris kept with the contact shadow).
+ *  Measured on 35 showroom results (2 Jan 2027): both results with a kept wheel stop found (share .0006/.0009, density
+ *  .17/.10, colour .17/.12), none of the 33 others (tyre edges, tile seams and shadows stay below share .0004 or
+ *  density .08 with no colour). A small sample: found objects add a hold for a person, nothing is ever cleared. */
+export const GROUND_OBJECT = { grad: 90, sat: 70, minShare: 0.0004, minHeight: 0.03, minDensity: 0.1, minColour: 0.1 };
+export function groundObjects({ a, same, near, W, H, vn, vx1, vx2, vy2, vh, vw, k }) {
+  const g0 = GROUND_OBJECT, L = (j) => a[j * 3] + a[j * 3 + 1] + a[j * 3 + 2];
+  const colourful = (i) => { const mx = Math.max(a[i * 3], a[i * 3 + 1], a[i * 3 + 2]), mn = Math.min(a[i * 3], a[i * 3 + 1], a[i * 3 + 2]); return mx - mn > g0.sat && mx > 80; };
+  const cand = new Uint8Array(W * H);
+  const zy1 = vy2 - 0.15 * vh, zy2 = vy2 + 0.12 * vh, zx1 = vx1 - 0.05 * vw, zx2 = vx2 + 0.05 * vw;
+  for (let y = Math.max(2, zy1 | 0); y < Math.min(H - 2, zy2); y++) for (let x = Math.max(2, zx1 | 0); x < Math.min(W - 2, zx2); x++) {
+    const i = y * W + x; if (same[i] < 128 || near[i] >= 128) continue;
+    if (Math.abs(L(i + 1) - L(i - 1)) + Math.abs(L(i + W) - L(i - W)) > g0.grad || colourful(i)) cand[i] = 1;
+  }
+  // join neighbouring candidate pixels (box dilation, radius r) before counting groups
+  const r = Math.max(2, Math.round(0.008 * vh)), joined = new Uint8Array(W * H), rowAcc = new Uint16Array(W * H);
+  for (let y = 0; y < H; y++) { let run = 0; for (let x = 0; x < W; x++) { const i = y * W + x; run = cand[i] ? r : Math.max(0, run - 1); rowAcc[i] = run; }
+    run = 0; for (let x = W - 1; x >= 0; x--) { const i = y * W + x; run = cand[i] ? r : Math.max(0, run - 1); if (run) rowAcc[i] = 1; else rowAcc[i] = rowAcc[i] ? 1 : 0; } }
+  for (let x = 0; x < W; x++) { let run = 0; for (let y = 0; y < H; y++) { const i = y * W + x; run = rowAcc[i] ? r : Math.max(0, run - 1); if (run) joined[i] = 1; }
+    run = 0; for (let y = H - 1; y >= 0; y--) { const i = y * W + x; run = rowAcc[i] ? r : Math.max(0, run - 1); if (run) joined[i] = 1; } }
+  const seen = new Uint8Array(W * H), st = [], out = [];
+  for (let s0 = 0; s0 < W * H; s0++) {
+    if (!joined[s0] || seen[s0]) continue;
+    let c = 0, col = 0, x1 = W, y1 = H, x2 = 0, y2 = 0; st.push(s0); seen[s0] = 1;
+    while (st.length) { const i = st.pop(); if (cand[i]) { c++; if (colourful(i)) col++; }
+      const x = i % W, y = (i / W) | 0; if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < W * H && joined[j] && !seen[j]) { seen[j] = 1; st.push(j); } }
+    const share = c / vn, dens = c / ((x2 - x1 + 1) * (y2 - y1 + 1)), colour = col / Math.max(1, c), h = (y2 - y1 + 1) / vh;
+    if (share >= g0.minShare && h >= g0.minHeight && (dens >= g0.minDensity || colour >= g0.minColour)) {
+      const cx = (x1 + x2) / 2 / W;
+      out.push({ share: +share.toFixed(4), touchesVehicle: true, shadow: 1, detail: +dens.toFixed(3), cutEdge: 0, heightRel: +h.toFixed(3), colour: +colour.toFixed(2), ground: true,
+        where: `bottom ${cx < 0.33 ? "left" : cx > 0.66 ? "right" : "centre"}, beneath or beside the vehicle`, box: [x1, y1, x2, y2].map((v) => Math.round(v / k)),
+        boxRel: [x1 / W, y1 / H, (x2 + 1) / W, (y2 + 1) / H].map((v) => +v.toFixed(4)) });
+    }
+  }
+  return out;
 }
 
 /** Background statistics of one generated photo (outside the vehicle): floor and wall colour (Lab) and texture. */
