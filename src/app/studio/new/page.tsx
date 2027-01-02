@@ -5,17 +5,19 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { clientWorkspace } from "@/lib/clients";
-import { clientAllowance } from "@/lib/client-allowance";
 import { prepareJob } from "./actions";
 import { AllVehicles } from "./select-all";
+import { recommendPreview, type Surroundings } from "@/lib/photo/autoscene";
 
 export const dynamic = "force-dynamic";
 type SP = { client?: string; g?: string | string[]; collection?: string; branding?: string; err?: string };
 const STEPS = ["Photos", "Background", "Branding", "Process", "Review"];
+// preview collections (free watermarked previews; paid use waits for your validation) and the automatic choice
 const BACKGROUNDS = [
-  { key: "showroom", name: "Traditional Showroom" },
-  { key: "charcoal", name: "Luxury Charcoal Studio" },
-  { key: "auto", name: "Best match for each car" },
+  { key: "daylight", name: "Daylight Showroom", sample: "concept-r2-t1v2-honda-g60-hero" },
+  { key: "graphite", name: "Graphite Studio", sample: "concept-r4-c1v4-volvo-g60-hero" },
+  { key: "loft", name: "Charcoal Loft", sample: "concept-r3-c3v3-musso-g60-hero" },
+  { key: "auto", name: "Best match for each car", sample: "" },
 ];
 const img = (p: string, w: number) => `/api/files/${p}?w=${w}`;
 const title = (tag: string) => tag.slice(8).replace(/-/g, " ");
@@ -38,19 +40,36 @@ export default async function CreateJob({ searchParams }: { searchParams: Promis
      GROUP BY t ORDER BY max(p.created_at) DESC LIMIT 120`, own ? [] : [sp.client]) : [];
   const chosen = galleries.filter((g) => gs.includes(g.tag));
   const exteriors = chosen.reduce((a, g) => a + g.exterior, 0);
-  // a real, approved result of each background (never a test or concept image)
-  const previews = new Map((await d.query<{ collection: string; path: string }>(
-    `SELECT DISTINCT ON (v.params->>'collection') v.params->>'collection' collection, v.path FROM photo_versions v
-     JOIN LATERAL (SELECT verdict FROM version_reviews r WHERE r.version_id = v.id ORDER BY created_at DESC LIMIT 1) r ON true
-     WHERE v.provider = 'autoscene' AND NOT v.sandbox AND r.verdict = 'acceptable' AND v.params->>'collection' IN ('showroom', 'charcoal')
-     ORDER BY v.params->>'collection', v.created_at DESC`)).map((r) => [r.collection, r.path]));
-  // no approved result yet: the latest full-resolution (paid, unwatermarked) result, shown here only, never to customers
-  for (const c of ["showroom", "charcoal"]) if (!previews.has(c)) {
-    const r = (await d.query<{ path: string }>("SELECT path FROM photo_versions WHERE provider = 'autoscene' AND NOT sandbox AND params->>'collection' = $1 ORDER BY created_at DESC LIMIT 1", [c]))[0];
-    if (r) previews.set(c, r.path);
+  // a large photograph of each background: the latest preview you approved, otherwise the strongest tested sample
+  // (watermarked sandbox results, shown on this screen only, never to customers)
+  const previews = new Map<string, string>();
+  for (const b of BACKGROUNDS.filter((x) => x.sample)) {
+    const r = (await d.query<{ path: string }>(
+      `SELECT v.path FROM photo_versions v JOIN scenes s ON s.id = v.params->>'sceneId'
+       JOIN LATERAL (SELECT verdict FROM version_reviews r WHERE r.version_id = v.id ORDER BY created_at DESC LIMIT 1) r ON true
+       WHERE v.provider = 'autoscene' AND r.verdict = 'acceptable' AND s.id NOT LIKE 'concept-%' AND s.analysis->'confirmation'->>'note' LIKE $1 ORDER BY v.created_at DESC LIMIT 1`, [`%${b.name}%`]))[0]
+      ?? (await d.query<{ path: string }>("SELECT path FROM photo_versions WHERE provider = 'autoscene' AND params->>'expId' = $1 LIMIT 1", [b.sample]))[0];
+    if (r) previews.set(b.key, r.path);
+  }
+  // recommendation from the chosen vehicles' original photos (local analysis, $0): one collection when every vehicle
+  // agrees, otherwise "Best match for each car"; photos not analysed yet are queued and the automatic choice is shown
+  let recommended: string = "auto"; let recWhy = "";
+  if (step === 1 && chosen.length) {
+    const rows = await d.query<{ id: string; tag: string; place: string | null; s: Surroundings | null; pat: string | null; has: boolean }>(
+      `SELECT p.id, t tag, a.result->>'place' place, a.result->'measures'->'surroundings' s, a.result->'measures'->'highlights'->>'pattern' pat, a.photo_id IS NOT NULL has
+       FROM photos p CROSS JOIN LATERAL unnest(p.tags) t LEFT JOIN photo_analysis a ON a.photo_id = p.id AND a.kind = 'compatibility'
+       WHERE t = ANY($1) AND p.shot_type = 'exterior'`, [chosen.map((g) => g.tag)]);
+    const missing = rows.filter((r) => !r.has);
+    if (missing.length) {
+      const { enqueue } = await import("@/lib/jobs/queue");
+      for (const m of missing.slice(0, 60)) await enqueue(d, "photo.qc_analyse", { photoId: m.id }, { key: `qc_analyse:${m.id}`, maxAttempts: 1, priority: 6 });
+    } else {
+      const per = chosen.map((g) => recommendPreview(rows.filter((r) => r.tag === g.tag).map((r) => ({ place: r.place, surroundings: r.s, pattern: r.pat }))));
+      if (per.length && per.every((x) => x.key === per[0].key)) { recommended = per[0].key; recWhy = per.length === 1 ? per[0].reasons[0].replace(/ \(.*$/, "") : "suits every vehicle you chose"; }
+      else recWhy = "your vehicles were photographed in different light";
+    }
   }
   const permitted = own || !!w?.perms.find((p) => p.scope === "external_ai")?.granted;
-  const allow = w && !w.c.is_test ? await clientAllowance(d, w.c.id) : null;
   const who = own ? "My photos" : w?.c.name ?? "";
   const tile = { borderRadius: 12, overflow: "hidden", border: "1px solid var(--ds-line, #e3e4e6)", background: "var(--ds-card, #fff)", display: "grid", textDecoration: "none", color: "inherit" } as const;
 
@@ -99,24 +118,27 @@ export default async function CreateJob({ searchParams }: { searchParams: Promis
       </form>
     </section>}
 
-    {step === 1 && <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 16 }}>
-      {BACKGROUNDS.map((b) => {
-        const pv = b.key === "auto" ? null : previews.get(b.key);
-        const pair = b.key === "auto" ? [previews.get("showroom"), previews.get("charcoal")] : null;
-        return <Link key={b.key} href={link({ collection: b.key })} style={tile}>
-          {pv ? <img loading="lazy" decoding="async" src={img(pv, 900)} alt={b.name} style={{ width: "100%", aspectRatio: "3 / 2", objectFit: "cover", display: "block" }} />
-            : pair && pair[0] && pair[1] ? <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", aspectRatio: "3 / 2" }}>{pair.map((p, i) => <img key={i} loading="lazy" src={img(p!, 500)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />)}</div>
-            : <div style={{ aspectRatio: "3 / 2", background: b.key === "charcoal" ? "linear-gradient(#2b2d31, #4a4d52)" : "linear-gradient(#f4f5f6, #d7dade)" }} />}
-          <span style={{ padding: "12px 14px", fontSize: 17 }}><b>{b.name}</b></span>
+    {step === 1 && <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))", gap: 16 }}>
+      {[...BACKGROUNDS].sort((a, b) => (a.key === recommended ? -1 : b.key === recommended ? 1 : 0)).map((b) => {
+        const pv = previews.get(b.key);
+        const trio = b.key === "auto" ? ["daylight", "graphite", "loft"].map((k) => previews.get(k)).filter(Boolean) as string[] : [];
+        const rec = b.key === recommended;
+        return <Link key={b.key} href={link({ collection: b.key })} style={{ ...tile, position: "relative", outline: rec ? "3px solid var(--ds-ink, #111)" : undefined }}>
+          {pv ? <img loading="lazy" decoding="async" src={img(pv, 1000)} alt={b.name} style={{ width: "100%", aspectRatio: "3 / 2", objectFit: "cover", display: "block" }} />
+            : trio.length === 3 ? <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", aspectRatio: "3 / 2" }}>{trio.map((p, i) => <img key={i} loading="lazy" src={img(p, 500)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />)}</div>
+            : <div style={{ aspectRatio: "3 / 2", background: b.key === "daylight" ? "linear-gradient(#f4f5f6, #d7dade)" : "linear-gradient(#2b2d31, #4a4d52)" }} />}
+          {rec && <span style={{ position: "absolute", top: 12, left: 12, background: "#111", color: "#fff", borderRadius: 6, padding: "5px 10px", fontWeight: 700, fontSize: 13 }}>Recommended</span>}
+          <span style={{ padding: "12px 14px", display: "grid", gap: 2 }}><b style={{ fontSize: 17 }}>{b.name}</b>{rec && recWhy && <span className="small muted">{recWhy}</span>}</span>
         </Link>;
       })}
+      <p className="small muted" style={{ gridColumn: "1 / -1", margin: 0 }}>Preview collections: free watermarked previews. Full resolution waits for your validation.</p>
     </section>}
 
     {step === 2 && <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 16 }}>
       {[["no", "Clean"], ["yes", `${who} branding`]].map(([k, label]) => (
         <Link key={k} href={link({ branding: k })} style={{ ...tile, padding: 0 }}>
           <div style={{ aspectRatio: "3 / 2", position: "relative", background: "linear-gradient(#e9ebee, #cfd3d8)" }}>
-            {previews.get(sp.collection === "charcoal" ? "charcoal" : "showroom") && <img src={img(previews.get(sp.collection === "charcoal" ? "charcoal" : "showroom")!, 700)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
+            {previews.get(sp.collection ?? "") && <img src={img(previews.get(sp.collection ?? "")!, 700)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
             {k === "yes" && <span style={{ position: "absolute", right: 12, bottom: 12, background: "rgba(255,255,255,.9)", color: "#111", borderRadius: 6, padding: "6px 10px", fontWeight: 700, fontSize: 13 }}>{who}</span>}
           </div>
           <span style={{ padding: "12px 14px", fontSize: 17 }}><b>{label}</b></span>
@@ -128,9 +150,8 @@ export default async function CreateJob({ searchParams }: { searchParams: Promis
         {chosen.map((g) => <img key={g.tag} src={img(g.cover, 240)} alt={title(g.tag)} title={title(g.tag)} style={{ width: 120, height: 90, objectFit: "cover", borderRadius: 8, flex: "none" }} />)}
       </div>
       <p style={{ margin: 0, fontSize: 17 }}><b>{chosen.length} vehicle{chosen.length === 1 ? "" : "s"}</b> · {exteriors} photos · {BACKGROUNDS.find((b) => b.key === sp.collection)?.name}{!own ? ` · ${sp.branding === "yes" ? "branded" : "clean"}` : ""}</p>
-      <p className="small muted" style={{ margin: 0 }}>Free preview first, about {Math.max(1, Math.round(exteriors * 0.6))} min. Full resolution later: about {exteriors} credits (≈ ${(exteriors * 0.1).toFixed(2)} of your plan).</p>
+      <p className="small muted" style={{ margin: 0 }}>Free watermarked preview, about {Math.max(1, Math.round(exteriors * 0.6))} min. Full resolution becomes available after you validate the collection.</p>
       {!permitted && <div className="ds-note bad">Photoroom permission for {who} is not recorded. <Link href={`/prospects/${w?.c.dealership_id}#permissions`}>Record it</Link></div>}
-      {w && !w.c.is_test && !allow?.active && <div className="ds-note">Full-resolution photos for {who} need an approved allowance. <Link href={`/clients/${w.c.id}#allowance`}>Set it up</Link> (the free preview works now).</div>}
       <form action={prepareJob} className="row" style={{ gap: 8 }}>
         <input type="hidden" name="client" value={sp.client} /><input type="hidden" name="collection" value={sp.collection} />
         {chosen.map((g) => <input key={g.tag} type="hidden" name="gallery" value={g.tag} />)}

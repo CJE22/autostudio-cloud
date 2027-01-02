@@ -103,7 +103,7 @@ export async function detectInstances({ imagePath, modelPath, tiles = [3, 2], th
   let all = [], skipped = 0;
   for (const [i, r] of regions.entries()) {
     if (i > 0 && skipMask && coverage(skipMask, W, H, r) >= SKIP_COVERED) { skipped++; continue; }
-    for (const d of await runRegion(modelPath, rgb, W, H, r, threshold)) all.push({ ...d, tile: i, pass: "plain" });
+    for (const d of await runRegion(modelPath, rgb, W, H, r, threshold)) all.push({ ...d, tile: i, region: r, pass: "plain" });
   }
   if (augment) {
     // measured 29 Dec 2026 (synthetic challenge set): the upside-down pass found 2 more of 5 mirrored cars with no
@@ -111,7 +111,7 @@ export async function detectInstances({ imagePath, modelPath, tiles = [3, 2], th
     const flip = await sharp(rgb, { raw: { width: W, height: H, channels: 3 } }).flip().raw().toBuffer();
     for (const [i, r] of tileGrid(W, H, 4, 3).entries()) {
       if (i > 0 && skipMask && coverage(skipMask, W, H, r, true) >= SKIP_COVERED) { skipped++; continue; }
-      for (const d of await runRegion(modelPath, flip, W, H, r, threshold, true)) all.push({ ...d, tile: i, pass: "upside-down" });
+      for (const d of await runRegion(modelPath, flip, W, H, r, threshold, true)) all.push({ ...d, tile: i, region: [r[0], H - r[1] - r[3], r[2], r[3]], pass: "upside-down" });
     }
   }
   // merge duplicates across tiles: same class group, heavy overlap (IoU > 0.5, or one mostly inside the other)
@@ -126,7 +126,7 @@ export async function detectInstances({ imagePath, modelPath, tiles = [3, 2], th
     if (dup) { dup.seenIn = (dup.seenIn ?? 1) + 1; continue; }
     kept.push(d);
   }
-  return { W, H, w0, h0, ms: Date.now() - t0, regions: regions.length, skipped, instances: kept.map((d) => ({ cls: d.cls, name: CLASS_NAMES[d.cls] ?? `class ${d.cls}`, score: d.score, box: d.box.map((v) => Math.round(v)), tile: d.tile, pass: d.pass, seenIn: d.seenIn ?? 1, mask: d.mask, maskPixels: d.maskPixels })) };
+  return { W, H, w0, h0, ms: Date.now() - t0, regions: regions.length, skipped, instances: kept.map((d) => ({ cls: d.cls, name: CLASS_NAMES[d.cls] ?? `class ${d.cls}`, score: d.score, box: d.box.map((v) => Math.round(v)), tile: d.tile, region: d.region, pass: d.pass, seenIn: d.seenIn ?? 1, mask: d.mask, maskPixels: d.maskPixels })) };
 }
 
 /** Rasterises an instance mask into a W x H Uint8Array (1 = object). */
@@ -148,6 +148,13 @@ export async function loadMask(file, W, H, { dilate = 0 } = {}) {
   for (let i = 0; i < g.length; i++) g[i] = g[i] > 127 ? 255 : 0;
   const d = dilate > 0 ? await growMask(g, W, H, dilate, 8) : g;
   const out = new Uint8Array(W * H); for (let i = 0; i < out.length; i++) out[i] = d[i] > 127 ? 1 : 0; return out;
+}
+
+/** True when a detection from a sub-tile covers (nearly) the whole tile: it touches all four of the tile's edges. */
+export function fillsTile(box, region, tile) {
+  if (!region || !tile) return false;
+  const [rx, ry, rw, rh] = region, tol = 0.03;
+  return box[0] <= rx + tol * rw && box[1] <= ry + tol * rh && box[2] >= rx + rw - tol * rw && box[3] >= ry + rh - tol * rh;
 }
 
 /** Background check of a generated photo: vehicles (and people) outside the original vehicle's outline.
@@ -186,7 +193,9 @@ export async function backgroundCheck({ resultPath, vehicleMaskPath, modelPath, 
     const reflection = isVeh && ovX > 0.5 && (d.box[1] + d.box[3]) / 2 > vy2 - 0.1 * vh;
     // augmented passes find more but also imagine more: their finds must be more confident unless seen twice
     if (d.pass !== "plain" && d.score < 0.45 && (d.seenIn ?? 1) < 2) continue;
-    found.push({ kind: reflection ? "reflection" : isVeh ? "vehicle" : "person", name: d.name, score: +d.score.toFixed(3), box: d.box, pixels: outside, insideShare: +share.toFixed(2), tile: d.tile, pass: d.pass, seenIn: d.seenIn,
+    // diagnosis only (2 Jan 2027): a box that fills its whole search tile is usually a cut-off fragment (empty floor, the
+    // vehicle's own rear window); the find still counts exactly as before, the flag just says so for the person reviewing
+    found.push({ kind: reflection ? "reflection" : isVeh ? "vehicle" : "person", fillsTile: fillsTile(d.box, d.region, d.tile), name: d.name, score: +d.score.toFixed(3), box: d.box, pixels: outside, insideShare: +share.toFixed(2), tile: d.tile, pass: d.pass, seenIn: d.seenIn,
       size: outside / (W * H) });
   }
   return { ms: det.ms, regions: det.regions, skipped: det.skipped, W, H, found, detected: det.instances.map((d) => ({ name: d.name, score: +d.score.toFixed(3), box: d.box })) };

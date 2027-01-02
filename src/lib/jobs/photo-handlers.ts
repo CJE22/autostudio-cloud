@@ -98,12 +98,16 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     // starts. Paid full-resolution work still needs an allowance you approved; nothing is approved for delivery.
     if (autoStart) {
       const { isLaunch, COLLECTIONS } = await import("@/lib/photo/collections");
-      const { confirmScene } = await import("@/lib/photo/autoscene");
-      const want = autoStart.collection === "auto" ? (isLaunch(r.choice.collection) ? r.choice.collection : "showroom") : autoStart.collection;
-      if (isLaunch(want)) {
-        const variant = r.choice.collection === want ? r.choice.variant : COLLECTIONS.find((c) => c.key === want)!.variants[0].key;
+      const { confirmScene, PREVIEW_COLLECTIONS } = await import("@/lib/photo/autoscene");
+      // preview collections (Daylight Showroom, Graphite Studio, Charcoal Loft): the one you picked, or for "auto" the
+      // one recommended from the originals' light; the light wording always follows the originals
+      const rec = (r.choice as { preview?: { key: string; light: "bright" | "mall" | "outdoor" | "dim" } }).preview;
+      const pv = PREVIEW_COLLECTIONS.find((p) => p.key === (autoStart.collection === "auto" ? rec?.key ?? "daylight" : autoStart.collection));
+      const want = pv ? pv.collection : autoStart.collection === "auto" ? (isLaunch(r.choice.collection) ? r.choice.collection : "showroom") : autoStart.collection;
+      if (pv || isLaunch(want)) {
+        const variant = pv ? pv.variant : r.choice.collection === want ? r.choice.variant : COLLECTIONS.find((c) => c.key === want)!.variants[0].key;
         try {
-          const conf = await confirmScene(db, { sceneId: r.id, collection: want, variant, by: autoStart.by, note: "background chosen in Create" });
+          const conf = await confirmScene(db, { sceneId: r.id, collection: want, variant, light: rec?.light ?? null, by: autoStart.by, note: `background chosen in Create${pv ? `: ${pv.name}${autoStart.collection === "auto" ? " (recommended)" : ""}` : ""}` });
           const expPrefix = `preview-${r.id.slice(0, 20)}-${Date.now().toString(36)}`;
           await enqueue(db, "scene.run_gallery", { sceneId: r.id, expPrefix }, { key: `scene_run_preview:${expPrefix}`, maxAttempts: 1, priority: 7 });
           return { scene: r.id, confirmed: conf.confirmed, preview: expPrefix, leftOut: conf.notIncluded.length };
@@ -268,6 +272,14 @@ const RAW_HANDLERS: Record<string, (ctx: Ctx) => Promise<unknown>> = {
     if (sc.status !== "locked" || !sc.analysis.confirmation?.photos.includes(pl.photoId)) stop("this photo is not in a gallery a person confirmed.");
     const { isLaunch } = await import("@/lib/photo/collections");
     if (!isLaunch(sc.collection)) stop("this collection is still in development and is not rendered on paid credits.");
+    // preview collections stay on free watermarked previews until Casey approves a paid validation for that collection
+    const { previewFor } = await import("@/lib/photo/autoscene");
+    const pv = previewFor(sc.collection, sc.variant);
+    if (pv) {
+      const { getSetting } = await import("@/lib/sales");
+      const ok = await getSetting<{ keys: string[] }>(db, "preview_paid_validation", { keys: [] });
+      if (!ok.keys.includes(pv.key) || pl.auth === "client" || pl.auth === "demo") stop(`${pv.name} is a preview collection: free previews only until you approve its paid validation.`);
+    }
     const ph = (await db.query<PhotoRow>("SELECT * FROM photos WHERE id = $1", [pl.photoId]))[0];
     if (!ph) stop("photo not found.");
     const ok = await externalAllowed(db, ph);

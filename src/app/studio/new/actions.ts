@@ -15,7 +15,7 @@ export async function prepareJob(form: FormData) {
       const photos = await d.query<{ id: string }>("SELECT id FROM photos WHERE $1 = ANY(tags) AND shot_type = 'exterior' AND (($2 = '' AND client_id IS NULL) OR client_id::text = $2) ORDER BY original_name", [tag, client === "own" ? "" : client]);
       if (!photos.length) continue;
       const vehicle = tag.slice(8).replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-      if ((await enqueue(d, "scene.analyse", { vehicle, photoIds: photos.map((p) => p.id), prefer: ["showroom", "charcoal"].includes(collection) ? collection : null, autoStart: { collection: ["showroom", "charcoal"].includes(collection) ? collection : "auto", by: "owner (background chosen in Create)" } },
+      if ((await enqueue(d, "scene.analyse", { vehicle, photoIds: photos.map((p) => p.id), prefer: null, autoStart: { collection: ["daylight", "graphite", "loft"].includes(collection) ? collection : "auto", by: "owner (background chosen in Create)" } },
         { key: `scene_analyse:${tag}:${Date.now()}`, maxAttempts: 2, priority: 7 })).created) n++;
     }
     await d.query("INSERT INTO audit_log (actor, action, target, details) VALUES ('owner', 'job.prepared', $1, $2)", [client, JSON.stringify({ galleries: tags, collection })]);

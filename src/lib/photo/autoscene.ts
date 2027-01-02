@@ -13,8 +13,35 @@ import sharp from "sharp";
 import type { Db } from "@/lib/db";
 import { COLLECTION, type CollectionKey, WEATHER } from "@/lib/photo/collections";
 import { abs, DIRS } from "@/lib/photo/storage";
+import { findConcept, TAIL2 } from "@/lib/photo/concepts";
 
-export type SceneCard = { floor: string; walls: string; ceiling: string; lighting: string; architecture: string; palette: string };
+export type SceneCard = { floor: string; walls: string; ceiling: string; lighting: string; architecture: string; palette: string;
+  /** preview collections: the tested room description, used word for word, and its tested seed */
+  room?: string; seed?: number };
+
+/** Preview collections (Casey, 1 Jan 2027): the three showroom concepts that passed free sandbox rounds 2-4, offered in
+ *  Create for free watermarked previews. Not approved for paid or customer delivery until Casey validates them. */
+export const PREVIEW_COLLECTIONS = [
+  { key: "daylight", name: "Daylight Showroom", collection: "showroom", variant: "daylight-bay", concept: "t1v2" },
+  { key: "graphite", name: "Graphite Studio", collection: "charcoal", variant: "graphite-studio", concept: "c1v4" },
+  { key: "loft", name: "Charcoal Loft", collection: "charcoal", variant: "charcoal-loft", concept: "c3v3" },
+] as const;
+export type PreviewKey = (typeof PREVIEW_COLLECTIONS)[number]["key"];
+export const previewFor = (collection: string, variant: string) => PREVIEW_COLLECTIONS.find((p) => p.collection === collection && p.variant === variant) ?? null;
+
+/** How the light already on the car is described, so the room's light agrees with it (tested wordings, rounds 2-4). */
+export const LIGHT = {
+  bright: "bright, even daylight from large windows and the ceiling, soft natural shadows, matching the bright light already on the car",
+  mall: "bright, even indoor light from the ceiling, soft shadows, matching the light already on the car",
+  outdoor: "bright natural daylight, soft directional shadows, matching the daylight already on the car",
+  dim: "a calm, lower light level from soft ceiling lights, gentle contrast, matching the soft overhead light already on the car",
+} as const;
+export type LightKey = keyof typeof LIGHT;
+
+const previewCard = (concept: string, c: Omit<SceneCard, "room" | "seed">): SceneCard => {
+  const k = findConcept(concept); if (!k) throw new Error(`unknown concept ${concept}`);
+  return { ...c, room: k.room, seed: k.seed };
+};
 
 /** Exact scene descriptions: everything that must stay the same from one angle to the next is named, including colours. */
 export const SCENE_CARDS: Partial<Record<`${CollectionKey}/${string}`, SceneCard>> = {
@@ -27,6 +54,12 @@ export const SCENE_CARDS: Partial<Record<`${CollectionKey}/${string}`, SceneCard
     architecture: "large rectangular empty dealership showroom with tall frosted glass panels along one wall, nothing visible through the glass", palette: "white, cool gray and neutral white light" },
   "showroom/daylight-grid": { floor: "large light-gray satin porcelain floor tiles", walls: "plain matte white walls", ceiling: "luminous white daylight grid ceiling",
     lighting: "soft, even daylight-white light from above", architecture: "large rectangular empty dealership showroom with tall frosted glass panels along one wall, nothing visible through the glass", palette: "white and light gray" },
+  "showroom/daylight-bay": previewCard("t1v2", { floor: "large pale-grey matte porcelain tiles with a soft satin sheen", walls: "plain warm white plaster side walls",
+    ceiling: "white ceiling with long daylight panels", lighting: "soft daylight", architecture: "bright single-storey showroom with a far wall of opaque milky white glass panels in slim charcoal frames", palette: "warm white, pale grey, charcoal frames" }),
+  "charcoal/graphite-studio": previewCard("c1v4", { floor: "smooth dark grey honed concrete, satin", walls: "very dark graphite wall panels with fine vertical seams, no doors or windows",
+    ceiling: "plain matte black ceiling, no visible fittings", lighting: "soft light from a hidden cove along the top of the walls", architecture: "closed automotive photography hall", palette: "graphite, black and soft white light" }),
+  "charcoal/charcoal-loft": previewCard("c3v3", { floor: "smooth mid-grey polished concrete, satin", walls: "bare dark grey plaster walls",
+    ceiling: "dark ceiling with two slim linear pendant lights", lighting: "soft daylight through opaque frosted windows on the left", architecture: "converted-loft studio with tall steel-framed frosted windows", palette: "dark grey, milky white glass, steel" }),
   "gray-studio/mid": { floor: "seamless matte medium-gray studio floor curving up into the wall (infinity cove)", walls: "seamless matte medium-gray cove wall, the same medium gray as the floor, slightly lighter behind the car",
     ceiling: "not visible", lighting: "one very large soft overhead light, soft even shadows", architecture: "professional photo studio infinity cove, no corners, no seams", palette: "neutral medium gray only, no warm or cool tint" },
   "charcoal/neutral": { floor: "dark charcoal-gray polished concrete floor with soft reflections", walls: "matte charcoal walls",
@@ -42,9 +75,10 @@ export const SCENE_CARDS: Partial<Record<`${CollectionKey}/${string}`, SceneCard
 export function sceneKey(collection: string, variant: string) { return `${collection}/${variant}` as `${CollectionKey}/${string}`; }
 
 /** The locked prompt for a scene card (identical for every photo of the gallery). */
-export function scenePrompt(collection: CollectionKey, variant: string, weather?: string | null): string {
+export function scenePrompt(collection: CollectionKey, variant: string, weather?: string | null, light?: LightKey | null): string {
   const card = SCENE_CARDS[sceneKey(collection, variant)];
   if (!card) throw new Error(`No scene card for ${collection}/${variant}`);
+  if (card.room) return `${card.room}, ${LIGHT[light ?? "mall"]}, ${TAIL2}`;
   const outdoor = collection === "outdoor-lot" || collection === "landscape";
   const w = outdoor ? WEATHER[weather ?? "overcast"] : "";
   return [card.architecture, `floor: ${card.floor}`, `walls: ${card.walls}`, card.ceiling !== "not visible" ? `ceiling: ${card.ceiling}` : "", `lighting: ${card.lighting}${w ? `, ${w}` : ""}`,
@@ -125,6 +159,29 @@ export function suggestIndoor(photos: { surroundings: Surroundings | null; patte
   return { collection, variant, reasons: [`${why.get(top[0]) ?? "default"} (${top[1]} of ${photos.length} photos)`] };
 }
 
+export const sceneSeed = (collection: string, variant: string) => SCENE_CARDS[sceneKey(collection, variant)]?.seed ?? COLLECTION[collection as CollectionKey].seed;
+
+/** Recommends one preview collection and the light wording from the ORIGINAL photos (rules from rounds 2-4, 2 Jan 2027,
+ *  written on 4 vehicles, so a starting point that is re-scored as more galleries are tested): a dark place ->
+ *  Graphite Studio (dim); daylight outdoors -> Charcoal Loft (its window light explains daylight on the car); otherwise
+ *  -> Daylight Showroom (bright windows/panels -> "bright", point lights -> "mall"; shiny mall-lit cars picked up their
+ *  surroundings' reflections in the dark rooms). Majority over the gallery. You can always choose another. Pure (tested). */
+export function recommendPreview(photos: { place: string | null; surroundings: Surroundings | null; pattern: string | null; weather?: string | null }[]): { key: PreviewKey; light: LightKey; reasons: string[] } {
+  const votes = new Map<string, number>(), why = new Map<string, string>();
+  for (const p of photos) {
+    const s = p.surroundings; let k = "daylight/mall", r = "even indoor light";
+    if (s && (s.bgLuma != null && s.bgLuma < 0.25 || s.darkShare >= 0.4)) { k = "graphite/dim"; r = "a dim place: dark surroundings around the car"; }
+    else if (p.place === "outdoor") { k = "loft/outdoor"; r = "photographed outdoors in daylight"; }
+    else if (s && (s.panels >= 2 || s.brightShare >= 0.02)) { k = "daylight/bright"; r = "bright windows or light panels around the car"; }
+    else if (p.pattern?.startsWith("many small point")) { k = "daylight/mall"; r = "ceiling spotlights reflected in the paint"; }
+    votes.set(k, (votes.get(k) ?? 0) + 1); if (!why.has(k)) why.set(k, r);
+  }
+  // any outdoor photo in an otherwise bright gallery: the daylight on the car decides (one light for the whole gallery)
+  const top = [...votes.entries()].sort((a, b) => b[1] - a[1] || (a[0].startsWith("loft") ? -1 : 1))[0] ?? ["daylight/mall", 0];
+  const [key, light] = top[0].split("/") as [PreviewKey, LightKey];
+  return { key, light, reasons: [`${why.get(top[0]) ?? "default"} (${top[1]} of ${photos.length} photos)`] };
+}
+
 /** Hero-photo guidance: on for indoor collections (Stage 3a: wall colour spread fell from dE 7.7 to 2.5 and 3.3),
  *  off outdoors (it copied distant parked cars into every guided angle). */
 export const GUIDANCE_SCALE = 0.6;
@@ -156,6 +213,7 @@ export async function analyseGallery(db: Db, vehicle: string, photoIds: string[]
     choice.suggestion = sg; choice.collection = sg.collection; choice.variant = sg.variant; choice.weather = null;
     choice.flagged = choice.flagged.filter((f) => !/no environment suits|weak match/.test(f));
   } else if ([...places].includes("outdoor")) choice.flagged.push("outdoor collections are still in development: not offered for sale (choose an indoor environment or leave the gallery out)");
+  (choice as GalleryChoice & { preview?: ReturnType<typeof recommendPreview> }).preview = recommendPreview(rows.filter((r) => r.kind !== "hard"));
   const id = `${vehicle.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   const ok = choice.collection && SCENE_CARDS[sceneKey(choice.collection, choice.variant)];
   const prompt = ok ? scenePrompt(choice.collection as CollectionKey, choice.variant, choice.weather) : "";
@@ -170,7 +228,7 @@ export async function analyseGallery(db: Db, vehicle: string, photoIds: string[]
 /** One-click confirmation by a person (Casey, 30 Dec 2026): the environment AutoScene suggested, or another one, and
  *  which photos needing a check go in. Nothing renders before this. Records whether the suggestion was corrected and
  *  how long the decision took, for the readiness figures. */
-export async function confirmScene(db: Db, o: { sceneId: string; collection: string; variant: string; weather?: string | null; include?: string[]; by: string; seconds?: number | null; note?: string }) {
+export async function confirmScene(db: Db, o: { sceneId: string; collection: string; variant: string; weather?: string | null; light?: LightKey | null; include?: string[]; by: string; seconds?: number | null; note?: string }) {
   const sc = (await db.query<{ collection: string; variant: string; weather: string | null; status: string; photo_ids: string[]; analysis: { choice?: { usable: string[]; review?: { photoId: string }[]; excluded?: { photoId: string }[] } } }>(
     "SELECT collection, variant, weather, status, photo_ids, analysis FROM scenes WHERE id = $1", [o.sceneId]))[0];
   if (!sc) throw new Error("scene not found");
@@ -184,10 +242,11 @@ export async function confirmScene(db: Db, o: { sceneId: string; collection: str
   const photos = sc.photo_ids.filter((p) => (sc.analysis.choice?.usable ?? []).includes(p) || include.includes(p));
   if (!photos.length) throw new Error("no photo left to render in this gallery");
   const corrected = sc.collection !== o.collection || sc.variant !== o.variant || (outdoor && sc.weather !== weather);
-  const confirmation = { suggested: { collection: sc.collection, variant: sc.variant, weather: sc.weather, wasFlagged: sc.status === "flagged" }, confirmed: { collection: o.collection, variant: o.variant, weather },
+  const light = card.room ? (o.light ?? (sc.analysis.choice as { preview?: { light: LightKey } } | undefined)?.preview?.light ?? "mall") : null;
+  const confirmation = { suggested: { collection: sc.collection, variant: sc.variant, weather: sc.weather, wasFlagged: sc.status === "flagged" }, confirmed: { collection: o.collection, variant: o.variant, weather, light },
     corrected, included: include, notIncluded: [...reviewIds].filter((p) => !include.includes(p)), photos, by: o.by, seconds: o.seconds ?? null, note: o.note ?? null, at: new Date().toISOString() };
   await db.query(`UPDATE scenes SET collection = $2, variant = $3, weather = $4, card = $5, prompt = $6, seed = $7, status = 'locked', analysis = analysis || jsonb_build_object('confirmation', $8::jsonb), updated_at = now() WHERE id = $1`,
-    [o.sceneId, o.collection, o.variant, weather, JSON.stringify(card), scenePrompt(o.collection as CollectionKey, o.variant, weather), COLLECTION[o.collection as CollectionKey].seed, JSON.stringify(confirmation)]);
+    [o.sceneId, o.collection, o.variant, weather, JSON.stringify(card), scenePrompt(o.collection as CollectionKey, o.variant, weather, light), sceneSeed(o.collection, o.variant), JSON.stringify(confirmation)]);
   await db.query("INSERT INTO audit_log (actor, action, target, details) VALUES ($1, 'scene.confirmed', $2, $3)", [o.by, o.sceneId, JSON.stringify(confirmation)]);
   return confirmation;
 }

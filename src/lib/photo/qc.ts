@@ -149,7 +149,7 @@ export async function preRenderGate(db: Db, photoId: string): Promise<{ send: bo
 }
 
 export type KeptObject = { share: number; detail: number; cutEdge: number; where: string; box: number[]; boxRel: number[] };
-export type PostChecks = { notes?: string[]; keptObjects?: KeptObject[]; found: { kind: string; name: string; score: number; box: number[]; size: number }[]; kept: { keptShare: number; regions: { share: number; detail: number; box: number[] }[] };
+export type PostChecks = { notes?: string[]; keptObjects?: KeptObject[]; found: { kind: string; name: string; score: number; box: number[]; size: number; fillsTile?: boolean }[]; kept: { keptShare: number; regions: { share: number; detail: number; box: number[] }[] };
   stats: unknown; autoRejected: boolean; reasons: string[]; ms: number };
 /** Checks after a render; writes flags into the version's checks and records automatic failures. */
 export async function postRenderChecks(db: Db, versionId: string): Promise<PostChecks | null> {
@@ -174,7 +174,8 @@ export async function postRenderChecks(db: Db, versionId: string): Promise<PostC
   // finer 6x4 tiling produced two weak false finds (0.33, 0.34) on clean grey studio backgrounds
   const vehAll = bg.found.filter((f) => f.kind === "vehicle"), ppl = bg.found.filter((f) => f.kind === "person" && f.score >= 0.4);
   const veh = vehAll.filter((f) => f.score >= 0.4), weak = bg.found.filter((f) => (f.kind === "vehicle" || f.kind === "person") && f.score < 0.4);
-  if (veh.length) reasons.push(`${veh.length} other vehicle${veh.length > 1 ? "s" : ""} in the background (confidence ${veh.map((f) => Math.round(f.score * 100) + "%").join(", ")})`);
+  const tileNote = (fs: { fillsTile?: boolean }[]) => fs.length && fs.every((f) => f.fillsTile) ? "; the find fills a whole search area, which is often a fragment of the floor or of the car itself: please look before deciding" : "";
+  if (veh.length) reasons.push(`${veh.length} other vehicle${veh.length > 1 ? "s" : ""} in the background (confidence ${veh.map((f) => Math.round(f.score * 100) + "%").join(", ")})${tileNote(veh)}`);
   if (ppl.length) reasons.push(`${ppl.length} person${ppl.length > 1 ? "s" : ""} in the background`);
   const refl = bg.found.filter((f) => f.kind === "reflection");
   const notes: string[] = refl.length ? [`possible reflection of the vehicle in the floor, or a vehicle right below it: please look (not rejected automatically)`] : [];
@@ -192,7 +193,7 @@ export async function postRenderChecks(db: Db, versionId: string): Promise<PostC
   for (const n of notes) flags.push({ code: n.startsWith("possible reflection") ? "floor_reflection" : "possible_background_object", severity: "warning", label: n });
   if (veh.length) flags.push({ code: "background_vehicle", severity: "critical", label: reasons[0] });
   if (ko.objects.length && koStatus === "enabled") flags.push({ code: "kept_object", severity: "critical", label: koLabel.charAt(0).toUpperCase() + koLabel.slice(1), boxes: ko.objects.map((o) => o.boxRel) } as never);
-  if (ppl.length) flags.push({ code: "background_person", severity: "critical", label: `${ppl.length} person(s) in the background` });
+  if (ppl.length) flags.push({ code: "background_person", severity: "critical", label: `${ppl.length} person(s) in the background${tileNote(ppl)}` });
   if (keptShare >= 0.08) flags.push({ code: "kept_foreground", severity: "critical", label: `Objects kept from the original (${Math.round(keptShare * 100)}% of the vehicle's size)` });
   else if (keptShare >= 0.03) flags.push({ code: "kept_foreground", severity: "warning", label: `Possible objects kept from the original (${Math.round(keptShare * 100)}%): check by eye` });
   await db.query("UPDATE photo_versions SET checks = checks || $2::jsonb WHERE id = $1", [versionId, JSON.stringify({ flags, qc: res, autoVerdict: autoRejected ? "auto_rejected" : "needs_person" })]);

@@ -128,6 +128,16 @@ describe("paid AutoScene renders (no real calls)", () => {
     await run(fk.f);
     expect(fk.edits()).toBe(1);
   });
+  it("never renders a preview collection on paid credits until its validation is approved", async () => {
+    await scene("g6", "charcoal", "graphite-studio"); await confirmScene(db, { sceneId: "g6", collection: "charcoal", variant: "graphite-studio", light: "dim", by: "owner" });
+    const sc = (await db.query<{ prompt: string; seed: string }>("SELECT prompt, seed FROM scenes WHERE id = 'g6'"))[0];
+    expect(sc.prompt).toContain("a calm, lower light level"); expect(Number(sc.seed)).toBe(27010104);
+    await db.query("UPDATE app_settings SET value = value || '{\"caps\": {\"3b\": 5}}'::jsonb WHERE key = 'collection_paid_authorization'");
+    await enqueue(db, "scene.run_gallery", { sceneId: "g6", expPrefix: "pv", guidance: null, paid: true, stage: "3b" }, { key: "rpv", maxAttempts: 1 });
+    const fk = fake(); await run(fk.f);
+    expect(fk.edits()).toBe(0);
+    expect((await db.query("SELECT 1 FROM photo_versions WHERE sandbox = false")).length).toBe(0);
+  });
   it("refuses unconfirmed galleries, collections in development and more photos than the allowance", async () => {
     await scene("g4", "showroom", "daylight-grid");
     let r = await POST(req({ action: "scene-paid-run", confirm: CONFIRM, stage: "3b", maxCredits: 19, sceneIds: ["g4"], expPrefix: "z" }));

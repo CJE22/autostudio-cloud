@@ -234,7 +234,7 @@ export async function POST(req: Request) {
   }
   if (b.action === "versions-by-prefix") {
     const d = await db();
-    return NextResponse.json(await d.query("SELECT id, photo_id, provider, path, sandbox, params->>'expId' exp, params->>'testId' test, checks->'qc'->'notes' notes, checks->'autoVerdict' auto, checks->'flags' flags FROM photo_versions WHERE (params->>'expId' LIKE $1 OR params->>'testId' LIKE $1) ORDER BY created_at", [String(b.prefix ?? "x") + "%"]));
+    return NextResponse.json(await d.query("SELECT id, photo_id, provider, path, sandbox, params->>'expId' exp, params->>'testId' test, checks->'qc'->'notes' notes, checks->'autoVerdict' auto, checks->'flags' flags, checks->'qc'->'found' found FROM photo_versions WHERE (params->>'expId' LIKE $1 OR params->>'testId' LIKE $1) ORDER BY created_at", [String(b.prefix ?? "x") + "%"]));
   }
   if (b.action === "record") {
     // a finding from a written review (local only): photo by id, test id optional

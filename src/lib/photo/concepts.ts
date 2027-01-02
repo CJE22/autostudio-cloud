@@ -58,7 +58,7 @@ export const REFINED: Concept[] = [
   { key: "c3v2", name: "Soft Charcoal Loft (refined)", collection: "charcoal", variant: "neutral", seed: 27010106,
     room: "refined converted-loft car studio, roughly 14 metres wide, dark grey painted plaster walls that are completely bare, tall steel-framed windows of milky frosted glass along one side letting in soft cool daylight with no view outside, dark ceiling about 5.4 metres high with two slim linear pendant lights, mid-grey concrete floor with natural variation, satin; an empty, tidy studio" },
 ];
-const TAIL2 = "the room seen from the same camera position, height and angle as the car photo, level and natural perspective, the floor continuing towards the camera; a real architectural photograph of an empty, uncluttered room: bare walls, no equipment, no hoses, no plants, no furniture, no signs, no other vehicles, no people, no readable text, no logos";
+export const TAIL2 = "the room seen from the same camera position, height and angle as the car photo, level and natural perspective, the floor continuing towards the camera; a real architectural photograph of an empty, uncluttered room: bare walls, no equipment, no hoses, no plants, no furniture, no signs, no other vehicles, no people, no readable text, no logos";
 export const conceptPrompt2 = (c: Concept, light: string) => `${c.room}, ${light}, ${TAIL2}`;
 export const REFINED3: Concept[] = [
   { key: "c1v3", name: "Graphite Gallery (round 3)", collection: "charcoal", variant: "neutral", seed: 27010104,
