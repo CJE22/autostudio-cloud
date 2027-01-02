@@ -60,7 +60,13 @@ export const REFINED: Concept[] = [
 ];
 const TAIL2 = "the room seen from the same camera position, height and angle as the car photo, level and natural perspective, the floor continuing towards the camera; a real architectural photograph of an empty, uncluttered room: bare walls, no equipment, no hoses, no plants, no furniture, no signs, no other vehicles, no people, no readable text, no logos";
 export const conceptPrompt2 = (c: Concept, light: string) => `${c.room}, ${light}, ${TAIL2}`;
-export const findConcept = (key: string) => [...CONCEPTS, ...REFINED].find((c) => c.key === key);
+export const REFINED3: Concept[] = [
+  { key: "c1v3", name: "Graphite Gallery (round 3)", collection: "charcoal", variant: "neutral", seed: 27010104,
+    room: "mid-sized automotive photography hall, roughly 15 metres wide, very dark graphite grey wall panels, almost charcoal, with fine vertical seams, solid walls all round with no doors and no windows; matte black ceiling about 5 metres high with exactly three large rectangular soft light panels in one row running left to right above the car and no other ceiling lights; the light falling off gently towards the far wall about 9 metres behind the car; smooth dark grey honed concrete floor with an even satin finish, no cracks, no stains; calm, refined, uncluttered" },
+  { key: "c3v3", name: "Soft Charcoal Loft (round 3)", collection: "charcoal", variant: "neutral", seed: 27010106,
+    room: "refined converted-loft car studio, roughly 14 metres wide, dark grey painted plaster walls that are completely bare, tall steel-framed windows of milky white frosted glass along the left side only, fully opaque, glowing softly with no shapes or colours visible through them; dark ceiling about 5.4 metres high with exactly two slim linear pendant lights running from front to back and no other ceiling lights; smooth mid-grey polished concrete floor with an even tone, no cracks, no stains, satin; an empty, tidy studio" },
+];
+export const findConcept = (key: string) => [...CONCEPTS, ...REFINED, ...REFINED3].find((c) => c.key === key);
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 
 /** A whole vehicle gallery in one concept (FREE sandbox): the first photo is the hero; the others are guided by the
@@ -70,7 +76,7 @@ export async function queueConceptGallery(db: Db, { round, key, vehicle, photoId
   const c = findConcept(key); if (!c) throw new Error("unknown concept");
   const g = guidance === "none" ? "np" : `g${Math.round((scale ?? 0.6) * 100)}`;
   const sceneId = `concept-${round}-${key}-${slug(vehicle)}-${g}`;
-  const prompt = key.endsWith("v2") ? conceptPrompt2(c, light) : conceptPrompt(c, light);
+  const prompt = /v[23]$/.test(key) ? conceptPrompt2(c, light) : conceptPrompt(c, light);
   await db.query(`INSERT INTO scenes (id, vehicle, photo_ids, collection, variant, weather, seed, card, prompt, status, analysis)
     VALUES ($1, $2, $3, $4, $5, NULL, $6, '{}', $7, 'locked', $8)
     ON CONFLICT (id) DO UPDATE SET photo_ids = EXCLUDED.photo_ids, prompt = EXCLUDED.prompt, analysis = EXCLUDED.analysis, updated_at = now()`,
